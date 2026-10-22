@@ -5,6 +5,13 @@ Allen-Bradley/Rockwell PLC controller exports. It provides normalized controller
 data, ladder-diagram components, inspection tables, and controller/rung diff
 utilities.
 
+L5X support is **beta**, with best-effort support for actual Studio 5000 offline
+exports from versions **17–38**. The viewer and comparisons are intended for
+reference only; some content may not parse or display correctly. Please report
+observed bugs in [IOFabrik Discussions](https://github.com/orgs/IOFabrik/discussions).
+See the [L5X compatibility contract](docs/l5x-compatibility.md) for tested export
+shapes, diagnostics, and validation boundaries.
+
 ## Features
 
 - Parse Rockwell JSON and L5X controller exports into a normalized domain model.

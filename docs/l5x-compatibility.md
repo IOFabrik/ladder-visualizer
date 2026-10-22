@@ -2,7 +2,19 @@
 
 Compatibility matrix version: **1.16.0**
 
-This document defines the narrow, testable claims Ladder Visualizer may make about Rockwell L5X input. A profile is a promise about named constructs and export shapes. It is not a percentage derived from the number of entities that happened to survive normalization.
+## Beta support policy
+
+Ladder Visualizer provides **best-effort beta support for actual Studio 5000 L5X exports from versions 17–38**, for offline inspection, visualization, and comparison. Viewers and comparisons are intended for reference only. Some content may not parse or display correctly; please report observed bugs in [IOFabrik Discussions](https://github.com/orgs/IOFabrik/discussions).
+
+The beta range describes the product's intended inputs, while the profiles and corpus below record narrower test evidence. They do not certify every export shape in a version. Evidence from an older sample or one successfully parsed file does not establish whole-version coverage.
+
+This policy leaves parser behavior unchanged: version metadata does not gate parsing or add version warnings. The parser attempts inputs outside the beta range and inputs with missing or ambiguous version metadata using the same existing checks; those inputs have no additional support commitment. The existing `complete`, `partial`, and `failed` statuses describe the encountered content and normalization result, not version certification. A `complete` result or zero typed changes does not certify project equivalence or Studio importability.
+
+XML rejection, resource guards, source preservation, and unsupported-content diagnostics remain in place. Runtime validation checks XML and basic L5X structure; XSD checks support fixture QA. Manual XML authoring or repair, Studio import certification, and online PLC operation are outside this offline export scope. Configuration and snapshot values in an export remain in scope as exported data.
+
+## Test evidence
+
+The profiles below describe named constructs and export shapes. They are not a percentage derived from the number of entities that happened to survive normalization.
 
 The executable source of truth is [`tests/fixtures/l5x/manifest.ts`](../tests/fixtures/l5x/manifest.ts). The manifest records the source version, actual L5X target type, expected parse status, source counts, normalized counts, and current parser outcome for every sanitized fixture.
 
@@ -21,7 +33,7 @@ The executable source of truth is [`tests/fixtures/l5x/manifest.ts`](../tests/fi
 
 ## Corpus matrix
 
-The core corpus contains every required artifact target for every declared Studio 5000 version. Each cell is backed by a separate fixture rather than inferring compatibility from a different version.
+The core corpus contains every required artifact target for each matrix version (v33–v35). Each cell is backed by a separate fixture rather than inferring compatibility from a different version.
 
 | Artifact target            | v33.00   | v34.01   | v35.01   | Current boundary                    |
 | -------------------------- | -------- | -------- | -------- | ----------------------------------- |
@@ -193,7 +205,7 @@ CI checks out `IOFabrik/l5x-schema` at commit `441573b4f96493a0fa31627a51b8a4ecb
 
 ## Adding or changing fixtures
 
-1. Prefer a minimal synthetic export. Anonymize controller names, project serials, network addresses, user names, process names, and proprietary logic before committing a real export.
+1. Ground positive export-shape claims in an actual Studio 5000 export with version and export-target provenance. Prefer a reduced, sanitized derivative; synthetic fixtures remain useful for boundary and negative tests. Anonymize controller names, project serials, network addresses, user names, process names, and proprietary logic before committing export-derived content.
 2. Add the `.L5X` file and its manifest entry in the same change.
 3. Declare profiles, Studio 5000 version, root target type, artifact kind, expected contract status, exact source counts, and current normalized counts or error code.
 4. Use `partial` whenever source content is omitted or recovered. Use `failed` when the source must not produce a document under the intended production contract.
