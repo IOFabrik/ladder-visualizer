@@ -52,8 +52,9 @@ boundaries. Parser completeness and comparison coverage are separate claims.
 An encoded export target has no decoded implementation for typed comparison.
 Protected, unsupported or unavailable routine bodies do not become empty
 implementations or removed rungs. Available routine header changes can still
-appear with `bodyComparison: 'unavailable'`. Raw inspection remains necessary for
-unsupported defaults and preserved content. An omitted optional field must not
+appear with `bodyComparison: 'unavailable'`. Omitted RLL and ST body elements are
+unavailable; explicitly exported empty bodies remain comparable. Raw inspection
+remains necessary for unsupported defaults and preserved content. An omitted optional field must not
 be displayed as `false`, `0` or an empty implementation.
 
 ## Matching and counts

@@ -6,6 +6,12 @@ import { diffDocuments, type DocumentRevisionInput } from '../../src';
 const read = (name: string) => readFileSync(join(__dirname, '../fixtures/l5x', `${name}.L5X`), 'utf8');
 const present = (source: string): DocumentRevisionInput => ({ state: 'present', source });
 const compare = (oldSource: string, newSource: string) => diffDocuments(present(oldSource), present(newSource));
+const routineDocument = (type: string, body: string) => `
+  <RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="C" TargetType="Controller" ContainsContext="false">
+    <Controller Name="C"><Programs><Program Name="P"><Routines>
+      <Routine Name="Logic" Type="${type}">${body}</Routine>
+    </Routines></Program></Programs></Controller>
+  </RSLogix5000Content>`;
 
 describe('document comparison through the public library', () => {
   it('keeps exact source and its own parse result together without claiming equivalence', () => {
@@ -128,6 +134,56 @@ describe('document comparison through the public library', () => {
     expect(opaque.rungAlignment).toBeUndefined();
     expect(result.typed?.summary.rungs.removed).toBe(0);
     expect(routines.find(item => item.name === 'Text')?.stDiff?.newText).toBe('Value := 2;');
+  });
+
+  it.each(['RLL', 'ST'])('does not treat an omitted %s body as an empty implementation', type => {
+    const body = type === 'RLL' ? 'RLLContent' : 'STContent';
+    const source = routineDocument(type, `<${body}>${type === 'RLL'
+      ? '<Rung Number="0" Type="N"><Text>NOP();</Text></Rung>'
+      : '<Line Number="0">Value := 1;</Line>'}</${body}>`);
+    const omitted = source.replace(new RegExp(`<${body}>[\\s\\S]*?</${body}>`), '');
+    expect(omitted).not.toBe(source);
+    for (const [previous, current] of [[source, omitted], [omitted, source]]) {
+      const result = compare(previous, current);
+      expect(result.typed?.programs).toEqual([]);
+      expect(result.typed?.summary.totalChanges).toBe(0);
+      expect(result.coverage.limits).toContainEqual(expect.objectContaining({
+        code: 'UNAVAILABLE_ROUTINE_CONTENT',
+      }));
+    }
+  });
+
+  it.each(['RLL', 'ST'])('still compares an explicitly empty %s body', type => {
+    const body = type === 'RLL' ? 'RLLContent' : 'STContent';
+    const source = routineDocument(type, `<${body}>${type === 'RLL'
+      ? '<Rung Number="0" Type="N"><Text>NOP();</Text></Rung>'
+      : '<Line Number="0">Value := 1;</Line>'}</${body}>`);
+    const empty = source.replace(new RegExp(`<${body}>[\\s\\S]*?</${body}>`), `<${body} />`);
+    const result = compare(source, empty);
+    expect(result.typed?.summary.routines.modified).toBe(1);
+    const routine = result.typed?.programs[0].routineDiffs[0];
+    expect(routine?.bodyComparison).toBeUndefined();
+    if (type === 'RLL') expect(routine?.summary?.rungsRemoved).toBe(1);
+    else expect(routine?.stDiff?.newText).toBe('');
+  });
+
+  it.each(['program', 'aoi'])('retains %s routine header edits when the body is omitted', owner => {
+    let source = routineDocument('RLL', '<RLLContent><Rung Number="0" Type="N"><Text>NOP();</Text></Rung></RLLContent>');
+    if (owner === 'aoi') source = source
+      .replace('<Programs><Program Name="P">', '<AddOnInstructionDefinitions><AddOnInstructionDefinition Name="P">')
+      .replace('</Program></Programs>', '</AddOnInstructionDefinition></AddOnInstructionDefinitions>');
+    const omitted = source.replace(/<RLLContent>[\s\S]*?<\/RLLContent>/, '<Description>Changed header</Description>');
+    for (const [previous, current] of [[source, omitted], [omitted, source]]) {
+      const result = compare(previous, current);
+      const diffs = owner === 'program' ? result.typed?.programs : result.typed?.aois;
+      expect(diffs).toHaveLength(1);
+      expect(diffs?.[0].routineDiffs).toMatchObject([{
+        name: 'Logic', kind: 'modified', bodyComparison: 'unavailable',
+        propertyChanges: [expect.objectContaining({ property: 'description' })],
+      }]);
+      expect(diffs?.[0].routineDiffs?.[0].rungDiffs).toBeUndefined();
+      expect(result.typed?.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
+    }
   });
 
   it.each(['previous', 'current'])('does not invent additions or removals beside mixed encoded content on the %s side', side => {

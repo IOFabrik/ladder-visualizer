@@ -103,12 +103,23 @@ export function diffDocuments(
       limits.push({ code: 'OPAQUE_EXPORT_TARGET', revision: side, message: 'The export target is encoded. Use Raw to inspect its original payload.' });
       return undefined;
     }
+    // RLL/ST normalization uses [] for both omitted and explicitly empty bodies.
+    // Source accounting retains even empty elements, so it can distinguish them.
+    const textBodies = new Set<string>();
+    for (const path of [
+      ...document.mappings.map(mapping => mapping.sourcePath),
+      ...document.fragments.map(fragment => fragment.path),
+    ]) {
+      const body = path.match(/^(.*\/Routine\[\d+\]\/(?:RLL|ST)Content)\[\d+\](?:\/|$)/);
+      if (body) textBodies.add(body[1]);
+    }
     for (const resource of document.resources) {
       if (resource.kind !== 'routine') continue;
       const routine = resource.data;
       const protectedBody = document.fragments.some(fragment =>
         fragment.reason === 'protected' && fragment.path.startsWith(`${resource.sourcePath}/`));
       if (protectedBody || !['RLL', 'ST', 'FBD'].includes(routine.type) ||
+        (['RLL', 'ST'].includes(routine.type) && !textBodies.has(`${resource.sourcePath}/${routine.type}Content`)) ||
         (routine.type === 'ST' && routine.stContent === undefined) ||
         (routine.type === 'FBD' && routine.fbd === undefined)) {
         unavailableRoutines.add(routine);
