@@ -2,7 +2,7 @@
  * L5X Diff Types — Domain-aware structured diff for PLC controller data.
  *
  * These types represent the difference between two NormalizedController instances,
- * broken down by section (programs, routines, tags, data types, AOIs, modules).
+ * broken down by section (tasks, programs, parameters, routines, tags, data types, AOIs, modules).
  *
  * Entities are matched by stable names or aligned content
  * and classified as added, removed, or modified.
@@ -14,7 +14,10 @@ import type {
   NormalizedRoutine,
   NormalizedRung,
   NormalizedTag,
+  NormalizedProgram,
+  NormalizedProgramParameter,
   NormalizedProgramLocalTag,
+  NormalizedTask,
   NormalizedDataType,
   NormalizedDataTypeMember,
   NormalizedAOI,
@@ -110,6 +113,8 @@ export interface RoutineDiff {
   kind: ChangeKind;
   /** Routine type (RLL, ST, FBD, SFC). */
   routineType?: NormalizedRoutineType;
+  /** Set by document-aware comparison when an exported body cannot be compared. */
+  bodyComparison?: 'unavailable';
   /** For RLL routines: per-rung diffs. Only present when kind is 'modified'. */
   rungDiffs?: RungDiff[];
   /** Complete sequence alignment, including unchanged rungs and original source numbers. */
@@ -148,8 +153,30 @@ export interface ProgramDiff {
   tagDiffs: TagDiff[];
   /** Diffs for local declarations, kept separate from same-name ordinary tags. */
   localTagDiffs?: ProgramLocalTagDiff[];
-  /** Property-level changes (description, mainRoutineName, disabled). */
+  /** Parameter definitions and defaults, matched within their owning program. */
+  parameterDiffs?: ParameterDiff[];
+  /** Program hierarchy, entry points, configuration and exported snapshot changes. */
   propertyChanges?: PropertyChange[];
+  oldProgram?: NormalizedProgram;
+  newProgram?: NormalizedProgram;
+}
+
+/** A program-owned parameter definition. Names are scoped to the program. */
+export interface ParameterDiff {
+  name: string;
+  kind: ChangeKind;
+  propertyChanges?: PropertyChange[];
+  oldParameter?: NormalizedProgramParameter;
+  newParameter?: NormalizedProgramParameter;
+}
+
+/** A task and its ordered program schedule. */
+export interface TaskDiff {
+  name: string;
+  kind: ChangeKind;
+  propertyChanges?: PropertyChange[];
+  oldTask?: NormalizedTask;
+  newTask?: NormalizedTask;
 }
 
 // ============================================================================
@@ -270,7 +297,8 @@ export interface ModuleDiff {
 // ============================================================================
 
 /**
- * The complete structured diff between two NormalizedController instances.
+ * Changes to supported fields between two NormalizedController instances.
+ * Does not compare preserved XML or establish whole-project equivalence.
  * This is the primary output of `diffControllers()`.
  */
 export interface L5XDiff {
@@ -278,6 +306,8 @@ export interface L5XDiff {
   controllerInfo: ControllerInfoDiff;
   /** Program-level diffs (includes routine and program-tag diffs). */
   programs: ProgramDiff[];
+  /** Task definitions and ordered schedules. */
+  tasks: TaskDiff[];
   /** Controller-scoped tag diffs. */
   tags: TagDiff[];
   /** Data type diffs. */
@@ -292,8 +322,11 @@ export interface L5XDiff {
 
 /** High-level summary of all changes in the diff. */
 export interface L5XDiffSummary {
+  /** Legacy aggregate of entity groups, including parents and children; excludes controller metadata. */
   totalChanges: number;
   programs: { added: number; removed: number; modified: number };
+  parameters: { added: number; removed: number; modified: number };
+  tasks: { added: number; removed: number; modified: number };
   routines: { added: number; removed: number; modified: number };
   rungs: { added: number; removed: number; modified: number };
   tags: { added: number; removed: number; modified: number };

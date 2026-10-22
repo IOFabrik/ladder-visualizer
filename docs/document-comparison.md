@@ -1,0 +1,113 @@
+# Document comparison
+
+`diffDocuments` compares supported normalized L5X fields and the original decoded
+source text independently. It parses each supplied revision internally, so its
+parse result always belongs to the text that the caller supplied.
+
+```ts
+import { diffDocuments } from 'ladder-visualizer';
+
+const comparison = diffDocuments(
+  { state: 'present', source: previousL5x },
+  { state: 'present', source: currentL5x },
+);
+
+const programChanges = comparison.typed?.programs;
+const sourceChanged = comparison.source.status === 'different';
+```
+
+Each revision has one of these inputs:
+
+| Input | Meaning |
+| --- | --- |
+| `{ state: 'present', source }` | The loader read this revision's decoded L5X text. |
+| `{ state: 'absent' }` | The loader established that the file does not exist in this revision. |
+| `{ state: 'unavailable', reason }` | The loader could not obtain the revision. |
+
+A read failure must remain `unavailable`. It does not establish file deletion.
+Confirmed absence can produce typed additions or removals against a present
+revision. An unavailable revision prevents typed comparison. A parse failure also
+prevents typed comparison, while the supplied source text remains inspectable.
+
+## Typed changes and original source
+
+`comparison.typed` contains the controller comparison when both revisions supply
+comparable normalized models. Task settings and ordered schedules, program
+properties, parameter definitions and defaults, existing local declarations,
+routines, tags, data types, AOIs and modules contribute their returned details.
+This does not cover every construct that the parser preserves.
+
+`comparison.source.status` is `identical`, `different` or `unavailable`. Its
+`fidelity` is `decoded-text`. Text comparison retains whitespace, line endings,
+XML comments, CDATA and attribute order. It does not compare original bytes or
+decode protected payloads. A source difference does not prove an additional
+untyped edit because the same edit may already appear in typed details.
+
+Typed changes and source status stay separate. Zero typed changes can coexist
+with different source text. Identical text does not certify project equivalence.
+`comparison.coverage.complete` is always `false`. Its `limits` explain partial
+parses, unavailable bodies, inconsistent task assignments and other comparison
+boundaries. Parser completeness and comparison coverage are separate claims.
+
+An encoded export target has no decoded implementation for typed comparison.
+Protected, unsupported or unavailable routine bodies do not become empty
+implementations or removed rungs. Available routine header changes can still
+appear with `bodyComparison: 'unavailable'`. Raw inspection remains necessary for
+unsupported defaults and preserved content. An omitted optional field must not
+be displayed as `false`, `0` or an empty implementation.
+
+## Matching and counts
+
+Programs and tasks match by name. Parameters match by name within their owning
+program. A parameter rename produces a removal and an addition. Exported UIDs
+remain comparable properties rather than evidence of stable identity across
+revisions. Document occurrence paths are locations, not identity keys.
+
+Duplicate names match one-to-one. The matcher reserves unchanged declarations
+before pairing the remaining edited declarations. It does not discard duplicate
+entries or infer renames.
+
+Task schedules own ordered program references. A matching program
+`executingTaskName` is context when each revision has one unique program and one
+unique, agreeing task assignment. A coherent reassignment appears in task
+details. Without task context, the program declaration compares locally.
+Contradictory or ambiguous assignments remain explicit rather than being
+silently suppressed.
+
+`summary.tasks` counts returned task details. `summary.parameters` counts returned
+program parameter details. Several changed fields on one parameter count as one
+modified parameter. Program-local declarations retain their separate details and
+existing tag summary behavior. Same-name tags, locals and parameters remain
+separate collections.
+
+Navigator badges use the count for their own group and hide zero counts. Parent
+and child badges remain separate. Do not sum them into another navigator total.
+The controller API retains `summary.totalChanges` for compatibility. This legacy
+aggregate includes parent and child entity groups, so it is not a count of
+distinct edits. It excludes controller metadata and original-source differences.
+
+## Export evidence and remaining acceptance work
+
+The existing v33-v35 program parameter, hierarchy and phase fixtures are schema
+probes. They test normalized comparison behavior without establishing that
+Studio 5000 emits each construct in the supported workflow.
+
+The local AB-samples export corpus at
+`68a6a4c05552f9837c95d0bb0accc20c98d7f9e5` supplies these observed shapes:
+
+| Original export | Software revision | Target | Observed fields |
+| --- | --- | --- | --- |
+| `Equipment_Phase_Sequencer.L5X` | 17.00 | Controller | A periodic task with rate, priority, watchdog and seven ordered program references. Equipment Phase type, initial state and step, phase actions, edit and disabled flags. |
+| `Articulated_DependentJ1J2J3J6_Sample.L5X` | 33.00 | Controller | `UseAsFolder="false"`. |
+| `SCARA_IndependentJ1J2J3J6_Example_Rev01.L5X` | 33.00 | Controller | `UseAsFolder="false"`. |
+| `Kinematics_Delta_5_Axis_Application.L5X` | 31.00 | Controller | `UseAsFolder="false"`. |
+
+A scan of the corpus's root L5X exports found no program parameters, program
+`UId` or `ParentUId`, or `PreStateRoutineName`. The observed flat folder flag does
+not establish hierarchy-parent support. The v17 phase export does not establish
+the same shape for v33-v35. Program parameter/default, hierarchy-parent and
+additional phase metadata acceptance still require supported-range export
+evidence. This implementation makes no new exported-shape claim for #104.
+
+This library implementation does not close #89, #90 or #91. ControlZebra
+application integration and supported-range export acceptance remain pending.

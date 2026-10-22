@@ -44,3 +44,10 @@ export { RawRoutineViewer, type RawRoutineViewerProps } from './RawRoutineViewer
 // Module Info Table
 export { ModuleInfoTable, type ModuleInfoTableProps } from './ModuleInfoTable';
 export { FBDDiffDiagram, type FBDDiffDiagramProps, type FBDDiffView } from './fbd';
+
+export { ComparisonPropertyGrid, ComparisonValue } from './comparison/ComparisonPropertyGrid';
+export type {
+  ComparisonMissingState, ComparisonSide, ComparisonPropertyRow, ComparisonPropertyGridProps,
+} from './comparison/ComparisonPropertyGrid';
+export { ComparisonSequence, type ComparisonSequenceProps } from './comparison/ComparisonSequence';
+export { ChangeCountBadge, type ChangeCountBadgeProps } from './comparison/ChangeCountBadge';
