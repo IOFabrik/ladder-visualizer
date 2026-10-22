@@ -186,6 +186,19 @@ enables the built-in dark-mode variables.
 
 ## Development
 
+`diffControllers` compares supported normalized fields, including task settings,
+ordered program schedules, program metadata, scoped parameters and local tags.
+Use `diffDocuments` when original L5X source must remain inspectable alongside
+typed results. Source status and typed counts are independent, and zero typed
+changes does not establish project equivalence. See the
+[document comparison contract](docs/document-comparison.md) for availability,
+matching, counts and export-evidence limits.
+
+Run `npm run dev` and open `/preview/comparison.html` to inspect the initial
+task, program and parameter Inspector components, source-only and mixed changes,
+and unavailable-revision states. The preview uses synthetic comparison deltas;
+it does not establish supported Studio export shapes or application integration.
+
 Development and CI use Node.js 24.
 
 ```bash

@@ -14,6 +14,13 @@
 
 // Core diff function
 export { diffControllers } from './diffControllers';
+export { diffDocuments } from './diffDocuments';
+export type {
+  DocumentRevisionInput,
+  DocumentRevision,
+  DocumentDiff,
+  DocumentComparisonLimit,
+} from './diffDocuments';
 export { diffEncodedData } from './diffEncodedData';
 export type { EncodedDataChange } from './diffEncodedData';
 
@@ -27,6 +34,8 @@ export type {
   STDiff,
   RoutineDiff,
   ProgramDiff,
+  ParameterDiff,
+  TaskDiff,
   TagDiff,
   ProgramLocalTagDiff,
   DataTypeMemberDiff,

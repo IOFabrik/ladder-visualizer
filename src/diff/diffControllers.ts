@@ -2,11 +2,13 @@
  * diffControllers — Core diff engine for NormalizedController instances.
  *
  * Compares two controllers and produces a structured L5XDiff describing
- * every change at each domain level (programs, routines, rungs, tags,
+ * every change at each domain level (tasks, programs, parameters, routines, rungs, tags,
  * data types, AOIs, modules).
  *
  * Matching strategy:
  *   - Programs → name
+ *   - Program parameters → name within their owning program
+ *   - Tasks → name; scheduled program order is significant
  *   - Routines → name (within their program)
  *   - Rungs → unchanged sequence anchors, then relative position
  *   - Tags → name
@@ -19,6 +21,8 @@
 import type {
   NormalizedController,
   NormalizedProgram,
+  NormalizedProgramParameter,
+  NormalizedTask,
   NormalizedRoutine,
   NormalizedRung,
   NormalizedTag,
@@ -35,6 +39,7 @@ import type {
   L5XDiffSummary,
   ControllerInfoDiff,
   ProgramDiff,
+  ParameterDiff,
   RoutineDiff,
   RungDiff,
   STDiff,
@@ -47,6 +52,7 @@ import type {
 } from './types';
 
 import { diffFBD } from './diffFBD';
+import { diffTasks } from './diffTasks';
 
 import { matchByKey, diffProperties, valuesEqual } from './matching';
 
@@ -59,24 +65,31 @@ import { matchByKey, diffProperties, valuesEqual } from './matching';
  *
  * @param oldController - The "before" state (e.g., previous commit).
  * @param newController - The "after" state (e.g., current working tree).
- * @returns A complete L5XDiff with per-section changes and summary counts.
+ * Compares supported normalized fields only. Preserved XML is outside this API;
+ * use diffDocuments to retain independent original-source status and coverage.
+ * @returns Per-section details and summary counts, not whole-project equivalence.
  */
 export function diffControllers(
   oldController: NormalizedController,
   newController: NormalizedController,
 ): L5XDiff {
   const controllerInfo = diffControllerInfo(oldController, newController);
-  const programs = diffPrograms(oldController.programs, newController.programs);
+  const tasks = diffTasks(oldController.tasks ?? [], newController.tasks ?? []);
+  const programs = diffPrograms(
+    oldController.programs, newController.programs,
+    oldController.tasks ?? [], newController.tasks ?? [],
+  );
   const tags = diffTags(oldController.tags, newController.tags);
   const dataTypes = diffDataTypes(oldController.dataTypes, newController.dataTypes);
   const aois = diffAOIs(oldController.aois, newController.aois);
   const modules = diffModules(oldController.modules, newController.modules);
 
-  const summary = computeSummary(programs, tags, dataTypes, aois, modules);
+  const summary = summarizeDiff({ programs, tags, dataTypes, aois, modules, tasks });
 
   return {
     controllerInfo,
     programs,
+    tasks,
     tags,
     dataTypes,
     aois,
@@ -110,11 +123,41 @@ function diffControllerInfo(
 // Programs
 // ============================================================================
 
-const PROGRAM_PROPS = ['description', 'mainRoutineName', 'faultRoutineName', 'disabled'];
+const PROGRAM_PROPS = [
+  'uid', 'parentUid', 'useAsFolder', 'programType', 'description',
+  'mainRoutineName', 'preStateRoutineName', 'faultRoutineName', 'executingTaskName',
+  'testEdits', 'verified', 'editsExist', 'disabled', 'initialStepIndex', 'initialState',
+  'completeStateIfNotImplemented', 'lossOfCommunicationCommand', 'externalRequestAction',
+  'equipmentId', 'recipePhaseNames', 'lastScanTime', 'maxScanTime',
+  'synchronizeRedundancyDataAfterExecution',
+];
+
+const PROGRAM_PARAMETER_PROPS = [
+  'uid', 'parentUid', 'dataTypeUid', 'tagType', 'dataType', 'usage', 'dimensions',
+  'radix', 'required', 'visible', 'constant', 'externalAccess', 'verified',
+  'description', 'comments', 'defaultData',
+];
+
+/** Only an unambiguous, matching declaration is context for its task schedule. */
+function taskOwnsProgramDeclaration(
+  program: NormalizedProgram,
+  programs: NormalizedProgram[],
+  tasks: NormalizedTask[],
+): boolean {
+  if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
+    return false;
+  }
+  const references = tasks.flatMap((task) => task.scheduledProgramNames
+    .filter((name) => name === program.name).map(() => task));
+  return references.length === 1 && references[0].name === program.executingTaskName &&
+    tasks.filter((task) => task.name === program.executingTaskName).length === 1;
+}
 
 function diffPrograms(
   oldPrograms: NormalizedProgram[],
   newPrograms: NormalizedProgram[],
+  oldTasks: NormalizedTask[],
+  newTasks: NormalizedTask[],
 ): ProgramDiff[] {
   const { added, removed, matched } = matchByKey(
     oldPrograms,
@@ -127,9 +170,11 @@ function diffPrograms(
   // Added programs
   for (const prog of added) {
     const localTagDiffs = diffProgramLocalTags([], prog.localTags ?? []);
+    const parameterDiffs = diffProgramParameters([], prog.parameters ?? []);
     diffs.push({
       name: prog.name,
       kind: 'added',
+      newProgram: prog,
       routineDiffs: prog.routines.map((r) => ({
         name: r.name,
         kind: 'added' as const,
@@ -144,15 +189,18 @@ function diffPrograms(
         newTag: t,
       })),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
+      ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
     });
   }
 
   // Removed programs
   for (const prog of removed) {
     const localTagDiffs = diffProgramLocalTags(prog.localTags ?? [], []);
+    const parameterDiffs = diffProgramParameters(prog.parameters ?? [], []);
     diffs.push({
       name: prog.name,
       kind: 'removed',
+      oldProgram: prog,
       routineDiffs: prog.routines.map((r) => ({
         name: r.name,
         kind: 'removed' as const,
@@ -167,6 +215,7 @@ function diffPrograms(
         oldTag: t,
       })),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
+      ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
     });
   }
 
@@ -175,30 +224,62 @@ function diffPrograms(
     const routineDiffs = diffRoutines(oldItem.routines, newItem.routines);
     const tagDiffs = diffTags(oldItem.tags, newItem.tags);
     const localTagDiffs = diffProgramLocalTags(oldItem.localTags ?? [], newItem.localTags ?? []);
+    const parameterDiffs = diffProgramParameters(oldItem.parameters ?? [], newItem.parameters ?? []);
+    const propertyNames = taskOwnsProgramDeclaration(oldItem, oldPrograms, oldTasks) &&
+      taskOwnsProgramDeclaration(newItem, newPrograms, newTasks)
+      ? PROGRAM_PROPS.filter((property) => property !== 'executingTaskName')
+      : PROGRAM_PROPS;
     const propertyChanges = diffProperties(
       oldItem as unknown as Record<string, unknown>,
       newItem as unknown as Record<string, unknown>,
-      PROGRAM_PROPS,
+      propertyNames,
     );
 
     const hasChanges =
       routineDiffs.length > 0 ||
       tagDiffs.length > 0 ||
       localTagDiffs.length > 0 ||
+      parameterDiffs.length > 0 ||
       propertyChanges.length > 0;
 
     if (hasChanges) {
       diffs.push({
         name: oldItem.name,
         kind: 'modified',
+        oldProgram: oldItem,
+        newProgram: newItem,
         routineDiffs,
         tagDiffs,
         ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
+        ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
         propertyChanges,
       });
     }
   }
 
+  return diffs;
+}
+
+function diffProgramParameters(
+  oldParameters: NormalizedProgramParameter[],
+  newParameters: NormalizedProgramParameter[],
+): ParameterDiff[] {
+  const { added, removed, matched } = matchByKey(oldParameters, newParameters, (item) => item.name);
+  const diffs: ParameterDiff[] = [
+    ...added.map((parameter) => ({ name: parameter.name, kind: 'added' as const, newParameter: parameter })),
+    ...removed.map((parameter) => ({ name: parameter.name, kind: 'removed' as const, oldParameter: parameter })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(
+      oldItem as unknown as Record<string, unknown>,
+      newItem as unknown as Record<string, unknown>,
+      PROGRAM_PARAMETER_PROPS,
+    );
+    if (propertyChanges.length > 0) {
+      diffs.push({ name: oldItem.name, kind: 'modified', propertyChanges,
+        oldParameter: oldItem, newParameter: newItem });
+    }
+  }
   return diffs;
 }
 
@@ -887,14 +968,13 @@ function countChanges(items: Array<{ kind: string }>): { added: number; removed:
   return { added, removed, modified };
 }
 
-function computeSummary(
-  programs: ProgramDiff[],
-  tags: TagDiff[],
-  dataTypes: DataTypeDiff[],
-  aois: AOIDiff[],
-  modules: ModuleDiff[],
+/** Derive counts from returned details. Parent and child groups remain separate. */
+export function summarizeDiff({ programs, tags, dataTypes, aois, modules, tasks }:
+  Pick<L5XDiff, 'programs' | 'tags' | 'dataTypes' | 'aois' | 'modules' | 'tasks'>,
 ): L5XDiffSummary {
   const programCounts = countChanges(programs);
+  const parameterCounts = countChanges(programs.flatMap((program) => program.parameterDiffs ?? []));
+  const taskCounts = countChanges(tasks);
   const tagCounts = countChanges(tags);
   const dataTypeCounts = countChanges(dataTypes);
   const aoiCounts = countChanges(aois);
@@ -918,6 +998,8 @@ function computeSummary(
     routineCounts.added + routineCounts.removed + routineCounts.modified +
     rungCounts.added + rungCounts.removed + rungCounts.modified +
     tagCounts.added + tagCounts.removed + tagCounts.modified +
+    parameterCounts.added + parameterCounts.removed + parameterCounts.modified +
+    taskCounts.added + taskCounts.removed + taskCounts.modified +
     dataTypeCounts.added + dataTypeCounts.removed + dataTypeCounts.modified +
     aoiCounts.added + aoiCounts.removed + aoiCounts.modified +
     moduleCounts.added + moduleCounts.removed + moduleCounts.modified;
@@ -925,6 +1007,8 @@ function computeSummary(
   return {
     totalChanges,
     programs: programCounts,
+    parameters: parameterCounts,
+    tasks: taskCounts,
     routines: routineCounts,
     rungs: rungCounts,
     tags: tagCounts,
