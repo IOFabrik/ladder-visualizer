@@ -321,7 +321,7 @@ function buildDataTypeCatalog(
     const provenance = Array.from(
       new Set([...(existing.provenance ?? []), ...(incoming.provenance ?? [])])
     );
-    if (existing.resolution === 'Declared' || incoming.members.length === 0) {
+    if (existing.resolution === 'Declared' || incoming.resolution === 'Unresolved') {
       catalog.set(incoming.name, { ...existing, provenance });
       return;
     }

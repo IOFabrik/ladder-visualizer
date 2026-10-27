@@ -93,6 +93,20 @@ describe('Studio 5000 reference catalog', () => {
 });
 
 describe('catalog integration', () => {
+  it('preserves an exported empty structure instead of supplying bundled members', () => {
+    const emptyTimer = source.replace(
+      /<Structure DataType="TIMER">[\s\S]*?<\/Structure>/,
+      '<Structure DataType="TIMER"/>'
+    );
+    const result = parseString(emptyTimer, 'l5x');
+    expect(result.success).toBe(true);
+    const timer = createTagResolver(result.data!).getDataType('TIMER')!;
+    expect(timer.resolution).toBe('Inferred');
+    expect(timer.members).toEqual([]);
+    expect(timer.sizeInBytes).toBeUndefined();
+    expect(timer.provenance).toContain('Tags/TimerValue');
+  });
+
   it('exposes all predefined types in L5X and JSON without adding source declarations or resources', () => {
     const l5x = parseString(source, 'l5x').data!;
     const json = parseString(JSON.stringify(emptyJSON), 'json').data!;
