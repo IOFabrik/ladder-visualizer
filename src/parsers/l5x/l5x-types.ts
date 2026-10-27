@@ -422,7 +422,25 @@ export interface L5XTagData {
   AlarmAnalogParameters?: L5XAlarmParameters | L5XAlarmParameters[];
   AlarmDigitalParameters?: L5XAlarmParameters | L5XAlarmParameters[];
   AlarmConfig?: L5XAlarmConfig | L5XAlarmConfig[];
+  AxisParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
+  CoordinateSystemParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
+  MotionGroupParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
+  MessageParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
   [L5X_TAG_DATA_VALUE_ORDER]?: L5XOrderedTagDataValue[];
+}
+
+/** Empty XML elements parse as strings; unknown children remain available for diagnostics. */
+export type L5XConfigurationParameters = Record<string, unknown> | string;
+
+/** Untrimmed attributes captured before typed normalization; never serialized into fragments. */
+export const L5X_SOURCE_ATTRIBUTES = Symbol('l5xSourceAttributes');
+
+export function readSourceAttributes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {};
+  const captured = (value as { [L5X_SOURCE_ATTRIBUTES]?: Record<string, string> })[L5X_SOURCE_ATTRIBUTES];
+  return captured ?? Object.fromEntries(Object.entries(value)
+    .filter(([name, attribute]) => name.startsWith('@_') && typeof attribute === 'string')
+    .map(([name, attribute]) => [name.slice(2), attribute as string]));
 }
 
 /** Non-enumerable parser metadata for interleaved decorated Data children. */

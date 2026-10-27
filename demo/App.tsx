@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   parseFile,
-  parseString,
+  parseDocumentString,
+  parseDocumentFile,
   VirtualizedLadderDiagram,
   FBDDiagram,
   InlineDiffRung,
   TagTable,
+  SourceAttributeInspector,
   ControllerInfo,
   ProgramNavigator,
   AOIParameterTable,
@@ -18,6 +20,8 @@ import {
 } from '../src';
 import type { 
   NormalizedController,
+  PlcDocument,
+  NormalizedTag,
   NormalizedRoutine,
   NormalizedRung,
   NormalizedDataType,
@@ -629,6 +633,7 @@ function InlineDiffDemoPanel({ routine, programLabel }: { routine: NormalizedRou
 
 export default function App() {
   const [controller, setController] = useState<NormalizedController | null>(null);
+  const [document, setDocument] = useState<PlcDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -640,11 +645,12 @@ export default function App() {
   // Load demo data on mount
   useEffect(() => {
     try {
-      const result = parseString(controllerSource, 'l5x');
+      const result = parseDocumentString(controllerSource, 'l5x');
       if (!result.success || !result.data) {
         throw new Error(result.errors?.map((parseError) => parseError.message).join(', ') || 'Failed to parse demo L5X');
       }
-      setController(result.data);
+      setDocument(result.data);
+      setController(result.data.resources.find(resource => resource.kind === 'controller')?.data ?? null);
       setFileName(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse controller data');
@@ -662,10 +668,17 @@ export default function App() {
     setError(null);
     
     try {
-      const result = await parseFile(file);
-      
+      // JSON has no XML source headers. L5X loads the document once and uses
+      // its finalized controller for the existing specialized views.
+      const result = file.name.toLowerCase().endsWith('.json')
+        ? await parseFile(file) : await parseDocumentFile(file);
+
       if (result.success && result.data) {
-        setController(result.data);
+        const sourceDocument = 'resources' in result.data ? result.data : null;
+        setDocument(sourceDocument);
+        setController(sourceDocument
+          ? sourceDocument.resources.find(resource => resource.kind === 'controller')?.data ?? null
+          : result.data as NormalizedController);
         setFileName(file.name);
         closeAllTabs();
       } else {
@@ -688,11 +701,12 @@ export default function App() {
    */
   const handleLoadDemo = useCallback(() => {
     try {
-      const result = parseString(controllerSource, 'l5x');
+      const result = parseDocumentString(controllerSource, 'l5x');
       if (!result.success || !result.data) {
         throw new Error(result.errors?.map((parseError) => parseError.message).join(', ') || 'Failed to parse demo L5X');
       }
-      setController(result.data);
+      setDocument(result.data);
+      setController(result.data.resources.find(resource => resource.kind === 'controller')?.data ?? null);
       setFileName(null);
       setError(null);
       closeAllTabs();
@@ -725,6 +739,7 @@ export default function App() {
   }, [activeTabData]);
 
   const selectedNavigatorItemId = useMemo(() => {
+    if (activeTabData?.type === 'properties') return activeTabData.navigatorItemId;
     if (activeTabData?.type === 'data-type') {
       return `dt-${activeTabData.dataTypeName}`;
     }
@@ -737,287 +752,78 @@ export default function App() {
     return controller.dataTypeCatalog ?? controller.dataTypes;
   }, [controller]);
 
-  /**
-   * Render content for a specific tab
-   */
-  const renderTabContent = useCallback((tabData: TabData, isActive: boolean) => {
+  const openProperties = useCallback((value: object, id: string, title: string, navigatorItemId?: string) => {
+    openTab({ type: 'properties', value, id, navigatorItemId }, `${title} Properties`);
+  }, [openTab]);
+
+  const openTagProperties = useCallback((tag: NormalizedTag, tagIndex: number, programIndex?: number) => {
+    openProperties(tag, `tag-${programIndex ?? 'controller'}-${tagIndex}`, tag.name,
+      programIndex === undefined ? `motion-tag-${tagIndex}` : undefined);
+  }, [openProperties]);
+
+  // Tab chrome and the optional property panel are rendered once below.
+  const renderTabContent = (tabData: TabData) => {
     if (!controller) return null;
-
-    // Use visibility to keep inactive tabs mounted but hidden
-    const containerStyle: React.CSSProperties = {
-      display: isActive ? 'flex' : 'none',
-      flex: 1,
-      flexDirection: 'column',
-      overflow: 'hidden',
-      height: '100%',
-    };
-
     switch (tabData.type) {
-      case 'controller-tags':
-        return (
-          <div key="controller-tags" style={containerStyle}>
-            <div style={styles.infoPanelContent}>
-              <TagTable tags={controller.tags} dataTypes={allDataTypes} />
-            </div>
-          </div>
-        );
-      case 'program-tags': {
-        const program = controller.programs[tabData.programIndex];
-        const tags = program?.tags ?? [];
-        return (
-          <div key={`program-tags-${tabData.programIndex}`} style={containerStyle}>
-            <div style={styles.infoPanelContent}>
-              {tags.length > 0 ? (
-                <TagTable tags={tags} dataTypes={allDataTypes} />
-              ) : (
-                <p style={styles.noSelection}>No program-specific tags defined</p>
-              )}
-            </div>
-          </div>
-        );
-      }
+      case 'properties':
+        return <SourceAttributeInspector document={document ?? undefined} value={tabData.value} />;
       case 'controller-info':
-        return (
-          <div key="controller-info" style={containerStyle}>
-            <div style={styles.infoPanelContent}>
-              <ControllerInfo controller={controller} />
-            </div>
-          </div>
-        );
+        return <ControllerInfo controller={controller} document={document ?? undefined} />;
+      case 'controller-tags':
+        return <TagTable tags={controller.tags} dataTypes={allDataTypes}
+          onTagSelect={tag => openTagProperties(tag, controller.tags.indexOf(tag))} />;
+      case 'program-tags': {
+        const tags = controller.programs[tabData.programIndex]?.tags ?? [];
+        return <TagTable tags={tags} dataTypes={allDataTypes}
+          onTagSelect={tag => openTagProperties(tag, tags.indexOf(tag), tabData.programIndex)} />;
+      }
       case 'data-type': {
-        const dataType = (controller.dataTypeCatalog ?? controller.dataTypes)
-          .find(dt => dt.name === tabData.dataTypeName);
-        if (dataType) {
-          return (
-            <div key={`data-type-${tabData.dataTypeName}`} style={containerStyle}>
-              <div style={styles.infoPanelContent}>
-                <DataTypeTable
-                  dataType={dataType}
-                  allDataTypes={allDataTypes}
-                  onDataTypeSelect={(target) => openTab(
-                    { type: 'data-type', dataTypeName: target.name },
-                    target.name,
-                  )}
-                />
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`data-type-${tabData.dataTypeName}`} style={containerStyle}>
-            <p style={styles.noSelection}>Data type not found</p>
-          </div>
-        );
+        const dataType = allDataTypes.find(type => type.name === tabData.dataTypeName);
+        return dataType ? <DataTypeTable dataType={dataType} allDataTypes={allDataTypes}
+          onDataTypeSelect={target => openTab({ type: 'data-type', dataTypeName: target.name, propertyOwner: target }, target.name)} />
+          : <p>Data type not found</p>;
       }
-      case 'aoi-parameters': {
-        const aoi = controller.aois.find(a => a.name === tabData.aoiName);
-        if (aoi) {
-          return (
-            <div key={`aoi-parameters-${tabData.aoiName}`} style={containerStyle}>
-              <div style={styles.infoPanelContent}>
-                <AOIParameterTable parameters={aoi.parameters} />
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`aoi-parameters-${tabData.aoiName}`} style={containerStyle}>
-            <p style={styles.noSelection}>AOI not found</p>
-          </div>
-        );
+      case 'aoi-parameters': case 'aoi-local-tags': {
+        const aoi = controller.aois.find(aoi => aoi.name === tabData.aoiName);
+        if (!aoi) return <p>AOI not found</p>;
+        return tabData.type === 'aoi-parameters' ? <AOIParameterTable parameters={aoi.parameters} />
+          : <AOILocalTagTable localTags={aoi.localTags} />;
       }
-      case 'aoi-local-tags': {
-        const aoi = controller.aois.find(a => a.name === tabData.aoiName);
-        if (aoi) {
-          return (
-            <div key={`aoi-local-tags-${tabData.aoiName}`} style={containerStyle}>
-              <div style={styles.infoPanelContent}>
-                <AOILocalTagTable localTags={aoi.localTags} />
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`aoi-local-tags-${tabData.aoiName}`} style={containerStyle}>
-            <p style={styles.noSelection}>AOI not found</p>
-          </div>
-        );
-      }
-      case 'aoi-routine': {
-        const aoi = controller.aois.find(a => a.name === tabData.aoiName);
-        const routine = aoi?.routines[tabData.routineIndex];
-        if (aoi && routine) {
-          const isSTRoutine = routine.type === 'ST';
-          const isRLLRoutine = routine.type === 'RLL';
-          const isFBDRoutine = routine.type === 'FBD' && Boolean(routine.fbd);
-          
-          if (!isSTRoutine && !isRLLRoutine && !isFBDRoutine && !routine.rawSource) {
-            return (
-              <div key={`aoi-routine-${tabData.aoiName}-${tabData.routineIndex}`} style={containerStyle}>
-                <div style={styles.emptyState}>
-                  <p style={styles.emptyStateTitle}>{routine.type} Visualization Not Supported</p>
-                  <p style={styles.emptyStateText}>
-                    {routine.type === 'SFC'
-                        ? 'Sequential Function Chart (SFC) visualization is not yet supported'
-                        : `${routine.type} routine visualization is not yet supported`
-                    }
-                  </p>
-                </div>
-              </div>
-            );
-          }
-          
-          return (
-            <div key={`aoi-routine-${tabData.aoiName}-${tabData.routineIndex}`} style={containerStyle}>
-              <div style={styles.ladderContent}>
-                {isSTRoutine ? (
-                  <StructuredTextViewer
-                    routine={routine}
-                    style={{ width: '100%', height: '100%' }}
-                  />
-                ) : isFBDRoutine && routine.fbd ? (
-                  <FBDDiagram
-                    body={routine.fbd}
-                    width="100%"
-                    height="100%"
-                    showControls
-                  />
-                ) : routine.rawSource && !isRLLRoutine ? (
-                  <RawRoutineViewer routine={routine} style={{ width: '100%', height: '100%' }} />
-                ) : (
-                  <VirtualizedLadderDiagram
-                    routine={routine}
-                    style={{ width: '100%', height: '100%' }}
-                  />
-                )}
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`aoi-routine-${tabData.aoiName}-${tabData.routineIndex}`} style={containerStyle}>
-            <p style={styles.noSelection}>AOI routine not found</p>
-          </div>
-        );
-      }
-      case 'routine': {
-        const routine = controller.programs[tabData.programIndex]?.routines[tabData.routineIndex];
-        if (routine) {
-          const isSTRoutine = routine.type === 'ST';
-          const isRLLRoutine = routine.type === 'RLL';
-          const isFBDRoutine = routine.type === 'FBD' && Boolean(routine.fbd);
-          
-          if (!isSTRoutine && !isRLLRoutine && !isFBDRoutine && !routine.rawSource) {
-            return (
-              <div key={`routine-${tabData.programIndex}-${tabData.routineIndex}`} style={containerStyle}>
-                <div style={styles.emptyState}>
-                  <p style={styles.emptyStateTitle}>{routine.type} Visualization Not Supported</p>
-                  <p style={styles.emptyStateText}>
-                    {routine.type === 'SFC'
-                        ? 'Sequential Function Chart (SFC) visualization is not yet supported'
-                        : `${routine.type} routine visualization is not yet supported`
-                    }
-                  </p>
-                </div>
-              </div>
-            );
-          }
-          
-          return (
-            <div key={`routine-${tabData.programIndex}-${tabData.routineIndex}`} style={containerStyle}>
-              <div style={styles.routineTabContent}>
-                {isRLLRoutine && (
-                  <div style={styles.routineToolbar}>
-                    <div style={styles.routineToolbarText}>
-                      Open a synthetic one-rung diff preview for this routine.
-                    </div>
-                    <button
-                      style={styles.routineToolbarButton}
-                      onClick={() => openTab(
-                        {
-                          type: 'inline-diff-demo',
-                          programIndex: tabData.programIndex,
-                          routineIndex: tabData.routineIndex,
-                        },
-                        `${routine.name} Diff Demo`,
-                      )}
-                    >
-                      Open One-Rung Inline Diff
-                    </button>
-                  </div>
-                )}
-                <div style={styles.ladderContent}>
-                {isSTRoutine ? (
-                  <StructuredTextViewer
-                    routine={routine}
-                    style={{ width: '100%', height: '100%' }}
-                  />
-                ) : isFBDRoutine && routine.fbd ? (
-                  <FBDDiagram
-                    body={routine.fbd}
-                    width="100%"
-                    height="100%"
-                    showControls
-                  />
-                ) : routine.rawSource && !isRLLRoutine ? (
-                  <RawRoutineViewer routine={routine} style={{ width: '100%', height: '100%' }} />
-                ) : (
-                  <VirtualizedLadderDiagram
-                    routine={routine}
-                    style={{ width: '100%', height: '100%' }}
-                  />
-                )}
-                </div>
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`routine-${tabData.programIndex}-${tabData.routineIndex}`} style={containerStyle}>
-            <p style={styles.noSelection}>Routine not found</p>
-          </div>
-        );
+      case 'routine': case 'aoi-routine': {
+        const routine = tabData.type === 'routine'
+          ? controller.programs[tabData.programIndex]?.routines[tabData.routineIndex]
+          : controller.aois.find(aoi => aoi.name === tabData.aoiName)?.routines[tabData.routineIndex];
+        if (!routine) return <p>Routine not found</p>;
+        const body = routine.type === 'ST'
+          ? <StructuredTextViewer routine={routine} style={{ width: '100%', height: '100%' }} />
+          : routine.type === 'FBD' && routine.fbd
+            ? <FBDDiagram body={routine.fbd} width="100%" height="100%" showControls />
+            : routine.rawSource && routine.type !== 'RLL'
+              ? <RawRoutineViewer routine={routine} style={{ width: '100%', height: '100%' }} />
+              : routine.type === 'RLL'
+                ? <VirtualizedLadderDiagram routine={routine} style={{ width: '100%', height: '100%' }} />
+                : <p style={styles.emptyStateText}>{routine.type} Visualization Not Supported</p>;
+        return <div style={styles.routineTabContent}>
+          {routine.type === 'RLL' && tabData.type === 'routine' && <div style={styles.routineToolbar}>
+            <div style={styles.routineToolbarText}>Open a synthetic one-rung diff preview for this routine.</div>
+            <button style={styles.routineToolbarButton} onClick={() => openTab({
+              type: 'inline-diff-demo', programIndex: tabData.programIndex, routineIndex: tabData.routineIndex,
+            }, `${routine.name} Diff Demo`)}>Open One-Rung Inline Diff</button>
+          </div>}
+          <div style={styles.ladderContent}>{body}</div>
+        </div>;
       }
       case 'inline-diff-demo': {
-        const routine = controller.programs[tabData.programIndex]?.routines[tabData.routineIndex];
         const program = controller.programs[tabData.programIndex];
-        const programLabel = program?.name || `Program ${tabData.programIndex + 1}`;
-
-        if (routine) {
-          return (
-            <div key={`inline-diff-demo-${tabData.programIndex}-${tabData.routineIndex}`} style={containerStyle}>
-              <InlineDiffDemoPanel routine={routine} programLabel={programLabel} />
-            </div>
-          );
-        }
-
-        return (
-          <div key={`inline-diff-demo-${tabData.programIndex}-${tabData.routineIndex}`} style={containerStyle}>
-            <p style={styles.noSelection}>Routine not found for inline diff preview</p>
-          </div>
-        );
+        const routine = program?.routines[tabData.routineIndex];
+        return routine ? <InlineDiffDemoPanel routine={routine} programLabel={program.name} /> : <p>Routine not found</p>;
       }
       case 'module': {
-        const module = controller.modules.find(m => m.id === tabData.moduleId);
-        if (module) {
-          return (
-            <div key={`module-${tabData.moduleId}`} style={containerStyle}>
-              <div style={styles.infoPanelContent}>
-                <ModuleInfoTable module={module} />
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`module-${tabData.moduleId}`} style={containerStyle}>
-            <p style={styles.noSelection}>Module not found</p>
-          </div>
-        );
+        const module = controller.modules.find(module => module.id === tabData.moduleId);
+        return module ? <ModuleInfoTable module={module} document={document ?? undefined} /> : <p>Module not found</p>;
       }
-      default:
-        return null;
     }
-  }, [controller, allDataTypes, openTab]);
+  };
 
   // Render main content based on active tab
   const renderMainContent = () => {
@@ -1035,7 +841,15 @@ export default function App() {
     // Render all tabs (keeping inactive ones mounted but hidden for performance)
     return (
       <>
-        {tabs.map(tab => renderTabContent(tab.data, tab.id === activeTabId))}
+        {tabs.map(tab => <div key={tab.id} style={{ ...styles.infoPanelContent, display: tab.id === activeTabId ? 'flex' : 'none' }}>
+          {tab.data.propertyOwner && <details style={{ flexShrink: 0, marginBottom: 8 }}>
+            <summary>Properties</summary>
+            <div style={{ height: 300, paddingTop: 8 }}>
+              <SourceAttributeInspector document={document ?? undefined} value={tab.data.propertyOwner} />
+            </div>
+          </details>}
+          {renderTabContent(tab.data)}
+        </div>)}
       </>
     );
   };
@@ -1043,7 +857,7 @@ export default function App() {
   // Event handlers for navigator selections
   const handleRoutineSelect = useCallback((programIndex: number, routineIndex: number, routine: NormalizedRoutine) => {
     openTab(
-      { type: 'routine', programIndex, routineIndex },
+      { type: 'routine', programIndex, routineIndex, propertyOwner: routine },
       routine.name
     );
   }, [openTab]);
@@ -1067,28 +881,28 @@ export default function App() {
 
   const handleDataTypeSelect = useCallback((dataType: NormalizedDataType) => {
     openTab(
-      { type: 'data-type', dataTypeName: dataType.name },
+      { type: 'data-type', dataTypeName: dataType.name, propertyOwner: dataType },
       dataType.name
     );
   }, [openTab]);
 
   const handleAOIParametersSelect = useCallback((aoi: NormalizedAOI) => {
     openTab(
-      { type: 'aoi-parameters', aoiName: aoi.name },
+      { type: 'aoi-parameters', aoiName: aoi.name, propertyOwner: aoi },
       `${aoi.name} Parameters`
     );
   }, [openTab]);
 
   const handleAOILocalTagsSelect = useCallback((aoi: NormalizedAOI) => {
     openTab(
-      { type: 'aoi-local-tags', aoiName: aoi.name },
+      { type: 'aoi-local-tags', aoiName: aoi.name, propertyOwner: aoi },
       `${aoi.name} Local Tags`
     );
   }, [openTab]);
 
   const handleAOIRoutineSelect = useCallback((aoi: NormalizedAOI, routineIndex: number, routine: NormalizedRoutine) => {
     openTab(
-      { type: 'aoi-routine', aoiName: aoi.name, routineIndex },
+      { type: 'aoi-routine', aoiName: aoi.name, routineIndex, propertyOwner: routine },
       `${aoi.name}:${routine.name}`
     );
   }, [openTab]);
@@ -1174,11 +988,14 @@ export default function App() {
               selectedAOIRoutine={selectedAOIRoutine ?? undefined}
               selectedItemId={selectedNavigatorItemId}
               onRoutineSelect={handleRoutineSelect}
+              onProgramSelect={(program, index) => openProperties(program, `program-${index}`, program.name, `program-${index}`)}
+              onTaskSelect={(task, index) => openProperties(task, `task-${index}`, task.name, `task-${index}`)}
               onControllerTagsSelect={handleControllerTagsSelect}
               onProgramTagsSelect={handleProgramTagsSelect}
               onControllerInfoSelect={handleControllerInfoSelect}
               onDataTypeSelect={handleDataTypeSelect}
               onModuleSelect={handleModuleSelect}
+              onMotionTagSelect={openTagProperties}
               onAOIParametersSelect={handleAOIParametersSelect}
               onAOILocalTagsSelect={handleAOILocalTagsSelect}
               onAOIRoutineSelect={handleAOIRoutineSelect}

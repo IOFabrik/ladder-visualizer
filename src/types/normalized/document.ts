@@ -53,6 +53,16 @@ export interface PlcSourceMapping {
   /** Dot-separated field path on resource.data or document.source. */
   field: string;
 }
+
+/** An exported XML element's own attributes, before typed normalization. */
+export interface PlcSourceElement {
+  /** Location in this document, not an identity for matching different revisions. */
+  sourcePath: string;
+  parentPath?: string;
+  name: string;
+  /** XML-decoded strings, including unknown attributes, whitespace and empty values. */
+  attributes: Record<string, string>;
+}
 /** An opaque EncodedData wrapper, independent of the model containing its XML. */
 export interface PlcEncodedData {
   sourcePath: string;
@@ -80,6 +90,8 @@ export interface PlcDocument {
   };
   /** Includes export targets, owned children and contextual dependencies. */
   resources: PlcResource[];
+  /** Every XML element header in source order. Optional for legacy/custom documents. */
+  sourceElements?: PlcSourceElement[];
   /** Opaque wrappers in XML source order, separate from normalized resources. */
   encodedData: PlcEncodedData[];
   /** Paths of the declared export family; may refer to encodedData source paths. */

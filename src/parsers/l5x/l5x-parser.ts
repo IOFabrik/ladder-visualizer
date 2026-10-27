@@ -5,7 +5,7 @@
  */
 
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import type { NormalizedController, NormalizedFBDBody, PlcDocument } from '../../types/normalized';
+import type { NormalizedController, NormalizedFBDBody, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import {
   BaseParser,
   type ParseResult,
@@ -24,6 +24,8 @@ import {
   parseLocalTagDimensions,
   L5X_STRUCTURE_MEMBER_ORDER,
   L5X_TAG_DATA_VALUE_ORDER,
+  L5X_SOURCE_ATTRIBUTES,
+  readSourceAttributes,
   type L5XContent,
   type L5XOrderedStructureMember,
   type L5XOrderedTagDataValue,
@@ -38,6 +40,7 @@ import { l5xToNormalized } from './l5x-to-normalized';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import { collectEncodedData, preserveEncodedLineEndings } from './l5x-encoded-data';
 import { parseSFCRoutineSources } from './l5x-sfc-source';
+import { readConfigurationData } from './l5x-configuration';
 import { finalizeController } from '../aoi-registration';
 import {
   checkParseExecution,
@@ -190,17 +193,16 @@ export class L5XParser extends BaseParser {
 
     // Parse XML
     let xml: L5XContent;
+    let sourceElements: PlcSourceElement[];
     let encodedData: ReturnType<typeof collectEncodedData> = [];
     try {
       xml = this.xmlParser.parse(content) as L5XContent;
-      const hasDecoratedData = /<(?:Structure|DefaultData|Data)(?=[\s>])/.test(content);
       const hasEncodedData = /<EncodedData(?=[\s>])/.test(content);
-      if (hasDecoratedData) {
-        // Decorated values need decoded text; encoded payloads retain raw entities.
-        const ordered = new XMLParser({ ...XML_PARSER_OPTIONS, preserveOrder: true })
-          .parse(content) as OrderedXmlNode[];
-        annotateDecoratedChildOrder(xml as unknown as XmlNode, ordered);
-      }
+      // Keep source attributes separate from the trimmed/typed model. The same
+      // traversal also restores interleaved decorated values in source order.
+      const ordered = new XMLParser({ ...XML_PARSER_OPTIONS, preserveOrder: true, trimValues: false })
+        .parse(content) as OrderedXmlNode[];
+      sourceElements = annotateSource(xml as unknown as XmlNode, ordered);
       if (hasEncodedData) {
         const orderedSource = preserveEncodedLineEndings(content);
         const ordered = this.orderedXmlParser.parse(orderedSource.xml) as OrderedXmlNode[];
@@ -234,7 +236,7 @@ export class L5XParser extends BaseParser {
     // Transform to normalized model
     try {
       const { controller, context } = finalizeController(l5xToNormalized(xml));
-      const document = l5xToDocument(xml, controller, encodedData);
+      const document = l5xToDocument(xml, controller, encodedData, sourceElements);
       const sourceError = parseSFCRoutineSources(document, content, options);
       if (sourceError) return createFailureResult([sourceError]);
       const tagWarnings = collectUnsupportedTagWarnings(xml);
@@ -657,6 +659,7 @@ function collectUnsupportedAOIDefaultWarnings(
 ): void {
   ensureArray(defaultData).forEach((data, dataIndex) => {
     const dataPath = `${path}[${dataIndex + 1}]`;
+    if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA', warnings)) return;
     const format = typeof data === 'string' ? undefined : data['@_Format'];
     if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
       warnings.push(createParseWarning(
@@ -764,6 +767,24 @@ const SUPPORTED_DECORATED_NODES = new Set([
   'AlarmConfig',
 ]);
 
+/** Return true for a recognized configuration encoding, including partially modeled data. */
+function collectConfigurationWarnings(
+  data: L5XTagData | string,
+  path: string,
+  code: string,
+  warnings: ParseWarning[]
+): boolean {
+  const configuration = readConfigurationData(data);
+  if (!configuration) return false;
+  for (const suffix of configuration.unsupportedPaths) {
+    warnings.push(createParseWarning(
+      'Configuration data has missing or unsupported content beyond its attribute table. The source representation was preserved.',
+      { code, location: { path: `${path}${suffix}` } }
+    ));
+  }
+  return true;
+}
+
 function collectUnsupportedTagWarnings(xml: L5XContent): ParseWarning[] {
   const warnings: ParseWarning[] = [];
   const root = xml.RSLogix5000Content;
@@ -771,6 +792,7 @@ function collectUnsupportedTagWarnings(xml: L5XContent): ParseWarning[] {
   function inspectTag(tag: L5XTag, tagPath: string): void {
     ensureArray(tag.Data).forEach((data, dataIndex) => {
       const dataPath = `${tagPath}/Data[${dataIndex + 1}]`;
+      if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_TAG_ENCODING', warnings)) return;
       const format = typeof data === 'string' ? undefined : data['@_Format'];
       if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
         warnings.push(createParseWarning(
@@ -1103,6 +1125,7 @@ function collectUnsupportedProgramParameterWarnings(xml: L5XContent): ParseWarni
         if (!parameter.DefaultData) return;
         const dataPath = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]/Parameters[1]/Parameter[${parameterIndex + 1}]/DefaultData[1]`;
         const data = ensureArray(parameter.DefaultData)[0];
+        if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA', warnings)) return;
         const format = typeof data === 'string' ? undefined : data['@_Format'];
         if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
           warnings.push(createParseWarning(
@@ -1152,6 +1175,7 @@ function collectUnsupportedProgramLocalTagWarnings(xml: L5XContent): ParseWarnin
         }
         ensureArray(tag.DefaultData).forEach((data, dataIndex) => {
           const dataPath = `${tagPath}/DefaultData[${dataIndex + 1}]`;
+          if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA', warnings)) return;
           const format = typeof data === 'string' ? undefined : data['@_Format'];
           if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
             warnings.push(createParseWarning(
@@ -1278,12 +1302,14 @@ function orderedText(children: OrderedXmlNode[]): string {
   }).join('');
 }
 
-/** Overlay source child order onto the grouped fast-xml-parser object tree. */
-function annotateDecoratedChildOrder(parsedRoot: XmlNode, orderedRoot: OrderedXmlNode[]): void {
+/** Capture all element attributes and overlay decorated order in one source traversal. */
+function annotateSource(parsedRoot: XmlNode, orderedRoot: OrderedXmlNode[]): PlcSourceElement[] {
+  const elements: PlcSourceElement[] = [];
   function visit(
     parsedParent: XmlNode,
     orderedChildren: OrderedXmlNode[],
-    parentElement?: string
+    parentElement?: string,
+    parentPath?: string
   ): void {
     const occurrences = new Map<string, number>();
     const members: L5XOrderedStructureMember[] = [];
@@ -1291,19 +1317,28 @@ function annotateDecoratedChildOrder(parsedRoot: XmlNode, orderedRoot: OrderedXm
 
     for (const orderedChild of orderedChildren) {
       const entry = Object.entries(orderedChild).find(
-        ([name]) => name !== ':@' && !name.startsWith('#')
+        ([name]) => name !== ':@' && !name.startsWith('#') && !name.startsWith('?')
       );
       if (!entry) continue;
 
       const [elementName, children] = entry;
       const occurrence = occurrences.get(elementName) ?? 0;
       occurrences.set(elementName, occurrence + 1);
+      const sourcePath = parentPath ? `${parentPath}/${elementName}[${occurrence + 1}]` : `/${elementName}`;
+      const attributes = readSourceAttributes(orderedChild[':@']);
+      elements.push({ sourcePath, ...(parentPath ? { parentPath } : {}), name: elementName, attributes });
       const groupedChild = parsedParent[elementName];
       let parsedChild = Array.isArray(groupedChild)
         ? groupedChild[occurrence]
         : occurrence === 0
           ? groupedChild
           : undefined;
+
+      // Share the captured map with configuration normalization without changing
+      // the primary tree's trimmed values or existing typed normalization rules.
+      if (isXmlNode(parsedChild)) {
+        Object.defineProperty(parsedChild, L5X_SOURCE_ATTRIBUTES, { value: attributes, enumerable: false });
+      }
 
       if ((elementName === 'DataValue' || elementName === 'DataValueMember')
         && (typeof parsedChild === 'string' || isXmlNode(parsedChild)) && Array.isArray(children)) {
@@ -1338,8 +1373,8 @@ function annotateDecoratedChildOrder(parsedRoot: XmlNode, orderedRoot: OrderedXm
         }
       }
 
-      if (isXmlNode(parsedChild) && Array.isArray(children)) {
-        visit(parsedChild, children as OrderedXmlNode[], elementName);
+      if (Array.isArray(children)) {
+        visit(isXmlNode(parsedChild) ? parsedChild : {}, children as OrderedXmlNode[], elementName, sourcePath);
       }
     }
 
@@ -1358,6 +1393,7 @@ function annotateDecoratedChildOrder(parsedRoot: XmlNode, orderedRoot: OrderedXm
   }
 
   visit(parsedRoot, orderedRoot);
+  return elements;
 }
 
 /**

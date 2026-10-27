@@ -43,6 +43,7 @@
 
 // Export all types (including theme types)
 export * from './types';
+export { findSourceElement } from './source-elements';
 
 // Export parsers
 export * from './parsers';

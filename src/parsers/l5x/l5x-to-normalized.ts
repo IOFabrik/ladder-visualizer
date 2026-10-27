@@ -111,6 +111,7 @@ import type {
   NormalizedFBDAttachment,
 } from '../../types/normalized';
 import { parseRungDetailed } from '../rung-parser';
+import { readConfigurationData } from './l5x-configuration';
 import { withPredefinedDataTypes } from '../../data-types/predefined';
 import {
   resolveBuiltInFBDFunctionMetadata,
@@ -368,7 +369,7 @@ function buildDataTypeCatalog(
     value: NormalizedDecoratedTagValue,
     provenance: string
   ): void => {
-    if (value.kind === 'alarm') return;
+    if (value.kind === 'alarm' || value.kind === 'configuration') return;
     observeReference(value.dataType, provenance);
 
     if (value.kind === 'structure') {
@@ -497,7 +498,7 @@ function buildDataTypeCatalog(
 function inferMembersFromDecoratedValue(
   value: NormalizedDecoratedTagValue
 ): NormalizedDataTypeMember[] {
-  if (value.kind === 'alarm' || !value.name || !value.dataType) return [];
+  if (value.kind === 'alarm' || value.kind === 'configuration' || !value.name || !value.dataType) return [];
   if (value.kind === 'array') {
     return [{
       name: value.name,
@@ -644,7 +645,7 @@ function normalizeTagData(data: L5XTagData | string): NormalizedTagData {
   const text = extractNodeText(data);
   const length = data['@_Length'] === undefined ? undefined : Number(data['@_Length']);
   const orderedValues = data[L5X_TAG_DATA_VALUE_ORDER];
-  const values: NormalizedDecoratedTagValue[] = orderedValues
+  const values: NormalizedDecoratedTagValue[] = readConfigurationData(data)?.values ?? (orderedValues
     ? orderedValues.map((entry) => {
         switch (entry.kind) {
           case 'atomic':
@@ -668,7 +669,7 @@ function normalizeTagData(data: L5XTagData | string): NormalizedTagData {
         ...ensureArray(data.AlarmDigitalParameters).map((alarm) => normalizeAlarmParameters(alarm, 'digital')),
         ...ensureArray(data.AlarmAnalogParameters).map((alarm) => normalizeAlarmParameters(alarm, 'analog')),
         ...ensureArray(data.AlarmConfig).map(normalizeAlarmConfig),
-      ];
+      ]);
   return {
     ...(data['@_Format'] !== undefined ? { format: data['@_Format'] } : {}),
     ...(length !== undefined && Number.isSafeInteger(length) && length >= 0 ? { length } : {}),

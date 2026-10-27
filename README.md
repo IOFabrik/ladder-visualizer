@@ -219,6 +219,20 @@ it does not establish supported Studio export shapes or application integration.
 
 Development and CI use Node.js 24.
 
+`PlcDocument.sourceElements` captures every XML element's exported attributes before
+normalization. `SourceAttributeInspector` browses controllers, tasks, programs,
+routines, modules, AOIs, tags, data types and unknown nested elements through one
+searchable table. Controller, module, task, program and tag selections use this
+property view directly; routines and other structured views include a **Properties**
+section in their existing tab. `ControllerInfo` and `ModuleInfoTable` accept a
+`document` for exported attributes and retain normalized-property browsing for JSON.
+
+Motion groups, axes, coordinate systems and messages expose exported configuration
+fields through `ConfigurationTable`; `AttributeTable` and `diffAttributes` work
+with any string attribute map. No attribute names or engineering units need to be
+known in advance. See the [attribute inspection contract](docs/configuration-attributes.md)
+and `/preview/configuration.html` for viewing, comparison and motion navigation.
+
 ```bash
 npm install
 npm run dev        # start the demo application
@@ -233,7 +247,7 @@ npm run lint       # lint source files
 ```text
 src/
   components/  React and SVG rendering components
-  diff/        controller and inline rung comparison
+  diff/        controller, attribute and inline rung comparison
   layout/      ladder-diagram geometry and measurement
   parsers/     JSON and L5X parsing into normalized data
   styles/      CSS variables and default styles

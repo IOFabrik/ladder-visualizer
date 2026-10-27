@@ -1,0 +1,46 @@
+{
+  "repository": "https://github.com/IOFabrik/AB-samples",
+  "commit": "a91dbe8f69107fe4e4e2cff5febca812312a33c1",
+  "sources": [
+    {
+      "tag": "Rx",
+      "path": "ACD files/v34/Delta_4_axis_PICK_PLACE_with_Orient.preview/RSLogix5000Content/Tags/Rx.xml",
+      "sha256": "312b76b3c8faa7fb00e388e7ddb9d86fd1ba39dc041acef7141c8a5aef4ba8ef"
+    },
+    {
+      "tag": "MotionGroup",
+      "path": "ACD files/v34/Delta_4_axis_PICK_PLACE_with_Orient.preview/RSLogix5000Content/Tags/MotionGroup.xml",
+      "sha256": "cc87d6da60790ceab9bd625e314c173f2012071294bb92652b1cd639dd5d11ab"
+    },
+    {
+      "tag": "axis_x",
+      "path": "ACD files/v34/Motion.preview/RSLogix5000Content/Tags/axis_x.xml",
+      "sha256": "9afc2811e56491e4ee6344f5d07b129700486de43ff91dcd3398aaf8bbf6bd77"
+    },
+    {
+      "tag": "Axis_S5_N1",
+      "path": "ACD files/v34/Kinetix6000_Home_Basic.preview/RSLogix5000Content/Tags/Axis_S5_N1.xml",
+      "sha256": "15ca17cb368715cb915ef977f7fd4a9bf2d4b137cd120f01d93d429a6aad0799"
+    },
+    {
+      "tag": "SCARA_Indep_J1J2J3J6",
+      "path": "ACD files/v34/SCARA_IndependentJ1J2J3J6_Example_Rev01.preview/RSLogix5000Content/Tags/SCARA_Indep_J1J2J3J6.xml",
+      "sha256": "d08d4bc9940fa6c5043282a31dcbc58161dab2b716caa6efa6972a84462df18e"
+    },
+    {
+      "tag": "CS_XYZRxRyRz",
+      "path": "ACD files/v34/SCARA_IndependentJ1J2J3J6_Example_Rev01.preview/RSLogix5000Content/Tags/CS_XYZRxRyRz.xml",
+      "sha256": "6e6b517a6c35388293a27e23d725f5e7a4107da0f272b5d7041393a048244e25"
+    },
+    {
+      "tag": "Robot",
+      "path": "ACD files/v34/SCARA_IndependentJ1J2J3J6_Example_Rev01.preview/RSLogix5000Content/Tags/Robot.xml",
+      "sha256": "51f25347ce785b53d699b82f74d9d86b5282d966a7551d783deedfeb217e4876"
+    },
+    {
+      "tag": "CF_Present_Message",
+      "path": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Tags/CF_Present_Message.xml",
+      "sha256": "e66063cf1ca5bbcf2e9294f783ff838b004fab61693ec0b27b9ca185eb31cf77"
+    }
+  ]
+}

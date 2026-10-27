@@ -22,6 +22,7 @@ export type {
   DocumentComparisonLimit,
 } from './diffDocuments';
 export { diffEncodedData } from './diffEncodedData';
+export { diffAttributes, type AttributeDiffRow } from './diffAttributes';
 export type { EncodedDataChange } from './diffEncodedData';
 
 // All diff types

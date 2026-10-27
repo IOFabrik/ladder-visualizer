@@ -82,11 +82,21 @@ export interface NormalizedAlarmTagValue {
   messages?: NormalizedAlarmMessage[];
 }
 
+/** Exported configuration fields, without guessed units or numeric coercion. */
+export interface NormalizedConfigurationTagValue {
+  kind: 'configuration';
+  /** Source element name, such as AxisParameters or MessageParameters. */
+  elementName: string;
+  /** Every exported attribute, including unfamiliar vendor fields and empty strings. */
+  attributes: Record<string, string>;
+}
+
 export type NormalizedDecoratedTagValue =
   | NormalizedAtomicTagValue
   | NormalizedArrayTagValue
   | NormalizedStructureTagValue
-  | NormalizedAlarmTagValue;
+  | NormalizedAlarmTagValue
+  | NormalizedConfigurationTagValue;
 
 export interface NormalizedTagData {
   /** Source representation name, such as L5K, String, or Decorated. */
@@ -95,7 +105,7 @@ export interface NormalizedTagData {
   length?: number;
   /** Textual payload for L5K, String, and preserved unsupported encodings. */
   text?: string;
-  /** Typed nodes carried by a decorated representation. */
+  /** Typed value trees or configuration attribute records. */
   values: NormalizedDecoratedTagValue[];
 }
 
