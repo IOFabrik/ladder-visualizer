@@ -29,5 +29,5 @@ jobs:
       - run: npm run test:schema
         env:
           L5X_SCHEMA_DIR: ${{ github.workspace }}/l5x-schema/schemas
-      - run: npm run test:conformance
+      - run: npm run test:run -- --maxWorkers=2 --testTimeout=20000
       - run: npm run typecheck

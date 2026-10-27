@@ -111,6 +111,7 @@ import type {
   NormalizedFBDAttachment,
 } from '../../types/normalized';
 import { parseRungDetailed } from '../rung-parser';
+import { withPredefinedDataTypes } from '../../data-types/predefined';
 import {
   resolveBuiltInFBDFunctionMetadata,
   type FBDMetadataDiagnostic,
@@ -292,21 +293,6 @@ function normalizeMember(m: L5XMember): NormalizedDataTypeMember {
   };
 }
 
-const PREDEFINED_ATOMIC_TYPES = new Set([
-  'BIT',
-  'BOOL',
-  'SINT',
-  'INT',
-  'DINT',
-  'LINT',
-  'USINT',
-  'UINT',
-  'UDINT',
-  'ULINT',
-  'REAL',
-  'LREAL',
-]);
-
 /**
  * Build the controller-wide Studio 5000 data type catalog. Explicit schema
  * declarations remain authoritative; AOI parameter lists and decorated values
@@ -372,7 +358,7 @@ function buildDataTypeCatalog(
       ...(isString ? { family: 'StringFamily' } : {}),
       class: isModuleDefined ? 'ModuleDefined' : 'BuiltIn',
       category: isModuleDefined ? 'ModuleDefined' : isString ? 'String' : 'Predefined',
-      resolution: PREDEFINED_ATOMIC_TYPES.has(name) ? 'Atomic' : 'Unresolved',
+      resolution: 'Unresolved',
       members: [],
       provenance: [provenance],
     });
@@ -505,7 +491,7 @@ function buildDataTypeCatalog(
     }
   }
 
-  return order.map((name) => catalog.get(name)!);
+  return withPredefinedDataTypes(order.map((name) => catalog.get(name)!));
 }
 
 function inferMembersFromDecoratedValue(

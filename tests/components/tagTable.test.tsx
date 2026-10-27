@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TagTable, type ColumnDefinition } from '../../src/components';
 import { parseString } from '../../src/parsers';
 import type { NormalizedDataType, NormalizedTag } from '../../src/types';
+import { createPredefinedDataTypes } from '../../src/data-types/predefined';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const versions = ['33', '34', '35'] as const;
@@ -212,22 +213,24 @@ describe('TagTable', () => {
     const { container, root } = await renderInteractive([tag], undefined, [dataType]);
     const input = container.querySelector<HTMLInputElement>('input[placeholder="Filter tags..."]')!;
 
-    expect(memberReads).toBe(0);
+    // Inspect the schema once to distinguish an empty exported definition from
+    // a structure. Member rows still wait until an array element is expanded.
+    expect(memberReads).toBe(1);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'Events');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(memberReads).toBe(0);
+    expect(memberReads).toBe(1);
     expect(visiblePaths(container)).toEqual(['Events']);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await clickExpansion(container, 'Events');
-    expect(memberReads).toBe(0);
+    expect(memberReads).toBe(1);
     expect(visiblePaths(container)).toHaveLength(2001);
     await clickExpansion(container, 'Events[0]');
-    expect(memberReads).toBe(1);
+    expect(memberReads).toBe(2);
     expect(findRow(container, 'Events[0].EventData')).toBeDefined();
     await act(async () => root.unmount());
   });
@@ -313,11 +316,42 @@ describe('TagTable', () => {
 
   it('uses the String representation for STRING tag values', () => {
     const stringValue = fixtureTags('33').find((tag) => tag.name === 'StringValue')!;
-    const markup = renderToStaticMarkup(<TagTable tags={[stringValue]} />);
+    const markup = renderToStaticMarkup(<TagTable tags={[stringValue]} dataTypes={createPredefinedDataTypes()} />);
     const container = document.createElement('div');
     container.innerHTML = markup;
 
     expect(cellText(findRow(container, 'StringValue')!)[1]).toBe("'0042'");
+    expect(findRow(container, 'StringValue')!.querySelector('button')).toBeNull();
+  });
+
+  it('preserves scalar values and leaves MODULE/date-time types memberless with the full catalog', () => {
+    const tags: NormalizedTag[] = ['DINT', 'MODULE', 'DT', 'LTIME', 'TIME32'].map((dataType) => ({
+      name: dataType, dataType, tagType: 'Base', scope: 'Controller', value: 42,
+    }));
+    const container = document.createElement('div');
+    const catalog = createPredefinedDataTypes();
+    // Explicit exported atomic definitions are Declared, not bundled Atomic.
+    catalog.find((type) => type.name === 'DINT')!.resolution = 'Declared';
+    container.innerHTML = renderToStaticMarkup(<TagTable tags={tags} dataTypes={catalog} />);
+    for (const tag of tags) {
+      const row = findRow(container, tag.name)!;
+      expect(cellText(row)[1]).toBe('42');
+      expect(row.querySelector('button')).toBeNull();
+    }
+  });
+
+  it('expands catalog-only TIMER and STRING members without manufacturing values', async () => {
+    const tags: NormalizedTag[] = ['TIMER', 'STRING'].map((dataType) => ({
+      name: dataType, dataType, tagType: 'Base', scope: 'Controller',
+    }));
+    const { container, root } = await renderInteractive(tags, undefined, createPredefinedDataTypes());
+    await clickExpansion(container, 'TIMER');
+    expect(visiblePaths(container)).toContain('TIMER.DN');
+    expect(cellText(findRow(container, 'TIMER.ACC')!)[1]).toBe('-');
+    await clickExpansion(container, 'STRING');
+    expect(cellText(findRow(container, 'STRING.LEN')!)[1]).toBe('-');
+    expect(cellText(findRow(container, 'STRING.DATA')!)[4]).toBe('SINT[82]');
+    await act(async () => root.unmount());
   });
 
   it('does not show ineffective expansion controls while filtering', async () => {

@@ -47,6 +47,9 @@ export * from './types';
 // Export parsers
 export * from './parsers';
 
+// Studio 5000 reference definitions, independent of any parsed controller.
+export { createPredefinedDataTypes, withPredefinedDataTypes } from './data-types/predefined';
+
 // Export conflict visualization contracts
 export * from './conflict';
 

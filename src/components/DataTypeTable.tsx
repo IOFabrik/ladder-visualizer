@@ -19,10 +19,12 @@ export function DataTypeTable({
   className = '',
 }: DataTypeTableProps) {
   const renderTypeReference = (member: NormalizedDataTypeMember): React.ReactNode => {
+    const dimensions = member.dimensions ?? (member.dimension > 0 ? [member.dimension] : []);
+    const label = dimensions.length ? `${member.dataType}[${dimensions.join(',')}]` : member.dataType;
     const target = allDataTypes.find(
       (candidate) => candidate.name === member.dataType && candidate.name !== dataType.name
     );
-    if (!target || !onDataTypeSelect) return member.dataType;
+    if (!target || !onDataTypeSelect) return label;
     return (
       <button
         type="button"
@@ -30,7 +32,7 @@ export function DataTypeTable({
         style={styles.typeLink}
         title={`Open ${target.name}`}
       >
-        {member.dataType}
+        {label}
       </button>
     );
   };

@@ -68,7 +68,15 @@ The tracked `AB-samples` exports at `68a6a4c05552f9837c95d0bb0accc20c98d7f9e5` c
 
 AOI parameter `Constant` and operand comments, and AOI local-tag operand comments, are typed when present in Studio exports; omitted metadata remains absent. These fields also participate in AOI comparison. `Verified` and 2D/3D AOI local-tag dimensions await in-range export evidence.
 
-Tag data keeps decorated values authoritative. When a tag has only opaque raw data, `TagTable` can use the optional declared data-type catalog to present its structure without decoding or inventing values. This includes recursively nested UDT arrays, comma- or whitespace-separated dimensions, and logical `BOOL` rows backed by packed `BIT` members; hidden backing storage is omitted. Raw-only representations remain `partial`, their leaf values remain unknown, and large arrays are materialized only as the user expands them.
+Tag data keeps decorated values authoritative. When a tag has only opaque raw data, `TagTable` can use the optional resolved data-type catalog to present its structure without decoding or inventing values. This includes recursively nested UDT arrays, comma- or whitespace-separated dimensions, and logical `BOOL` rows backed by packed `BIT` members; hidden backing storage is omitted. Raw-only representations remain `partial`, their leaf values remain unknown, and large arrays are materialized only as the user expands them.
+
+Both Rockwell parsers include the 169 bundled Studio 5000 reference types in
+`dataTypeCatalog`. Exported declarations and observed member structures supersede
+bundled layouts as a whole, including partial or conflicting exported layouts.
+`dataTypes`, document resources, comparison counts and FBD port inference remain
+source-driven. This common reference snapshot is not version-gated and does not
+certify version-specific layouts. See the [catalog contract](predefined-data-types.md)
+for all metadata, precedence rules and PDF evidence.
 
 Controller results expose tasks in source order. Task types, descriptions, scheduling attributes, event metadata, and ordered scheduled-program names normalize across v33-v35. Programs retain their declared executing-task name. Missing, duplicate, or contradictory relationships produce stable warnings and a `partial` result while preserving the usable controller. Stable cross-document task and program IDs remain outside this profile.
 

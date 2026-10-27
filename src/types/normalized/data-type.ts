@@ -22,6 +22,8 @@ export interface NormalizedDataTypeMember {
   externalAccess?: 'ReadWrite' | 'ReadOnly' | 'None';
   /** Description/comment for the member */
   description?: string;
+  /** Reference locations documenting this member, when supplied by a catalog. */
+  provenance?: string[];
   /** AOI parameter direction for Add-On Defined data types. */
   usage?: 'Input' | 'Output' | 'InOut';
   /** AOI parameter tag type. */
@@ -47,8 +49,8 @@ export type DataTypeCategory =
   | 'Predefined'
   | 'ModuleDefined';
 
-/** How much structural information the source export supplied. */
-export type DataTypeResolution = 'Declared' | 'Inferred' | 'Atomic' | 'Unresolved' | 'Conflict';
+/** Whether the structure comes from the export, a reference catalog, or is unavailable. */
+export type DataTypeResolution = 'Declared' | 'Inferred' | 'Predefined' | 'Atomic' | 'Unresolved' | 'Conflict';
 
 /**
  * Data type usage/source in L5X exports
@@ -69,8 +71,10 @@ export interface NormalizedDataType {
   class: DataTypeClass;
   /** Schema-driven Studio 5000 navigator category. */
   category?: DataTypeCategory;
-  /** Whether the member schema was declared, inferred, atomic, or unavailable. */
+  /** Origin/completeness of the member schema; Predefined means bundled reference data. */
   resolution?: DataTypeResolution;
+  /** Reported size, when known; do not calculate it by summing visible members. */
+  sizeInBytes?: number;
   /** Members for structured types */
   members: NormalizedDataTypeMember[];
   /** Description/comment for the data type */

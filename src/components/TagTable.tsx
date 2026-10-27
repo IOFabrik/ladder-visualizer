@@ -17,7 +17,7 @@ import {
 export interface TagTableProps {
   /** Array of tags to display */
   tags: NormalizedTag[];
-  /** Optional declared data types used to describe raw-only structured tags. */
+  /** Optional resolved catalog used to describe raw-only structured tags. */
   dataTypes?: readonly NormalizedDataType[];
   /** Optional CSS class name */
   className?: string;
@@ -49,10 +49,6 @@ interface TagTableRow {
 const COMPOSITE_VALUE = '{...}';
 const EMPTY_VALUE = '-';
 const EMPTY_DATA_TYPES: readonly NormalizedDataType[] = [];
-const ATOMIC_DATA_TYPES = new Set([
-  'BIT', 'BOOL', 'SINT', 'INT', 'DINT', 'LINT', 'USINT', 'UINT', 'UDINT', 'ULINT',
-  'REAL', 'LREAL', 'STRING',
-]);
 
 function childRows(row: TagTableRow): TagTableRow[] {
   if (typeof row.children === 'function') row.children = row.children();
@@ -263,7 +259,7 @@ function declaredValueRow(
   const path = name ? memberPath(parentPath, name) : parentPath;
   const arrayDimensions = dimensions.filter((dimension) => dimension > 0);
   const dataType = dataTypeMap.get(declaredDataType);
-  const isStructure = dataType !== undefined && !ATOMIC_DATA_TYPES.has(declaredDataType);
+  const isStructure = !!dataType?.members.length;
   const canExpandStructure = isStructure && !ancestors.has(declaredDataType);
   const nextAncestors = new Set(ancestors).add(declaredDataType);
 
@@ -330,6 +326,9 @@ function buildTagRow(
   let style = tag.radix;
   let dataType = formatDataType(tag.dataType, tag.dimensions);
   let filterUnmaterializedChildren: boolean | undefined;
+  const definition = tag.dataType ? dataTypeMap.get(tag.dataType) : undefined;
+  const hasStringValue = value !== undefined && !tag.dimensions?.length
+    && (definition?.family === 'StringFamily' || definition?.category === 'String');
 
   if (primary?.kind === 'atomic') {
     value = primary.value ?? value;
@@ -350,7 +349,7 @@ function buildTagRow(
   } else if (values.length) {
     value = COMPOSITE_VALUE;
     children = () => values.map((item) => valueRow(item, tag, tag.name, 1));
-  } else if (tag.dataType && dataTypeMap.has(tag.dataType)) {
+  } else if (tag.dataType && definition && !hasStringValue) {
     const declared = declaredValueRow(
       undefined,
       tag.dataType,
@@ -361,8 +360,8 @@ function buildTagRow(
       dataTypeMap,
       new Set()
     );
-    value = declared.value;
-    forceMask = declared.forceMask;
+    value = declared.value ?? value;
+    forceMask = declared.forceMask ?? forceMask;
     children = declared.children;
     filterUnmaterializedChildren = declared.filterUnmaterializedChildren;
   }
