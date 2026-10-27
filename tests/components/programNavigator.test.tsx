@@ -141,5 +141,9 @@ describe('ProgramNavigator data type categories', () => {
     expect(markup).toContain('ValveControl');
     expect(markup).toContain('TIMER');
     expect(markup).toContain('AB:1756_SOE_FIFO:I:0');
+    expect(labelCount(markup, 'AXIS_CIP_DRIVE')).toBe(1);
+    expect(labelCount(markup, 'MODULE')).toBe(1);
+    expect(labelCount(markup, 'STRING')).toBe(1);
+    expect(labelCount(markup, 'TIME32')).toBe(1);
   });
 });

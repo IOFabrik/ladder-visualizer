@@ -15,6 +15,7 @@ import type {
   ExternalAccess,
 } from '../../types/normalized';
 import { parseRungDetailed } from '../rung-parser';
+import { withPredefinedDataTypes } from '../../data-types/predefined';
 
 /**
  * Raw JSON format from Rockwell controller exports
@@ -78,6 +79,7 @@ export interface RawControllerExport {
  * Convert JSON ControllerExport to NormalizedController
  */
 export function jsonToNormalized(data: RawControllerExport): NormalizedController {
+  const dataTypes = data.data_types.map(normalizeDataType);
   return {
     // Core metadata
     name: extractControllerName(data),
@@ -87,7 +89,8 @@ export function jsonToNormalized(data: RawControllerExport): NormalizedControlle
     modifiedDate: parseDate(data.modified_date),
 
     // Core data
-    dataTypes: data.data_types.map(normalizeDataType),
+    dataTypes,
+    dataTypeCatalog: withPredefinedDataTypes(dataTypes),
     tags: data.tags.map(tag => normalizeTag(tag, 'Controller')),
     programs: data.programs.map(normalizeProgram),
     aois: data.aois.map(normalizeAOI),
@@ -156,6 +159,10 @@ function normalizeDataType(dt: {
     name: dt.name,
     family: dt.family,
     class: classMap[dt.cls] || 'Unknown',
+    category: dt.family === 'StringFamily' ? 'String'
+      : dt.cls === 'ProductDefined' ? 'Predefined' : 'UserDefined',
+    resolution: 'Declared',
+    provenance: [`data_types/${dt.name}`],
     members: dt.members.map(normalizeMember),
   };
 }
