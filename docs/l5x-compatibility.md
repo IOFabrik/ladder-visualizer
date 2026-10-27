@@ -1,6 +1,6 @@
 # L5X compatibility contract
 
-Compatibility matrix version: **1.17.0**
+Compatibility matrix version: **1.18.0**
 
 ## Beta support policy
 
@@ -25,7 +25,7 @@ describes dynamic attributes, exact-text comparison, navigation and coverage lim
 
 ## Compatibility profiles
 
-| Profile                   | Version 1.17.0 status | Included contract                                                                                     | Known boundaries                                                                                                  |
+| Profile                   | Version 1.18.0 status | Included contract                                                                                     | Known boundaries                                                                                                  |
 | ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `rockwell-controller-rll` | Supported            | Controller identity/communication metadata, UDT headers, controller and program tags, program hierarchy, Equipment Phase metadata, tasks and schedules, trends and quick-watch lists, AOIs, modules, RLL routines/rungs, and Program/AOI Structured Text source lines | Rockwell-specific controller configuration and SFC-based equipment sequences are preserved rather than normalized |
 | `rockwell-program-rll`    | Supported            | Program target exports with identity/hierarchy attributes, parameters, program state, program tags, RLL routines, and Structured Text source lines | A parent omitted from a component export is not treated as invalid; resource IDs are document-local |
@@ -84,6 +84,15 @@ Controller name, description, project serial, project dates, processor type, and
 ## Target-aware document API
 
 `parseDocumentString`, `parseDocumentBuffer`, `parseDocumentFile`, and `L5XParser.parseDocument` return a `PlcDocument`. Ordinary members of all eight target families appear in `resources`, including context and reference dependencies. Each discriminated resource has a `kind`, typed `data`, a `role`, a one-based XML `sourcePath` used as its document-local `id`, and an `ownerId` where applicable. `targetIds` identifies only the declared export family; it can point to a resource or an opaque encoded item. Owned descendants inherit target roles unless explicitly overridden. IDs are not stable across exports.
+
+`sourceElements` captures every XML element header in source order, with its own
+attribute map, source path and parent path. Names and XML-decoded string values
+are retained before typed normalization, including unknown fields, empty strings
+and surrounding whitespace. The generic `SourceAttributeInspector` and
+`AttributeTable` require no field list. This additive inspection surface leaves
+normalization diagnostics, source fragments and typed diff counts unchanged.
+It does not flatten child content or parse opaque payloads; see the
+[attribute inspection contract](configuration-attributes.md).
 
 Every `<EncodedData>` wrapper appears in XML order at `PlcDocument.encodedData`, independently of Routine, AOI, UDT, and Tag models. Each item retains its source path, containing path, wrapper attributes, and untrimmed direct text or CDATA payload. Its capabilities say the payload can be inspected while decoded visualization and semantic queries are unavailable. Encoded routine and AOI targets select the encoded item's path without making an empty normalized routine or AOI. `diffEncodedData` compares exact payload text for matched items; it does not infer decoded changes or Studio importability. The controller-shaped entry point remains partial for encoded content and does not expose the payload collection.
 

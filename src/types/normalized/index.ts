@@ -125,5 +125,5 @@ export type {
 
 export type {
   PlcDocument, PlcResource, PlcResourceData, PlcResourceRole, PlcExportTarget,
-  PlcVendorFragment, PlcSourceMapping, ParsedXmlValue, PlcEncodedData,
+  PlcVendorFragment, PlcSourceMapping, PlcSourceElement, ParsedXmlValue, PlcEncodedData,
 } from './document';

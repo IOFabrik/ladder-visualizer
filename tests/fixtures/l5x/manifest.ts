@@ -1,4 +1,4 @@
-export const L5X_COMPATIBILITY_MATRIX_VERSION = '1.17.0';
+export const L5X_COMPATIBILITY_MATRIX_VERSION = '1.18.0';
 
 export const L5X_PROFILE_IDS = [
   'rockwell-controller-rll',

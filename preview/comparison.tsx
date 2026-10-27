@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ChangeCountBadge, ComparisonPropertyGrid, ComparisonSequence, diffDocuments,
+  AttributeTable, ChangeCountBadge, ComparisonPropertyGrid, ComparisonSequence, diffDocuments,
   type ChangeKind, type ComparisonPropertyRow, type DocumentRevision, type DocumentRevisionInput,
 } from '../src';
 import '../src/styles/index.css';
@@ -12,7 +12,7 @@ import parameterFixture from '../tests/fixtures/l5x/program-parameters-v35.L5X?r
 const parameterProgram = parameterFixture.match(/<Program Name="ProgramParamsV35"[\s\S]*?<\/Program>/)![0];
 const previousSource = taskFixture.replace('</Programs>', `${parameterProgram}\n    </Programs>`);
 const changedSource = previousSource
-  .replace('Rate="100"', 'Rate="50"')
+  .replace('Rate="100"', 'Rate="050.0" FutureSetting="  keep spaces  "')
   .replace('<ScheduledProgram Name="PeriodicProgramA" /><ScheduledProgram Name="PeriodicProgramB" />',
     '<ScheduledProgram Name="PeriodicProgramB" /><ScheduledProgram Name="PeriodicProgramA" />')
   .replace('Type="EquipmentPhase" Disabled="false" InitialStepIndex="7"',
@@ -29,7 +29,32 @@ const scenarios = {
   unavailable: 'Current revision unavailable',
 };
 type Scenario = keyof typeof scenarios;
-type Entry = { id: string; title: string; kind: ChangeKind; rows: ComparisonPropertyRow[] };
+type Entry = {
+  id: string; title: string; kind: ChangeKind; rows: ComparisonPropertyRow[];
+  previousAttributes?: Record<string, string> | null;
+  attributes?: Record<string, string> | null;
+};
+
+// Typed diff entries have already matched the owners. Locate each side independently;
+// XML occurrence paths are never used to match the two revisions.
+function attributes(revision: DocumentRevision, owner: unknown, field?: string): Record<string, string> | null | undefined {
+  if (!owner) return undefined; // A proven addition/removal from the typed comparison.
+  if (revision.state !== 'present') return null;
+  const document = revision.parseResult.data;
+  const resource = document?.resources.find(resource => resource.data === owner);
+  if (!resource) return null;
+  const path = field ? document?.mappings.find(mapping => mapping.resourceId === resource.id && mapping.field === field)
+    ?.sourcePath.replace(/\/@[^/]+$/, '') : resource.sourcePath;
+  return document?.sourceElements?.find(element => element.sourcePath === path)?.attributes ?? null;
+}
+
+function taskAttributes(revision: DocumentRevision, task: unknown) {
+  if (!task) return undefined;
+  const controller = revision.state === 'present'
+    ? revision.parseResult.data?.resources.find(resource => resource.kind === 'controller')?.data : undefined;
+  if (!controller) return null;
+  return attributes(revision, controller, `tasks.${controller?.tasks.findIndex(item => item === task)}.name`);
+}
 
 function revisionLabel(revision: DocumentRevision): string {
   if (revision.state === 'absent') return 'Not present';
@@ -52,16 +77,23 @@ function Preview() {
   }, [scenario]);
   const groups = useMemo(() => {
     const typed = comparison.typed;
+    const { oldRevision, newRevision } = comparison;
     return [
       { title: 'Tasks', entries: (typed?.tasks ?? []).map(task => ({
         id: `task:${task.name}`, title: `Task ${task.name}`, kind: task.kind, rows: task.propertyChanges ?? [],
+        previousAttributes: taskAttributes(oldRevision, task.oldTask), attributes: taskAttributes(newRevision, task.newTask),
       })) },
       { title: 'Programs', entries: (typed?.programs ?? []).map(program => ({
         id: `program:${program.name}`, title: `Program ${program.name}`, kind: program.kind, rows: program.propertyChanges ?? [],
+        previousAttributes: attributes(oldRevision, program.oldProgram), attributes: attributes(newRevision, program.newProgram),
       })) },
       { title: 'Parameters', entries: (typed?.programs ?? []).flatMap(program => (program.parameterDiffs ?? []).map(parameter => ({
         id: `parameter:${program.name}:${parameter.name}`, title: `${program.name} / ${parameter.name}`,
         kind: parameter.kind, rows: parameter.propertyChanges ?? [],
+        previousAttributes: parameter.oldParameter ? attributes(oldRevision, program.oldProgram,
+          `parameters.${program.oldProgram?.parameters.indexOf(parameter.oldParameter)}.name`) : undefined,
+        attributes: parameter.newParameter ? attributes(newRevision, program.newProgram,
+          `parameters.${program.newProgram?.parameters.indexOf(parameter.newParameter)}.name`) : undefined,
       }))) },
     ];
   }, [comparison]);
@@ -106,6 +138,11 @@ function Preview() {
             <ComparisonSequence label={row.property} oldItems={row.oldValue as string[] | undefined}
               newItems={row.newValue as string[] | undefined} renderItem={item => item} />
           </section>)}
+          {selected.attributes !== null && selected.previousAttributes !== null && <section style={{ height: 320, marginTop: 20 }}>
+            <h3>Exported attributes</h3>
+            <AttributeTable key={selected.id} compare attributes={selected.attributes} previousAttributes={selected.previousAttributes}
+              label="Exported attribute comparison" />
+          </section>}
           {!selected.rows.length && <p>Select a changed parameter to inspect its fields.</p>}
         </> : <p>{comparison.typed ? 'No typed changes detected in the supported fields. Inspect Raw for original source differences.'
           : 'Typed comparison is unavailable. Review the revision status and original source.'}</p>}

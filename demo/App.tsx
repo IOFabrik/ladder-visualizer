@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   parseFile,
-  parseString,
+  parseDocumentString,
+  parseDocumentFile,
   VirtualizedLadderDiagram,
   FBDDiagram,
   InlineDiffRung,
   TagTable,
   ConfigurationTable,
+  SourceAttributeInspector,
   ControllerInfo,
   ProgramNavigator,
   AOIParameterTable,
@@ -19,6 +21,7 @@ import {
 } from '../src';
 import type { 
   NormalizedController,
+  PlcDocument,
   NormalizedTag,
   NormalizedRoutine,
   NormalizedRung,
@@ -631,6 +634,7 @@ function InlineDiffDemoPanel({ routine, programLabel }: { routine: NormalizedRou
 
 export default function App() {
   const [controller, setController] = useState<NormalizedController | null>(null);
+  const [document, setDocument] = useState<PlcDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -642,11 +646,12 @@ export default function App() {
   // Load demo data on mount
   useEffect(() => {
     try {
-      const result = parseString(controllerSource, 'l5x');
+      const result = parseDocumentString(controllerSource, 'l5x');
       if (!result.success || !result.data) {
         throw new Error(result.errors?.map((parseError) => parseError.message).join(', ') || 'Failed to parse demo L5X');
       }
-      setController(result.data);
+      setDocument(result.data);
+      setController(result.data.resources.find(resource => resource.kind === 'controller')?.data ?? null);
       setFileName(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse controller data');
@@ -664,10 +669,17 @@ export default function App() {
     setError(null);
     
     try {
-      const result = await parseFile(file);
-      
+      // JSON has no XML source headers. L5X loads the document once and uses
+      // its finalized controller for the existing specialized views.
+      const result = file.name.toLowerCase().endsWith('.json')
+        ? await parseFile(file) : await parseDocumentFile(file);
+
       if (result.success && result.data) {
-        setController(result.data);
+        const sourceDocument = 'resources' in result.data ? result.data : null;
+        setDocument(sourceDocument);
+        setController(sourceDocument
+          ? sourceDocument.resources.find(resource => resource.kind === 'controller')?.data ?? null
+          : result.data as NormalizedController);
         setFileName(file.name);
         closeAllTabs();
       } else {
@@ -690,11 +702,12 @@ export default function App() {
    */
   const handleLoadDemo = useCallback(() => {
     try {
-      const result = parseString(controllerSource, 'l5x');
+      const result = parseDocumentString(controllerSource, 'l5x');
       if (!result.success || !result.data) {
         throw new Error(result.errors?.map((parseError) => parseError.message).join(', ') || 'Failed to parse demo L5X');
       }
-      setController(result.data);
+      setDocument(result.data);
+      setController(result.data.resources.find(resource => resource.kind === 'controller')?.data ?? null);
       setFileName(null);
       setError(null);
       closeAllTabs();
@@ -727,6 +740,7 @@ export default function App() {
   }, [activeTabData]);
 
   const selectedNavigatorItemId = useMemo(() => {
+    if (activeTabData?.type === 'attributes') return activeTabData.navigatorItemId;
     if (activeTabData?.type === 'tag-configuration' && activeTabData.programIndex === undefined) {
       return `motion-tag-${activeTabData.tagIndex}`;
     }
@@ -764,6 +778,10 @@ export default function App() {
     };
 
     switch (tabData.type) {
+      case 'attributes':
+        return <div key={`attributes-${tabData.sourcePath}`} style={containerStyle}>
+          <div style={styles.infoPanelContent}>{document && <SourceAttributeInspector document={document} initialPath={tabData.sourcePath} />}</div>
+        </div>;
       case 'tag-configuration': {
         const tags = tabData.programIndex === undefined ? controller.tags : controller.programs[tabData.programIndex]?.tags;
         const tag = tags?.[tabData.tagIndex];
@@ -1037,7 +1055,7 @@ export default function App() {
       default:
         return null;
     }
-  }, [controller, allDataTypes, openTab, openTagConfiguration]);
+  }, [controller, document, allDataTypes, openTab, openTagConfiguration]);
 
   // Render main content based on active tab
   const renderMainContent = () => {
@@ -1120,6 +1138,34 @@ export default function App() {
     );
   }, [openTab]);
 
+  const openAttributes = (sourcePath?: string, navigatorItemId?: string) => {
+    const element = document?.sourceElements?.find(element => element.sourcePath === sourcePath)
+      ?? document?.sourceElements?.[0];
+    if (element) openTab({ type: 'attributes', sourcePath: element.sourcePath, navigatorItemId },
+      `${element.attributes.Name || element.name} Attributes`);
+  };
+
+  const resourcePath = (data: unknown) => document?.resources.find(resource => resource.data === data)?.sourcePath;
+  // Resolve locations within this export, never use occurrence paths as cross-revision identity.
+  const activeResourcePath = (() => {
+    if (!controller || !activeTabData) return resourcePath(controller);
+    switch (activeTabData.type) {
+      case 'attributes': return activeTabData.sourcePath;
+      case 'routine': case 'inline-diff-demo':
+        return resourcePath(controller.programs[activeTabData.programIndex]?.routines[activeTabData.routineIndex]);
+      case 'program-tags': return resourcePath(controller.programs[activeTabData.programIndex]);
+      case 'tag-configuration': return resourcePath((activeTabData.programIndex === undefined
+        ? controller.tags : controller.programs[activeTabData.programIndex]?.tags)?.[activeTabData.tagIndex]);
+      case 'data-type': return resourcePath(allDataTypes.find(type => type.name === activeTabData.dataTypeName));
+      case 'module': return resourcePath(controller.modules?.find(module => module.id === activeTabData.moduleId));
+      case 'aoi-parameters': case 'aoi-local-tags': case 'aoi-routine': {
+        const aoi = controller.aois?.find(aoi => aoi.name === activeTabData.aoiName);
+        return resourcePath(activeTabData.type === 'aoi-routine' ? aoi?.routines[activeTabData.routineIndex] : aoi);
+      }
+      default: return resourcePath(controller);
+    }
+  })();
+
   if (error) {
     return (
       <div style={styles.errorContainer}>
@@ -1165,6 +1211,8 @@ export default function App() {
           )}
         </div>
         <div style={styles.headerRight}>
+          {document?.sourceElements?.length ? <button style={styles.headerButton}
+            onClick={() => openAttributes(activeResourcePath)}>Attributes</button> : null}
           <button style={styles.headerButton} onClick={handleLoadDemo}>
             Load Demo
           </button>
@@ -1194,6 +1242,11 @@ export default function App() {
               selectedAOIRoutine={selectedAOIRoutine ?? undefined}
               selectedItemId={selectedNavigatorItemId}
               onRoutineSelect={handleRoutineSelect}
+              onProgramSelect={document ? (program, index) => openAttributes(resourcePath(program), `program-${index}`) : undefined}
+              onTaskSelect={document ? (_task, index) => openAttributes(
+                document.mappings.find(mapping => mapping.resourceId === resourcePath(controller)
+                  && mapping.field === `tasks.${index}.name`)?.sourcePath.replace(/\/@Name$/, ''), `task-${index}`
+              ) : undefined}
               onControllerTagsSelect={handleControllerTagsSelect}
               onProgramTagsSelect={handleProgramTagsSelect}
               onControllerInfoSelect={handleControllerInfoSelect}

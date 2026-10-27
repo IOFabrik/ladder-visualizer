@@ -208,10 +208,15 @@ it does not establish supported Studio export shapes or application integration.
 
 Development and CI use Node.js 24.
 
+`PlcDocument.sourceElements` captures every XML element's exported attributes before
+normalization. `SourceAttributeInspector` browses controllers, tasks, programs,
+routines, modules, AOIs, tags, data types and unknown nested elements through one
+searchable table. Open **Attributes** in the demo, or select a task or program.
+
 Motion groups, axes, coordinate systems and messages expose exported configuration
 fields through `ConfigurationTable`; `AttributeTable` and `diffAttributes` work
 with any string attribute map. No attribute names or engineering units need to be
-known in advance. See the [configuration contract](docs/configuration-attributes.md)
+known in advance. See the [attribute inspection contract](docs/configuration-attributes.md)
 and `/preview/configuration.html` for viewing, comparison and motion navigation.
 
 ```bash

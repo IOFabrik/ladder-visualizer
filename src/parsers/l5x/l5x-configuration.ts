@@ -1,5 +1,5 @@
 import type { NormalizedConfigurationTagValue } from '../../types/normalized';
-import { ensureArray, type L5XTagData } from './l5x-types';
+import { ensureArray, readSourceAttributes, type L5XTagData } from './l5x-types';
 
 /** Recognize the representation, never enumerate its possible attributes or axis types. */
 export const CONFIGURATION_ELEMENTS = {
@@ -27,20 +27,18 @@ export function readConfigurationData(data: L5XTagData | string): {
     unsupportedPaths.push(key.startsWith('@_') ? `/@${key.slice(2)}` : `/${key}[1]`);
   }
   const values = nodes.map((node, index): NormalizedConfigurationTagValue => {
-    const attributes: [string, string][] = [];
     const path = `/${elementName}[${index + 1}]`;
     if (typeof node === 'string') {
       if (node.trim()) unsupportedPaths.push(`${path}/#text`);
     } else {
       for (const [key, value] of Object.entries(node)) {
-        if (key.startsWith('@_') && typeof value === 'string') {
-          attributes.push([key.slice(2), value]);
-        } else if (!(key.startsWith('#') && typeof value === 'string' && !value.trim())) {
+        if (key.startsWith('@_') && typeof value === 'string') continue;
+        if (!(key.startsWith('#') && typeof value === 'string' && !value.trim())) {
           unsupportedPaths.push(`${path}/${key.startsWith('@_') ? `@${key.slice(2)}` : `${key}[1]`}`);
         }
       }
     }
-    return { kind: 'configuration', elementName, attributes: Object.fromEntries(attributes) };
+    return { kind: 'configuration', elementName, attributes: readSourceAttributes(node) };
   });
   return { values, unsupportedPaths };
 }

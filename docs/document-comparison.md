@@ -39,7 +39,13 @@ This does not cover every construct that the parser preserves.
 
 Motion and message configuration attributes participate in tag/default-data
 changes as exact exported strings. Use `ConfigurationTable` or `diffAttributes`
-to inspect individual fields; see the [configuration contract](configuration-attributes.md).
+to inspect individual fields; see the [attribute inspection contract](configuration-attributes.md).
+Each present document also exposes all element headers through `sourceElements`.
+After matching an entity within its owner, use its old and new source locations to
+pass both maps to `AttributeTable`. Exact exported strings and unknown attributes
+remain inspectable even when their typed fields are unchanged or unmodeled.
+The source index does not participate in typed counts or automatic matching;
+occurrence paths must never be used to pair revisions.
 
 `comparison.source.status` is `identical`, `different` or `unavailable`. Its
 `fidelity` is `decoded-text`. Text comparison retains whitespace, line endings,

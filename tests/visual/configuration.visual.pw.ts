@@ -43,3 +43,29 @@ test('opens configuration tabs from the normal demo navigator and tag table', as
   await expect(page.getByRole('table', { name: 'MessageParameters attributes' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('inspects arbitrary controller, task, program, routine and nested attributes in the demo', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles('tests/fixtures/l5x/program-navigator-tasks-v35.L5X');
+  await page.getByRole('button', { name: 'Periodic100msec', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Exported attributes' });
+  await expect(inspector.getByRole('table', { name: 'Task: Periodic100msec attributes' })).toContainText('Rate');
+  await page.getByRole('button', { name: 'Periodic100msec', exact: true }).press('ArrowRight');
+  await page.getByRole('button', { name: 'ProcessSimulation', exact: true }).click();
+  await expect(inspector.getByRole('table', { name: 'Program: ProcessSimulation attributes' })).toContainText('ExecutingTaskName');
+  await page.getByRole('button', { name: 'ProcessSimulation', exact: true }).press('ArrowRight');
+  await page.getByRole('button', { name: /SimulateProcess/ }).click();
+  await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+  await expect(inspector.getByRole('table', { name: 'Routine: SimulateProcess attributes' })).toContainText('RLL');
+  await inspector.getByRole('textbox', { name: 'Find exported element' }).fill('ScheduledProgram[');
+  await inspector.getByRole('button', { name: /ScheduledProgram: ProcessSimulation/ }).click();
+  await expect(inspector.getByRole('table')).toContainText('ProcessSimulation');
+  await inspector.getByRole('button', { name: 'Export root' }).click();
+  await expect(inspector.getByRole('table')).toContainText('SoftwareRevision');
+  await inspector.getByRole('button', { name: /Controller: ProgramNavigatorTasks/ }).click();
+  await expect(inspector.getByRole('table')).toContainText('Use');
+  expect(errors).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('source-attributes-demo.png'), fullPage: true });
+});

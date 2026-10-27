@@ -22,6 +22,7 @@ export {
 export { TagTable, type TagTableProps } from './TagTable';
 export { AttributeTable, type AttributeTableProps } from './AttributeTable';
 export { ConfigurationTable, type ConfigurationTableProps } from './ConfigurationTable';
+export { SourceAttributeInspector, type SourceAttributeInspectorProps } from './SourceAttributeInspector';
 
 // Generic Table (type only)
 export type { ColumnDefinition } from './table';

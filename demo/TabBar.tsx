@@ -10,6 +10,7 @@ export type TabType =
   | 'controller-tags' 
   | 'program-tags' 
   | 'tag-configuration'
+  | 'attributes'
   | 'controller-info' 
   | 'data-type' 
   | 'aoi-parameters' 
@@ -30,6 +31,7 @@ export type TabData =
   | { type: 'inline-diff-demo'; programIndex: number; routineIndex: number }
   | { type: 'controller-tags' }
   | { type: 'tag-configuration'; tagIndex: number; programIndex?: number }
+  | { type: 'attributes'; sourcePath: string; navigatorItemId?: string }
   | { type: 'program-tags'; programIndex: number; programName: string }
   | { type: 'controller-info' }
   | { type: 'data-type'; dataTypeName: string }
@@ -52,6 +54,8 @@ export function generateTabId(data: TabData): string {
       return 'controller-tags';
     case 'tag-configuration':
       return `tag-configuration-${data.programIndex ?? 'controller'}-${data.tagIndex}`;
+    case 'attributes':
+      return `attributes-${data.sourcePath}`;
     case 'program-tags':
       return `program-tags-${data.programIndex}`;
     case 'controller-info':

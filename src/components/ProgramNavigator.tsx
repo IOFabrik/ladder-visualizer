@@ -7,6 +7,7 @@ import type {
   NormalizedAOI,
   NormalizedModule,
   NormalizedTag,
+  NormalizedTask,
 } from '../types';
 import { navigatorDefaults, uiDefaults } from '../styles/cssDefaults';
 
@@ -540,6 +541,10 @@ export interface ProgramNavigatorProps {
   selectedAOIRoutine?: { aoiName: string; routineIndex: number };
   /** Callback when a routine is selected */
   onRoutineSelect?: (programIndex: number, routineIndex: number, routine: NormalizedRoutine) => void;
+  /** Select task properties; expanding the task remains a separate action. */
+  onTaskSelect?: (task: NormalizedTask, taskIndex: number) => void;
+  /** Select program properties; expanding the program remains a separate action. */
+  onProgramSelect?: (program: NormalizedProgram, programIndex: number) => void;
   /** Callback when Controller Tags is selected */
   onControllerTagsSelect?: () => void;
   /** Callback when Program Tags is selected */
@@ -595,6 +600,8 @@ export function ProgramNavigator({
   selectedRoutine,
   selectedAOIRoutine,
   onRoutineSelect,
+  onTaskSelect,
+  onProgramSelect,
   onControllerTagsSelect,
   onProgramTagsSelect,
   onControllerInfoSelect,
@@ -752,6 +759,11 @@ export function ProgramNavigator({
           isExpandable={isProgramExpandable}
           isExpanded={expanded.has(programKey)}
           onToggle={() => toggleExpanded(programKey)}
+          isSelected={activeSelectedItem === programKey}
+          onClick={onProgramSelect ? () => {
+            setSelectedItem(programKey);
+            onProgramSelect(originalProgram, programIndex);
+          } : undefined}
         />
 
         {expanded.has(programKey) && (
@@ -906,6 +918,11 @@ export function ProgramNavigator({
                     isExpandable={taskProgramIndices.length > 0}
                     isExpanded={expanded.has(taskKey)}
                     onToggle={() => toggleExpanded(taskKey)}
+                    isSelected={activeSelectedItem === taskKey}
+                    onClick={onTaskSelect && controller?.tasks?.[taskIndex] ? () => {
+                      setSelectedItem(taskKey);
+                      onTaskSelect(controller.tasks![taskIndex], taskIndex);
+                    } : undefined}
                   />
                   {expanded.has(taskKey) && taskProgramIndices.map((programIndex) =>
                     renderProgramNode(programIndex, taskKey)

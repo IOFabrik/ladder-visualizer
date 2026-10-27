@@ -8,6 +8,7 @@ import type {
   PlcExportTarget,
   ParsedXmlValue,
   PlcVendorFragment,
+  PlcSourceElement,
 } from '../../types/normalized';
 import type { L5XContent } from './l5x-types';
 import { createParseError, type ParseError } from '../parse-error';
@@ -57,7 +58,8 @@ function role(value: unknown): PlcResourceRole | undefined {
 export function l5xToDocument(
   xml: L5XContent,
   controller: NormalizedController,
-  encodedData: PlcEncodedData[] = []
+  encodedData: PlcEncodedData[] = [],
+  sourceElements: PlcSourceElement[] = []
 ): PlcDocument {
   const root = xml.RSLogix5000Content;
   const doc: PlcDocument = {
@@ -73,6 +75,7 @@ export function l5xToDocument(
         : {}),
     },
     resources: [],
+    sourceElements,
     encodedData,
     targetIds: [],
     fragments: [],

@@ -11,6 +11,7 @@ export type {
   PlcExportTarget,
   PlcVendorFragment,
   PlcSourceMapping,
+  PlcSourceElement,
   ParsedXmlValue,
   NormalizedProgram,
   NormalizedProgramParameter,

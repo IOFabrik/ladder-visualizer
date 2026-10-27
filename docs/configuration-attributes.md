@@ -1,4 +1,56 @@
-# Configuration attributes
+# Exported attributes
+
+`parseDocumentString`, `parseDocumentBuffer`, and `parseDocumentFile` expose
+`PlcDocument.sourceElements`: every XML element header in source order. Capture
+happens before typed normalization, without a list of element or attribute names.
+Controllers, tasks, programs, routines, tags, AOIs, modules, data types, their
+nested configuration elements, and unfamiliar extensions use the same model:
+
+```ts
+{
+  sourcePath: '/RSLogix5000Content/Controller[1]/Tasks[1]/Task[1]',
+  parentPath: '/RSLogix5000Content/Controller[1]/Tasks[1]',
+  name: 'Task',
+  attributes: { Name: 'PeriodicTask', Type: 'PERIODIC', Rate: '010.0' },
+}
+```
+
+Attributes retain their XML-decoded strings, including unknown names, empty
+values and surrounding whitespace. No absent fields or typed defaults are added.
+XML entity spelling and attribute order are not retained. Empty containers have
+an empty map; child attributes belong to their own elements. Text, descriptions,
+routine bodies and opaque payloads remain in their existing representations.
+Capturing a header does not decode a payload or upgrade a partial parse to complete.
+
+`sourcePath` and `parentPath` describe locations in this document. Each resource's
+`sourcePath` addresses its own header. Nested typed fields such as tasks and
+program parameters can be located through `document.mappings`. Paths are not
+stable identities across revisions. The optional `sourceElements` property allows
+legacy/custom documents to omit this capability; a missing index means unavailable,
+not an export with no attributes. The high-level L5X document APIs populate it.
+The controller-only API and JSON input do not expose this index.
+
+```tsx
+import { SourceAttributeInspector, AttributeTable } from 'ladder-visualizer';
+
+<SourceAttributeInspector document={document} initialPath={resource.sourcePath} />
+
+const element = document.sourceElements?.find(item => item.sourcePath === resource.sourcePath);
+if (element) {
+  // The same table is used for any element, with no property-name list.
+  return <AttributeTable attributes={element.attributes} />;
+}
+```
+
+The inspector starts at `initialPath` (or the export root), browses direct children,
+returns to parents, and searches element names and paths. Child/search lists show
+50 items at a time. Remount with a new key to change the initial selection.
+In the demo, select a task or program to open its attributes, or use **Attributes**
+for the current controller, routine, module, AOI, data type or configuration tag.
+The same inspector reaches nested elements that have no dedicated viewer.
+Existing structured tables and logic viewers keep their domain-specific content.
+
+## Motion and message values
 
 L5X `Data` and applicable `DefaultData` owners normalize the `Axis`,
 `CoordinateSystem`, `MotionGroup`, and `Message` representations into the same
@@ -42,7 +94,7 @@ import { ConfigurationTable, AttributeTable, diffAttributes } from 'ladder-visua
 <ConfigurationTable data={tag.data} />
 <ConfigurationTable data={currentTag?.data} previousData={previousTag?.data} compare />
 
-// The lower-level table works with any string attribute map.
+// For any already-matched pair of elements, use their source attribute maps.
 <AttributeTable attributes={currentAttributes} previousAttributes={previousAttributes} compare />
 const rows = diffAttributes(previousAttributes, currentAttributes);
 ```
@@ -54,6 +106,19 @@ The explicit `compare` flag permits whole-record additions and removals.
 An undefined side means the record is absent. A failed or unavailable revision
 must instead remain unavailable in the host; use `diffDocuments` to establish
 revision availability before rendering a configuration comparison.
+
+Match owners using the existing entity rules (name within the owning scope), then
+look up each side's header in its own document. Do not join two source indexes by
+occurrence path: inserting or reordering a program changes those paths. A renamed
+entity follows the existing addition/removal convention. Unknown element families
+need explicit pairing or host-defined identity before a two-sided comparison.
+
+`sourceElements` does not change normalized diff counts. An unknown controller or
+routine attribute edit can leave typed counts at zero while changing the source.
+Use the attribute table for an explicitly selected pair and retain the original
+source/coverage indicators; this is not a new whole-document semantic diff.
+The comparison preview shows exported task, program and parameter headers alongside
+their existing typed details, including a synthetic unknown task field.
 
 `diffAttributes` compares strings exactly: `1.0` versus `1` is modified. It returns
 all rows in attribute-name order and does not interpret units, bit fields, paths,
@@ -82,6 +147,17 @@ Run `npm run dev` and open `/preview/configuration.html` for export-derived v34
 examples, synthetic comparison deltas, and light/dark themes.
 
 ## Evidence and remaining limits
+
+The general attribute index is checked against an independent DOM traversal of
+controller configuration, task, program parameter, motion/message, encoded AOI,
+and full example fixtures. Synthetic cases check unknown namespaces, repeated
+children, exact strings, controller-only exports, scoped names and reordering.
+These checks demonstrate capture fidelity, not validation of unfamiliar fields.
+A local run against all 64 original L5X exports in AB-samples at
+`a91dbe8f69107fe4e4e2cff5febca812312a33c1` matched 146,065 element headers and
+326,419 attributes against independent Python ElementTree extraction through the
+built public document API. All 64 documents retained partial status for their
+existing unmodeled content; header capture does not establish full normalization.
 
 The [fixture provenance](../tests/fixtures/l5x/configuration/README.md) records
 actual v34.01 evidence and the four axis categories absent from AB-samples.

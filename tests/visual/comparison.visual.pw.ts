@@ -4,12 +4,16 @@ test('selects typed task, program and parameter details without hiding Raw', asy
   await page.goto('/preview/comparison.html');
   await page.getByRole('button', { name: 'Task PeriodicTask modified' }).click();
   await expect(page.getByRole('table', { name: 'Property comparison' })).toContainText('rate');
+  const attributes = page.getByRole('table', { name: 'Exported attribute comparison' });
+  await expect(attributes.getByRole('row').filter({ hasText: 'Rate' })).toContainText('050.0');
+  await expect(attributes.getByRole('row').filter({ hasText: 'FutureSetting' })).toContainText('added');
   await expect(page.getByRole('table', { name: 'scheduledProgramNames' })).toContainText('PeriodicProgramB');
   const navigator = page.getByRole('navigation', { name: 'Changed entries' });
   await expect(navigator.getByRole('img', { name: '1 changed tasks' })).toHaveText('1');
   await expect(navigator.getByRole('img', { name: '1 changed programs' })).toHaveText('1');
   await navigator.getByRole('button', { name: 'Program ProgramParamsV35 modified' }).click();
   await expect(page.getByRole('table', { name: 'Property comparison' })).toContainText('disabled');
+  await expect(attributes.getByRole('row').filter({ hasText: 'Disabled' })).toContainText('modified');
   await navigator.getByRole('button', { name: 'ProgramParamsV35 / Recipe modified' }).click();
   await expect(page.getByRole('table', { name: 'Property comparison' })).toContainText('defaultData');
   await page.getByRole('button', { name: 'View Raw' }).click();

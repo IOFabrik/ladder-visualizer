@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AttributeTable, ConfigurationTable, ProgramNavigator, TagTable } from '../../src/components';
-import { parseString } from '../../src/parsers';
+import { AttributeTable, ConfigurationTable, ProgramNavigator, SourceAttributeInspector, TagTable } from '../../src/components';
+import { parseString, parseDocumentString } from '../../src/parsers';
 
 beforeAll(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; });
 const controller = parseString(readFileSync(join(__dirname, '../fixtures/l5x/configuration/motion-message-v34.L5X'), 'utf8'), 'l5x').data!;
@@ -102,5 +102,35 @@ describe('motion group navigation', () => {
       initialExpanded={new Set(['motion-groups', 'motion-tag-1', 'motion-tag-2'])} />));
     expect(container.textContent).toContain('Unassigned or unresolved');
     expect([...container.querySelectorAll('span')].filter(span => span.textContent === 'Rx')).toHaveLength(1);
+  });
+});
+
+
+describe('generic source attribute inspection', () => {
+  it('browses unknown nested elements, scopes repeated names, pages long child lists and returns to the parent', () => {
+    const source = `<RSLogix5000Content TargetType="Controller" TargetName="Test"><Controller Name="Test"><Future>${Array.from({ length: 51 }, (_, index) => `<Entry Name="Same" Position="${index}"/>`).join('')}</Future></Controller></RSLogix5000Content>`;
+    const document = parseDocumentString(source, 'l5x').data!;
+    const path = '/RSLogix5000Content/Controller[1]/Future[1]';
+    const container = render(<SourceAttributeInspector document={document} initialPath={path} />);
+    expect(container.textContent).toContain('50 of 51 child elements');
+    const button = (name: string) => [...container.querySelectorAll('button')].find(button => button.textContent === name)!;
+    act(() => button('Show next 50').click());
+    expect(container.textContent).toContain('51 of 51 child elements');
+    const entries = container.querySelectorAll('nav li button');
+    act(() => (entries[50] as HTMLButtonElement).click());
+    expect(cells(container)).toEqual([['Name', 'Same'], ['Position', '50']]);
+    act(() => button('Parent element').click());
+    expect(container.textContent).toContain('50 of 51 child elements');
+    expect(container.querySelector('table')?.textContent).not.toContain('Position');
+    act(() => button('Export root').click());
+    expect(cells(container)).toEqual([['TargetName', 'Test'], ['TargetType', 'Controller']]);
+  });
+
+  it('reports missing source data for legacy documents instead of inventing attributes', () => {
+    const document = parseDocumentString('<RSLogix5000Content TargetType="Controller" TargetName="Test"><Controller Name="Test"/></RSLogix5000Content>', 'l5x').data!;
+    delete document.sourceElements;
+    const container = render(<SourceAttributeInspector document={document} />);
+    expect(container.textContent).toBe('Exported attributes are unavailable for this document.');
+    expect(container.querySelector('table')).toBeNull();
   });
 });
