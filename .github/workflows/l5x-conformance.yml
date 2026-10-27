@@ -13,6 +13,8 @@ jobs:
   conformance:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      L5X_SCHEMA_DIR: ${{ github.workspace }}/l5x-schema/schemas
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
@@ -27,7 +29,5 @@ jobs:
       - run: npm ci
       - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
       - run: npm run test:schema
-        env:
-          L5X_SCHEMA_DIR: ${{ github.workspace }}/l5x-schema/schemas
       - run: npm run test:run -- --maxWorkers=2 --testTimeout=20000
       - run: npm run typecheck
