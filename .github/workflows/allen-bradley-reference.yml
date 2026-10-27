@@ -1,0 +1,35 @@
+name: Allen-Bradley reference
+
+on:
+  pull_request:
+    paths:
+      - 'catalog/allen-bradley/**'
+      - 'docs/allen-bradley/**'
+      - 'scripts/allen-bradley/**'
+      - 'package*.json'
+      - '.github/workflows/allen-bradley-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'catalog/allen-bradley/**'
+      - 'docs/allen-bradley/**'
+      - 'scripts/allen-bradley/**'
+      - 'package*.json'
+      - '.github/workflows/allen-bradley-reference.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run ab:test
+      - run: npm run ab:validate
