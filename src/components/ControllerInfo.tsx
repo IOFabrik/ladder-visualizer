@@ -1,8 +1,8 @@
 import type { NormalizedController, PlcDocument } from '../types';
-import { SourceAttributeInspector } from './SourceAttributeInspector';
+import { SourceAttributeInspector, type SourceAttributeInspectorProps } from './SourceAttributeInspector';
 import { tableStyles } from './table/tableStyles';
 
-export interface ControllerInfoProps {
+export interface ControllerInfoProps extends Pick<SourceAttributeInspectorProps, 'tableOnly' | 'pinName'> {
   controller: NormalizedController;
   /** Enables exact exported attributes; omitted for JSON/legacy models. */
   document?: PlcDocument;
@@ -10,7 +10,7 @@ export interface ControllerInfoProps {
 }
 
 /** Controller properties use the common inspector; only derived counts live here. */
-export function ControllerInfo({ controller, document, className = '' }: ControllerInfoProps) {
+export function ControllerInfo({ controller, document, className = '', ...inspectorOptions }: ControllerInfoProps) {
   const counts = {
     Programs: controller.programs.length,
     Routines: controller.programs.reduce((sum, program) => sum + program.routines.length, 0),
@@ -26,7 +26,7 @@ export function ControllerInfo({ controller, document, className = '' }: Control
         {Object.entries(counts).map(([name, count]) => <div key={name}><dt>{name}</dt><dd style={{ margin: 0 }}>{count}</dd></div>)}
       </dl>
     </div>
-    <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector document={document} value={controller} /></div>
+    <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector {...inspectorOptions} document={document} value={controller} /></div>
   </section>;
 }
 

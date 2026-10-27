@@ -1,8 +1,8 @@
 import type { NormalizedConfigurationTagValue, NormalizedTagData } from '../types';
-import { AttributeTable } from './AttributeTable';
+import { AttributeTable, type AttributeTableProps } from './AttributeTable';
 import { tableStyles } from './table/tableStyles';
 
-export interface ConfigurationTableProps {
+export interface ConfigurationTableProps extends Pick<AttributeTableProps, 'pinName'> {
   data?: readonly NormalizedTagData[];
   previousData?: readonly NormalizedTagData[];
   compare?: boolean;
@@ -25,7 +25,7 @@ function configurations(data: readonly NormalizedTagData[] = []) {
 }
 
 /** Attribute tables for tag Data or owner DefaultData; repeated records stay separate. */
-export function ConfigurationTable({ data, previousData, compare = false, className }: ConfigurationTableProps) {
+export function ConfigurationTable({ data, previousData, compare = false, pinName, className }: ConfigurationTableProps) {
   const current = configurations(data);
   const previous = configurations(compare ? previousData : undefined);
   const keys = [...new Set([...current.keys(), ...previous.keys()])];
@@ -37,7 +37,7 @@ export function ConfigurationTable({ data, previousData, compare = false, classN
         <h3 style={{ ...tableStyles.countText, fontWeight: 600 }}>{record.elementName}</h3>
         <div style={{ height: 'min(480px, 65vh)', minHeight: 120 }}>
           <AttributeTable attributes={current.get(key)?.attributes} previousAttributes={previous.get(key)?.attributes}
-            compare={compare} label={`${record.elementName} attributes`} />
+            compare={compare} pinName={pinName} label={`${record.elementName} attributes`} />
         </div>
       </section>;
     })}

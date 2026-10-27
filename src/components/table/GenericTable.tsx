@@ -42,6 +42,8 @@ export interface GenericTableProps<T> {
   filterFields: (keyof T)[];
   /** Default column key to sort by */
   defaultSortKey: keyof T;
+  /** Keep this row first after filtering and sorting; does not bypass the filter. */
+  pinnedRowKey?: string;
   /** Optional CSS class name for the container */
   className?: string;
   /** Accessible table name. */
@@ -66,6 +68,7 @@ export function GenericTable<T>({
   getRowKey,
   filterFields,
   defaultSortKey,
+  pinnedRowKey,
   className = '',
   ariaLabel,
   onRowSelect,
@@ -86,6 +89,10 @@ export function GenericTable<T>({
     filterFields,
     defaultSortKey,
   });
+
+  const pinnedIndex = pinnedRowKey === undefined ? -1 : filteredAndSorted.findIndex(row => getRowKey(row) === pinnedRowKey);
+  const rows = pinnedIndex > 0
+    ? [filteredAndSorted[pinnedIndex], ...filteredAndSorted.filter((_, index) => index !== pinnedIndex)] : filteredAndSorted;
 
   const handleRowClick = (row: T) => {
     if (onRowSelect) {
@@ -166,7 +173,7 @@ export function GenericTable<T>({
             </tr>
           </thead>
           <tbody>
-            {filteredAndSorted.map((row, index) => (
+            {rows.map((row, index) => (
               <tr
                 key={getRowKey(row)}
                 style={combineStyles(getRowStyle(index, !!onRowSelect), getCustomRowStyle?.(row, index))}

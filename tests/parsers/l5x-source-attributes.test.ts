@@ -31,6 +31,24 @@ function domElements(source: string): PlcSourceElement[] {
 }
 
 describe('source attributes for every L5X element', () => {
+  it('resolves unmapped declarations within their original owner and rejects copies and ambiguous names', () => {
+    const parameter = '<Parameter Name="Shared" DataType="DINT" Usage="Input" />';
+    const source = envelope(`<Programs><Program Name="One"><Parameters>${parameter}</Parameters></Program>
+      <Program Name="Two"><Parameters>${parameter}</Parameters></Program></Programs>`);
+    const parsed = parseDocumentString(source, 'l5x').data!;
+    parsed.mappings = [];
+    const programs = parsed.resources.find(resource => resource.kind === 'controller')!.data.programs;
+    for (const [index, program] of programs.entries()) {
+      expect(findSourceElement(parsed, program.parameters![0])?.sourcePath).toBe(`${controllerPath}/Programs[1]/Program[${index + 1}]/Parameters[1]/Parameter[1]`);
+      expect(findSourceElement(parsed, { ...program.parameters![0] })).toBeUndefined();
+    }
+    const duplicate = parseDocumentString(source.replace(parameter, parameter + parameter), 'l5x').data!;
+    duplicate.mappings = [];
+    const owner = duplicate.resources.find(resource => resource.kind === 'controller')!.data.programs[0];
+    expect(findSourceElement(duplicate, owner.parameters![0])).toBeUndefined();
+    expect(findSourceElement(duplicate, programs[1].parameters![0])).toBeUndefined();
+  });
+
   it.each([
     '../../examples/ACDTestsWithAOI.L5X',
     '../fixtures/l5x/controller-configuration-v34.L5X',

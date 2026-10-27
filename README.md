@@ -230,6 +230,10 @@ searchable table. Controller, module, task, program and tag selections use this
 property view directly; routines and other structured views include a **Properties**
 section in their existing tab. `ControllerInfo` and `ModuleInfoTable` accept a
 `document` for exported attributes and retain normalized-property browsing for JSON.
+Set `tableOnly` on the inspector or controller/module component to omit the source
+browser and show only the supplied entity's table. Set `pinName` on these components,
+`AttributeTable` or `ConfigurationTable` to keep `Name` (normalized `name`) first
+regardless of sort column/direction. Both options default to `false`.
 
 Motion groups, axes, coordinate systems and messages expose exported configuration
 fields through `ConfigurationTable`; `AttributeTable` and `diffAttributes` work
