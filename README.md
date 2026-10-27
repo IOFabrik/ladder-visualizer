@@ -14,6 +14,10 @@ shapes, diagnostics, and validation boundaries.
 
 ## Features
 
+The internal [Allen-Bradley instruction reference](docs/allen-bradley/README.md)
+documents versioned RLL, ST, FBD and SFC interfaces from installed Logix Designer
+help, with structured catalogs and source traceability.
+
 - Parse Rockwell JSON and L5X controller exports into a normalized domain model.
 - Render virtualized SVG ladder diagrams, including parallel branches.
 - Render read-only Function Block Diagram sheets with React Flow custom nodes and orthogonal edges.
