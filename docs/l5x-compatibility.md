@@ -1,6 +1,6 @@
 # L5X compatibility contract
 
-Compatibility matrix version: **1.16.0**
+Compatibility matrix version: **1.17.0**
 
 ## Beta support policy
 
@@ -18,15 +18,20 @@ The profiles below describe named constructs and export shapes. They are not a p
 
 The executable source of truth is [`tests/fixtures/l5x/manifest.ts`](../tests/fixtures/l5x/manifest.ts). The manifest records the source version, actual L5X target type, expected parse status, source counts, normalized counts, and current parser outcome for every sanitized fixture.
 
+Additional [motion/message export evidence](../tests/fixtures/l5x/configuration/README.md)
+is tested separately from the schema-derived matrix. It retains actual v34 fields
+missing from the current XSD. The [configuration contract](configuration-attributes.md)
+describes dynamic attributes, exact-text comparison, navigation and coverage limits.
+
 ## Compatibility profiles
 
-| Profile                   | Version 1.16.0 status | Included contract                                                                                     | Known boundaries                                                                                                  |
+| Profile                   | Version 1.17.0 status | Included contract                                                                                     | Known boundaries                                                                                                  |
 | ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `rockwell-controller-rll` | Supported            | Controller identity/communication metadata, UDT headers, controller and program tags, program hierarchy, Equipment Phase metadata, tasks and schedules, trends and quick-watch lists, AOIs, modules, RLL routines/rungs, and Program/AOI Structured Text source lines | Rockwell-specific controller configuration and SFC-based equipment sequences are preserved rather than normalized |
 | `rockwell-program-rll`    | Supported            | Program target exports with identity/hierarchy attributes, parameters, program state, program tags, RLL routines, and Structured Text source lines | A parent omitted from a component export is not treated as invalid; resource IDs are document-local |
 | `rockwell-routine-rll`    | Partial              | RLL routine target exports represented in the controller-shaped result                                | Context-controller configuration is retained and reported as partial; stable cross-export identity and source spans are not modeled                                                        |
 | `rockwell-rung-rll`       | Supported          | Standalone `TargetType="Rung"` exports are present in the corpus                                      | Rungs have typed resources and owner routine IDs                                                                    |
-| `rockwell-tags`           | Partial              | Controller/program tags, aliases, dimensions, comments, forces, decorated arrays/structures, and alarms | Standard tag attributes outside the normalized contract are preserved and explicitly reported as partial |
+| `rockwell-tags`           | Partial              | Controller/program tags, aliases, dimensions, comments, forces, decorated arrays/structures, alarms, and motion/message configuration attributes | Standard tag attributes and nested configuration content outside the normalized contract are preserved and explicitly reported as partial |
 | `rockwell-full-project`   | Unsupported          | Corpus coverage tracks controller configuration, tasks, RLL, canonical FBD, SFC, protected content, and malformed/adversarial input | Rockwell-specific configuration and unsupported/encoded bodies are preserved with diagnostics; typed SFC bodies remain incomplete |
 
 “Supported” applies only to the declared fixture shapes and versions. “Partial” means useful content is returned but at least one declared construct is preserved without full normalization, recovered, or rejected. “Unsupported” means the profile must not be advertised as a successful parse contract.

@@ -30,4 +30,5 @@ jobs:
         env:
           L5X_SCHEMA_DIR: ${{ github.workspace }}/l5x-schema/schemas
       - run: npm run test:conformance
+      - run: npx vitest run tests/parsers/l5x-configuration.test.ts tests/components/configurationTable.test.tsx
       - run: npm run typecheck

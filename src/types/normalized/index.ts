@@ -108,6 +108,7 @@ export type {
   NormalizedStructureTagValue,
   NormalizedAlarmMessage,
   NormalizedAlarmTagValue,
+  NormalizedConfigurationTagValue,
   NormalizedDecoratedTagValue,
   NormalizedTagData,
 } from './tag';

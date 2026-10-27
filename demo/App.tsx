@@ -6,6 +6,7 @@ import {
   FBDDiagram,
   InlineDiffRung,
   TagTable,
+  ConfigurationTable,
   ControllerInfo,
   ProgramNavigator,
   AOIParameterTable,
@@ -18,6 +19,7 @@ import {
 } from '../src';
 import type { 
   NormalizedController,
+  NormalizedTag,
   NormalizedRoutine,
   NormalizedRung,
   NormalizedDataType,
@@ -725,6 +727,9 @@ export default function App() {
   }, [activeTabData]);
 
   const selectedNavigatorItemId = useMemo(() => {
+    if (activeTabData?.type === 'tag-configuration' && activeTabData.programIndex === undefined) {
+      return `motion-tag-${activeTabData.tagIndex}`;
+    }
     if (activeTabData?.type === 'data-type') {
       return `dt-${activeTabData.dataTypeName}`;
     }
@@ -736,6 +741,12 @@ export default function App() {
     if (!controller) return [];
     return controller.dataTypeCatalog ?? controller.dataTypes;
   }, [controller]);
+
+  const openTagConfiguration = useCallback((tag: NormalizedTag, tagIndex: number, programIndex?: number) => {
+    if (tag.data?.some(data => data.values.some(value => value.kind === 'configuration'))) {
+      openTab({ type: 'tag-configuration', tagIndex, programIndex }, `${tag.name} Configuration`);
+    }
+  }, [openTab]);
 
   /**
    * Render content for a specific tab
@@ -753,11 +764,19 @@ export default function App() {
     };
 
     switch (tabData.type) {
+      case 'tag-configuration': {
+        const tags = tabData.programIndex === undefined ? controller.tags : controller.programs[tabData.programIndex]?.tags;
+        const tag = tags?.[tabData.tagIndex];
+        return <div key={`tag-configuration-${tabData.programIndex ?? 'controller'}-${tabData.tagIndex}`} style={containerStyle}>
+          <div style={styles.infoPanelContent}><ConfigurationTable data={tag?.data} /></div>
+        </div>;
+      }
       case 'controller-tags':
         return (
           <div key="controller-tags" style={containerStyle}>
             <div style={styles.infoPanelContent}>
-              <TagTable tags={controller.tags} dataTypes={allDataTypes} />
+              <TagTable tags={controller.tags} dataTypes={allDataTypes}
+                onTagSelect={tag => openTagConfiguration(tag, controller.tags.indexOf(tag))} />
             </div>
           </div>
         );
@@ -768,7 +787,8 @@ export default function App() {
           <div key={`program-tags-${tabData.programIndex}`} style={containerStyle}>
             <div style={styles.infoPanelContent}>
               {tags.length > 0 ? (
-                <TagTable tags={tags} dataTypes={allDataTypes} />
+                <TagTable tags={tags} dataTypes={allDataTypes}
+                  onTagSelect={tag => openTagConfiguration(tag, tags.indexOf(tag), tabData.programIndex)} />
               ) : (
                 <p style={styles.noSelection}>No program-specific tags defined</p>
               )}
@@ -1017,7 +1037,7 @@ export default function App() {
       default:
         return null;
     }
-  }, [controller, allDataTypes, openTab]);
+  }, [controller, allDataTypes, openTab, openTagConfiguration]);
 
   // Render main content based on active tab
   const renderMainContent = () => {
@@ -1179,6 +1199,7 @@ export default function App() {
               onControllerInfoSelect={handleControllerInfoSelect}
               onDataTypeSelect={handleDataTypeSelect}
               onModuleSelect={handleModuleSelect}
+              onMotionTagSelect={openTagConfiguration}
               onAOIParametersSelect={handleAOIParametersSelect}
               onAOILocalTagsSelect={handleAOILocalTagsSelect}
               onAOIRoutineSelect={handleAOIRoutineSelect}

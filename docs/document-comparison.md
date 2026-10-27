@@ -37,6 +37,10 @@ properties, parameter definitions and defaults, existing local declarations,
 routines, tags, data types, AOIs and modules contribute their returned details.
 This does not cover every construct that the parser preserves.
 
+Motion and message configuration attributes participate in tag/default-data
+changes as exact exported strings. Use `ConfigurationTable` or `diffAttributes`
+to inspect individual fields; see the [configuration contract](configuration-attributes.md).
+
 `comparison.source.status` is `identical`, `different` or `unavailable`. Its
 `fidelity` is `decoded-text`. Text comparison retains whitespace, line endings,
 XML comments, CDATA and attribute order. It does not compare original bytes or

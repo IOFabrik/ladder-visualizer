@@ -111,7 +111,7 @@ function structureChildren(
   path: string,
   depth: number
 ): TagTableRow[] {
-  return structure.members.map((member) => valueRow(member, tag, path, depth));
+  return structure.members.map((member, index) => valueRow(member, tag, path, depth, index));
 }
 
 function arrayChildren(
@@ -146,7 +146,8 @@ function valueRow(
   value: NormalizedDecoratedTagValue,
   tag: NormalizedTag,
   parentPath: string,
-  depth: number
+  depth: number,
+  occurrence = 0
 ): TagTableRow {
   switch (value.kind) {
     case 'atomic':
@@ -180,6 +181,17 @@ function valueRow(
         description: firstCommentText(tag, path),
         topLevel: false,
         children: () => arrayChildren(value, tag, path, depth + 1),
+      };
+    }
+    case 'configuration': {
+      const path = memberPath(parentPath, value.elementName);
+      const id = `${rowId(tag, path)}:configuration:${occurrence}`;
+      return {
+        id, tag, name: path, depth, value: COMPOSITE_VALUE, topLevel: false,
+        children: () => Object.entries(value.attributes).map(([name, attribute]) => ({
+          id: `${id}.@${name}`, tag, name: `${path}.@${name}`, depth: depth + 1,
+          value: attribute === '' ? '""' : attribute, topLevel: false, children: [],
+        })),
       };
     }
     case 'alarm':
@@ -349,7 +361,7 @@ function buildTagRow(
     children = () => arrayChildren(primary, tag, tag.name, 1);
   } else if (values.length) {
     value = COMPOSITE_VALUE;
-    children = () => values.map((item) => valueRow(item, tag, tag.name, 1));
+    children = () => values.map((item, index) => valueRow(item, tag, tag.name, 1, index));
   } else if (tag.dataType && dataTypeMap.has(tag.dataType)) {
     const declared = declaredValueRow(
       undefined,

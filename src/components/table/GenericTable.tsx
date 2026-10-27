@@ -44,6 +44,8 @@ export interface GenericTableProps<T> {
   defaultSortKey: keyof T;
   /** Optional CSS class name for the container */
   className?: string;
+  /** Accessible table name. */
+  ariaLabel?: string;
   /** Callback when a row is selected */
   onRowSelect?: (row: T) => void;
   /** Placeholder text for filter input */
@@ -65,6 +67,7 @@ export function GenericTable<T>({
   filterFields,
   defaultSortKey,
   className = '',
+  ariaLabel,
   onRowSelect,
   filterPlaceholder = 'Filter...',
   itemLabel = 'items',
@@ -126,6 +129,7 @@ export function GenericTable<T>({
         <input
           type="text"
           placeholder={filterPlaceholder}
+          aria-label={filterPlaceholder}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           style={tableStyles.filterInput}
@@ -136,7 +140,7 @@ export function GenericTable<T>({
       </div>
 
       <div style={tableStyles.tableContainer}>
-        <table style={tableStyles.table}>
+        <table aria-label={ariaLabel} style={tableStyles.table}>
           <thead style={tableStyles.stickyThead}>
             <tr>
               {columns.map((column) => {

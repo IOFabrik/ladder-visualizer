@@ -6,6 +6,7 @@ import type {
   NormalizedDataType,
   NormalizedAOI,
   NormalizedModule,
+  NormalizedTag,
 } from '../types';
 import { navigatorDefaults, uiDefaults } from '../styles/cssDefaults';
 
@@ -489,6 +490,19 @@ function TreeItem({
   return (
     <div
       style={itemStyle}
+      role={onClick || onToggle ? 'button' : undefined}
+      tabIndex={onClick || onToggle ? 0 : undefined}
+      aria-expanded={isExpandable ? isExpanded : undefined}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          (onClick ?? onToggle)?.();
+        } else if (isExpandable && ((event.key === 'ArrowRight' && !isExpanded)
+          || (event.key === 'ArrowLeft' && isExpanded))) {
+          event.preventDefault();
+          onToggle?.();
+        }
+      }}
       onClick={onClick}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
@@ -536,6 +550,8 @@ export interface ProgramNavigatorProps {
   onDataTypeSelect?: (dataType: NormalizedDataType) => void;
   /** Callback when an I/O module is selected */
   onModuleSelect?: (module: NormalizedModule) => void;
+  /** Select a controller-scoped motion group, axis, or coordinate-system tag. */
+  onMotionTagSelect?: (tag: NormalizedTag, tagIndex: number) => void;
   /** Callback when AOI parameters are selected (to show in table) */
   onAOIParametersSelect?: (aoi: NormalizedAOI) => void;
   /** Callback when AOI local tags are selected (to show in table) */
@@ -584,6 +600,7 @@ export function ProgramNavigator({
   onControllerInfoSelect,
   onDataTypeSelect,
   onModuleSelect,
+  onMotionTagSelect,
   onAOIParametersSelect,
   onAOILocalTagsSelect,
   onAOIRoutineSelect,
@@ -611,12 +628,35 @@ export function ProgramNavigator({
     [controller, sourcePrograms],
   );
 
+  const motion = useMemo(() => {
+    const entries = (controller?.tags ?? []).map((tag, tagIndex) => ({ tag, tagIndex }));
+    const groups = entries.filter(({ tag }) => tag.dataType?.toUpperCase() === 'MOTION_GROUP')
+      .map(entry => ({ ...entry, members: [] as typeof entries }));
+    const unresolved: typeof entries = [];
+    for (const entry of entries) {
+      const type = entry.tag.dataType?.toUpperCase() ?? '';
+      if (!type.startsWith('AXIS_') && type !== 'COORDINATE_SYSTEM') continue;
+      const references = new Set((entry.tag.data ?? []).flatMap(data => data.values).flatMap(value => {
+        if (value.kind !== 'configuration') return [];
+        const reference = value.elementName === 'AxisParameters' ? value.attributes.MotionGroup
+          : value.elementName === 'CoordinateSystemParameters' ? value.attributes.MotionGroupInstance : undefined;
+        return reference === undefined ? [] : [reference.trim().toLowerCase()];
+      }));
+      const matches = references.size === 1
+        ? groups.filter(group => references.has(group.tag.name.toLowerCase())) : [];
+      if (matches.length === 1) matches[0].members.push(entry);
+      else unresolved.push(entry);
+    }
+    return { groups, unresolved };
+  }, [controller?.tags]);
+
   // Expansion state for tree nodes - use initialExpanded if provided, otherwise open all top-level folders
   const [expanded, setExpanded] = useState<Set<string>>(
     () => initialExpanded ?? new Set([
       'controller',
       'tasks',
       'unscheduled',
+      'motion-groups',
       'aois',
       'dataTypes',
       'io',
@@ -640,6 +680,12 @@ export function ProgramNavigator({
       return next;
     });
   };
+
+  const renderMotionTag = ({ tag, tagIndex }: { tag: NormalizedTag; tagIndex: number }, depth: number) => (
+    <TreeItem key={tagIndex} icon={Icons.tags} label={tag.name} depth={depth} badge={tag.dataType}
+      isSelected={activeSelectedItem === `motion-tag-${tagIndex}`}
+      onClick={() => { setSelectedItem(`motion-tag-${tagIndex}`); onMotionTagSelect?.(tag, tagIndex); }} />
+  );
 
   // Helper to get original routine for callback
   const getOriginalRoutine = (programIndex: number, routineIndex: number): NormalizedRoutine | undefined => {
@@ -882,14 +928,27 @@ export function ProgramNavigator({
           </>
         )}
 
-        {/* Motion Groups (unsupported) - now at top level */}
-        {filter?.showMotionGroups !== false ? (
-          <TreeItem
-            icon={Icons.motionGroup}
-            label="Motion Groups"
-            depth={0}
-          />
-        ) : null}
+        {filter?.showMotionGroups !== false && <>
+          <TreeItem icon={Icons.motionGroup} label="Motion Groups" depth={0}
+            isExpandable={motion.groups.length + motion.unresolved.length > 0}
+            isExpanded={expanded.has('motion-groups')} onToggle={() => toggleExpanded('motion-groups')} />
+          {expanded.has('motion-groups') && <>
+            {motion.groups.map(group => {
+              const key = `motion-tag-${group.tagIndex}`;
+              return <React.Fragment key={key}>
+                <TreeItem icon={Icons.motionGroup} label={group.tag.name} depth={1}
+                  isExpandable={group.members.length > 0} isExpanded={expanded.has(key)}
+                  isSelected={activeSelectedItem === key} onToggle={() => toggleExpanded(key)}
+                  onClick={() => { setSelectedItem(key); onMotionTagSelect?.(group.tag, group.tagIndex); }} />
+                {expanded.has(key) && group.members.map(entry => renderMotionTag(entry, 2))}
+              </React.Fragment>;
+            })}
+            {motion.unresolved.length > 0 && <>
+              <TreeItem icon={Icons.folder} label="Unassigned or unresolved" depth={1} />
+              {motion.unresolved.map(entry => renderMotionTag(entry, 2))}
+            </>}
+          </>}
+        </>}
 
         {/* Add-On Instructions - now at top level */}
         {filter?.showAOIs !== false ? (

@@ -38,6 +38,7 @@ import { l5xToNormalized } from './l5x-to-normalized';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import { collectEncodedData, preserveEncodedLineEndings } from './l5x-encoded-data';
 import { parseSFCRoutineSources } from './l5x-sfc-source';
+import { CONFIGURATION_ELEMENTS, readConfigurationData } from './l5x-configuration';
 import { finalizeController } from '../aoi-registration';
 import {
   checkParseExecution,
@@ -197,7 +198,7 @@ export class L5XParser extends BaseParser {
       const hasEncodedData = /<EncodedData(?=[\s>])/.test(content);
       if (hasDecoratedData) {
         // Decorated values need decoded text; encoded payloads retain raw entities.
-        const ordered = new XMLParser({ ...XML_PARSER_OPTIONS, preserveOrder: true })
+        const ordered = new XMLParser({ ...XML_PARSER_OPTIONS, preserveOrder: true, trimValues: false })
           .parse(content) as OrderedXmlNode[];
         annotateDecoratedChildOrder(xml as unknown as XmlNode, ordered);
       }
@@ -657,6 +658,7 @@ function collectUnsupportedAOIDefaultWarnings(
 ): void {
   ensureArray(defaultData).forEach((data, dataIndex) => {
     const dataPath = `${path}[${dataIndex + 1}]`;
+    if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA', warnings)) return;
     const format = typeof data === 'string' ? undefined : data['@_Format'];
     if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
       warnings.push(createParseWarning(
@@ -764,6 +766,24 @@ const SUPPORTED_DECORATED_NODES = new Set([
   'AlarmConfig',
 ]);
 
+/** Return true for a recognized configuration encoding, including partially modeled data. */
+function collectConfigurationWarnings(
+  data: L5XTagData | string,
+  path: string,
+  code: string,
+  warnings: ParseWarning[]
+): boolean {
+  const configuration = readConfigurationData(data);
+  if (!configuration) return false;
+  for (const suffix of configuration.unsupportedPaths) {
+    warnings.push(createParseWarning(
+      'Configuration data has missing or unsupported content beyond its attribute table. The source representation was preserved.',
+      { code, location: { path: `${path}${suffix}` } }
+    ));
+  }
+  return true;
+}
+
 function collectUnsupportedTagWarnings(xml: L5XContent): ParseWarning[] {
   const warnings: ParseWarning[] = [];
   const root = xml.RSLogix5000Content;
@@ -771,6 +791,7 @@ function collectUnsupportedTagWarnings(xml: L5XContent): ParseWarning[] {
   function inspectTag(tag: L5XTag, tagPath: string): void {
     ensureArray(tag.Data).forEach((data, dataIndex) => {
       const dataPath = `${tagPath}/Data[${dataIndex + 1}]`;
+      if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_TAG_ENCODING', warnings)) return;
       const format = typeof data === 'string' ? undefined : data['@_Format'];
       if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
         warnings.push(createParseWarning(
@@ -1103,6 +1124,7 @@ function collectUnsupportedProgramParameterWarnings(xml: L5XContent): ParseWarni
         if (!parameter.DefaultData) return;
         const dataPath = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]/Parameters[1]/Parameter[${parameterIndex + 1}]/DefaultData[1]`;
         const data = ensureArray(parameter.DefaultData)[0];
+        if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA', warnings)) return;
         const format = typeof data === 'string' ? undefined : data['@_Format'];
         if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
           warnings.push(createParseWarning(
@@ -1152,6 +1174,7 @@ function collectUnsupportedProgramLocalTagWarnings(xml: L5XContent): ParseWarnin
         }
         ensureArray(tag.DefaultData).forEach((data, dataIndex) => {
           const dataPath = `${tagPath}/DefaultData[${dataIndex + 1}]`;
+          if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA', warnings)) return;
           const format = typeof data === 'string' ? undefined : data['@_Format'];
           if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
             warnings.push(createParseWarning(
@@ -1304,6 +1327,13 @@ function annotateDecoratedChildOrder(parsedRoot: XmlNode, orderedRoot: OrderedXm
         : occurrence === 0
           ? groupedChild
           : undefined;
+
+      // The primary parser trims values. Keep configuration attribute text from
+      // the untrimmed, entity-decoded pass, including unknown vendor attributes.
+      if (Object.values(CONFIGURATION_ELEMENTS).some(name => name === elementName)
+        && isXmlNode(parsedChild) && isXmlNode(orderedChild[':@'])) {
+        Object.assign(parsedChild, orderedChild[':@']);
+      }
 
       if ((elementName === 'DataValue' || elementName === 'DataValueMember')
         && (typeof parsedChild === 'string' || isXmlNode(parsedChild)) && Array.isArray(children)) {

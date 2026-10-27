@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AttributeTable, ConfigurationTable, ProgramNavigator, TagTable } from '../../src/components';
+import { parseString } from '../../src/parsers';
+
+beforeAll(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; });
+const controller = parseString(readFileSync(join(__dirname, '../fixtures/l5x/configuration/motion-message-v34.L5X'), 'utf8'), 'l5x').data!;
+let root: ReturnType<typeof createRoot>;
+function render(node: React.ReactNode) {
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  act(() => root.render(node));
+  return container;
+}
+afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); });
+const cells = (container: ParentNode) => [...container.querySelectorAll('tbody tr')]
+  .map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent));
+
+describe('configuration attribute inspection', () => {
+  it('renders, sorts and filters arbitrary attributes and keeps long, empty and escaped text', () => {
+    const long = 'axis '.repeat(100);
+    const container = render(<AttributeTable attributes={{ Z: long, Empty: '', Future: '<script>alert(1)</script>', Zero: '0' }} />);
+    expect(cells(container)).toEqual([['Empty', '""'], ['Future', '<script>alert(1)</script>'], ['Z', long], ['Zero', '0']]);
+    expect(container.querySelector('script')).toBeNull();
+    act(() => (container.querySelector('th') as HTMLElement).click());
+    expect(cells(container)[0][0]).toBe('Zero');
+    const input = container.querySelector('input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'alert');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(cells(container)).toEqual([['Future', '<script>alert(1)</script>']]);
+    expect(container.textContent).toContain('1 of 4 attributes');
+  });
+
+  it('renders added, removed, modified and unchanged values without confusing empty and absent', () => {
+    const container = render(<AttributeTable compare previousAttributes={{ Removed: '', Modified: '1.0', Same: '0' }}
+      attributes={{ Added: '', Modified: '1', Same: '0' }} />);
+    expect(cells(container)).toEqual([
+      ['Added', 'added', 'Not present', '""'], ['Modified', 'modified', '1.0', '1'],
+      ['Removed', 'removed', '""', 'Not present'], ['Same', 'unchanged', '0', '0'],
+    ]);
+  });
+
+  it('compares entirely removed records and keeps repeated records separate', () => {
+    const data = controller.tags[0].data!;
+    const container = render(<ConfigurationTable compare previousData={[...data, ...data]} />);
+    expect(container.querySelectorAll('table')).toHaveLength(2);
+    expect(cells(container)).toHaveLength(48);
+    expect(cells(container).every(row => row[1] === 'removed' && row[3] === 'Not present')).toBe(true);
+  });
+
+  it('expands configuration attributes in the existing tag table', () => {
+    const container = render(<TagTable tags={[controller.tags[0]]} />);
+    const expand = (label: string) => act(() => (container.querySelector(`button[aria-label="Expand ${label}"]`) as HTMLButtonElement).click());
+    expand('Rx');
+    expand('Rx.AxisParameters');
+    expect(container.textContent).toContain('Rx.AxisParameters.@AxisUpdateSchedule');
+    expect(container.textContent).toContain('Base');
+  });
+});
+
+describe('motion group navigation', () => {
+  it('accepts alias tags whose exports omit DataType', () => {
+    const source = '<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetType="Controller" TargetName="Test"><Controller Name="Test"><Tags><Tag Name="Alias" TagType="Alias" AliasFor="OtherTag" /></Tags></Controller></RSLogix5000Content>';
+    const parsed = parseString(source, 'l5x').data!;
+    const container = render(<ProgramNavigator controller={parsed} programs={[]} />);
+    expect(container.textContent).toContain('Motion Groups');
+  });
+
+  it('selects groups and members, expands by keyboard, and exposes unresolved references', () => {
+    const selected = vi.fn();
+    const container = render(<ProgramNavigator controller={controller} programs={[]} onMotionTagSelect={selected} />);
+    const item = (name: string) => [...container.querySelectorAll<HTMLElement>('[role="button"]')]
+      .find(element => [...element.children].some(child => child.tagName === 'SPAN' && child.textContent === name))!;
+    expect(item('Rx')).toBeUndefined();
+    act(() => item('MotionGroup').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+    expect(item('Rx')).toBeDefined();
+    act(() => item('Rx').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(selected).toHaveBeenLastCalledWith(controller.tags[0], 0);
+    act(() => item('Robot').click());
+    expect(selected).toHaveBeenLastCalledWith(controller.tags[6], 6);
+    expect(container.textContent).toContain('Unassigned or unresolved');
+    expect(item('Axis_S5_N1')).toBeDefined();
+  });
+
+  it('matches group names case-insensitively and keeps ambiguous members out of both groups', () => {
+    const axis = { ...controller.tags[0], data: [{ format: 'Axis', values: [{ kind: 'configuration' as const,
+      elementName: 'AxisParameters', attributes: { MotionGroup: 'MOTIONGROUP' } }] }] };
+    const tags = [axis, controller.tags[1]];
+    const container = render(<ProgramNavigator controller={{ ...controller, tags }} programs={[]}
+      initialExpanded={new Set(['motion-groups', 'motion-tag-1'])} />);
+    expect(container.textContent).toContain('Rx');
+    expect(container.textContent).not.toContain('Unassigned or unresolved');
+    act(() => root.render(<ProgramNavigator controller={{ ...controller, tags: [...tags, { ...tags[1], name: 'MOTIONGROUP' }] }} programs={[]}
+      initialExpanded={new Set(['motion-groups', 'motion-tag-1', 'motion-tag-2'])} />));
+    expect(container.textContent).toContain('Unassigned or unresolved');
+    expect([...container.querySelectorAll('span')].filter(span => span.textContent === 'Rx')).toHaveLength(1);
+  });
+});

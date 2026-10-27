@@ -208,6 +208,12 @@ it does not establish supported Studio export shapes or application integration.
 
 Development and CI use Node.js 24.
 
+Motion groups, axes, coordinate systems and messages expose exported configuration
+fields through `ConfigurationTable`; `AttributeTable` and `diffAttributes` work
+with any string attribute map. No attribute names or engineering units need to be
+known in advance. See the [configuration contract](docs/configuration-attributes.md)
+and `/preview/configuration.html` for viewing, comparison and motion navigation.
+
 ```bash
 npm install
 npm run dev        # start the demo application
@@ -222,7 +228,7 @@ npm run lint       # lint source files
 ```text
 src/
   components/  React and SVG rendering components
-  diff/        controller and inline rung comparison
+  diff/        controller, attribute and inline rung comparison
   layout/      ladder-diagram geometry and measurement
   parsers/     JSON and L5X parsing into normalized data
   styles/      CSS variables and default styles

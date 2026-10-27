@@ -422,8 +422,15 @@ export interface L5XTagData {
   AlarmAnalogParameters?: L5XAlarmParameters | L5XAlarmParameters[];
   AlarmDigitalParameters?: L5XAlarmParameters | L5XAlarmParameters[];
   AlarmConfig?: L5XAlarmConfig | L5XAlarmConfig[];
+  AxisParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
+  CoordinateSystemParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
+  MotionGroupParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
+  MessageParameters?: L5XConfigurationParameters | L5XConfigurationParameters[];
   [L5X_TAG_DATA_VALUE_ORDER]?: L5XOrderedTagDataValue[];
 }
+
+/** Empty XML elements parse as strings; unknown children remain available for diagnostics. */
+export type L5XConfigurationParameters = Record<string, unknown> | string;
 
 /** Non-enumerable parser metadata for interleaved decorated Data children. */
 export const L5X_TAG_DATA_VALUE_ORDER = Symbol('l5xTagDataValueOrder');
