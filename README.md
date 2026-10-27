@@ -18,6 +18,7 @@ shapes, diagnostics, and validation boundaries.
 - Render virtualized SVG ladder diagrams, including parallel branches.
 - Render read-only Function Block Diagram sheets with React Flow custom nodes and orthogonal edges.
 - Browse controller metadata, tags, modules, data types, AOIs, and structured text.
+- Inspect all 169 bundled Studio 5000 datatype definitions, with exported schemas taking precedence.
 - Compare controllers and render inline, rung-level diffs.
 - Customize the UI with CSS custom properties or typed light/dark theme objects.
 
@@ -123,6 +124,16 @@ that compatibility helper is now an explicit opt-in side effect.
 Low-level `l5xToNormalized()` and `jsonToNormalized()` callers can use
 `finalizeController(controller)` to obtain the matching context and replace
 provisional rung categories before rendering.
+
+## Predefined data types
+
+L5X and Rockwell JSON results include all 169 reference types in
+`controller.dataTypeCatalog`. Exported declarations and member structures take
+precedence; `controller.dataTypes` remains the source-only collection used by
+comparisons. `createPredefinedDataTypes()` returns an independent reference
+catalog, and `withPredefinedDataTypes(exportedTypes)` enriches caller-provided
+definitions. The [datatype catalog contract](docs/predefined-data-types.md)
+documents metadata, provenance, string display, and source precedence.
 
 ## SFC raw routines
 

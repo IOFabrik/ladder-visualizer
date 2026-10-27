@@ -284,9 +284,9 @@ export interface NormalizedController {
   modifiedDate?: Date;
 
   // ---- Core Data ----
-  /** User-defined and built-in data types */
+  /** Data type declarations supplied by the source, used for source comparison. */
   dataTypes: NormalizedDataType[];
-  /** Complete schema-driven catalog, including referenced and synthesized types. */
+  /** Browsable catalog including bundled predefined, exported, and discovered types. */
   dataTypeCatalog?: NormalizedDataType[];
   /** Controller-scoped tags */
   tags: NormalizedTag[];

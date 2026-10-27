@@ -70,7 +70,7 @@ describe('L5X data type catalog', () => {
     expect(aoiType?.members.some((member) => member.name === 'Scratch')).toBe(false);
   });
 
-  it('discovers atomic, unresolved, inferred, string, and module-defined references', () => {
+  it('resolves predefined references while preserving exported and module-defined structures', () => {
     const controller = parseCatalog();
     const catalog = controller.dataTypeCatalog ?? [];
 
@@ -80,7 +80,7 @@ describe('L5X data type catalog', () => {
     });
     expect(catalog.find((type) => type.name === 'MESSAGE')).toMatchObject({
       category: 'Predefined',
-      resolution: 'Unresolved',
+      resolution: 'Predefined',
     });
     expect(catalog.find((type) => type.name === 'STRING')).toMatchObject({
       category: 'String',

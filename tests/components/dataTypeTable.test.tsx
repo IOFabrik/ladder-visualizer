@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DataTypeTable } from '../../src/components/DataTypeTable';
 import type { NormalizedDataType } from '../../src/types';
+import { createPredefinedDataTypes } from '../../src/data-types/predefined';
 
 describe('DataTypeTable', () => {
   it('shows only name and description above a three-column member table', () => {
@@ -37,6 +38,18 @@ describe('DataTypeTable', () => {
     expect(markup).not.toContain('External Access');
     expect(markup.indexOf('EnableIn')).toBeLessThan(markup.indexOf('Samples'));
     expect(markup).toContain('Controls one valve.');
+    expect(markup).toContain('REAL[2,3]');
+  });
+
+  it('shows STRING array extents while linking to the base member type', () => {
+    const catalog = createPredefinedDataTypes();
+    const dataType = catalog.find((type) => type.name === 'STRING')!;
+    const markup = renderToStaticMarkup(
+      <DataTypeTable dataType={dataType} allDataTypes={catalog} onDataTypeSelect={() => {}} />
+    );
+    expect(markup).toContain('SINT[82]');
+    expect(markup).toContain('title="Open SINT"');
+    expect(markup.match(/<th(?=[ >])/g)).toHaveLength(3);
   });
 
   it('distinguishes atomic and unresolved empty states', () => {
