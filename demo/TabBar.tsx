@@ -9,8 +9,7 @@ export type TabType =
   | 'inline-diff-demo'
   | 'controller-tags' 
   | 'program-tags' 
-  | 'tag-configuration'
-  | 'attributes'
+  | 'properties'
   | 'controller-info' 
   | 'data-type' 
   | 'aoi-parameters' 
@@ -26,19 +25,19 @@ export interface Tab {
   data: TabData;
 }
 
-export type TabData = 
+export type TabData = (
   | { type: 'routine'; programIndex: number; routineIndex: number }
   | { type: 'inline-diff-demo'; programIndex: number; routineIndex: number }
   | { type: 'controller-tags' }
-  | { type: 'tag-configuration'; tagIndex: number; programIndex?: number }
-  | { type: 'attributes'; sourcePath: string; navigatorItemId?: string }
+  | { type: 'properties'; value: object; id: string; navigatorItemId?: string }
   | { type: 'program-tags'; programIndex: number; programName: string }
   | { type: 'controller-info' }
   | { type: 'data-type'; dataTypeName: string }
   | { type: 'aoi-parameters'; aoiName: string }
   | { type: 'aoi-local-tags'; aoiName: string }
   | { type: 'aoi-routine'; aoiName: string; routineIndex: number }
-  | { type: 'module'; moduleId: number; moduleName: string };
+  | { type: 'module'; moduleId: number; moduleName: string }
+) & { propertyOwner?: object };
 
 // ============================================================================
 // TAB ID GENERATORS
@@ -52,10 +51,8 @@ export function generateTabId(data: TabData): string {
       return `inline-diff-demo-${data.programIndex}-${data.routineIndex}`;
     case 'controller-tags':
       return 'controller-tags';
-    case 'tag-configuration':
-      return `tag-configuration-${data.programIndex ?? 'controller'}-${data.tagIndex}`;
-    case 'attributes':
-      return `attributes-${data.sourcePath}`;
+    case 'properties':
+      return `properties-${data.id}`;
     case 'program-tags':
       return `program-tags-${data.programIndex}`;
     case 'controller-info':

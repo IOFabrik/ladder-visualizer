@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  AttributeTable, ChangeCountBadge, ComparisonPropertyGrid, ComparisonSequence, diffDocuments,
+  AttributeTable, ChangeCountBadge, ComparisonPropertyGrid, ComparisonSequence, diffDocuments, findSourceElement,
   type ChangeKind, type ComparisonPropertyRow, type DocumentRevision, type DocumentRevisionInput,
 } from '../src';
 import '../src/styles/index.css';
@@ -37,23 +37,10 @@ type Entry = {
 
 // Typed diff entries have already matched the owners. Locate each side independently;
 // XML occurrence paths are never used to match the two revisions.
-function attributes(revision: DocumentRevision, owner: unknown, field?: string): Record<string, string> | null | undefined {
+function attributes(revision: DocumentRevision, owner: object | undefined): Record<string, string> | null | undefined {
   if (!owner) return undefined; // A proven addition/removal from the typed comparison.
   if (revision.state !== 'present') return null;
-  const document = revision.parseResult.data;
-  const resource = document?.resources.find(resource => resource.data === owner);
-  if (!resource) return null;
-  const path = field ? document?.mappings.find(mapping => mapping.resourceId === resource.id && mapping.field === field)
-    ?.sourcePath.replace(/\/@[^/]+$/, '') : resource.sourcePath;
-  return document?.sourceElements?.find(element => element.sourcePath === path)?.attributes ?? null;
-}
-
-function taskAttributes(revision: DocumentRevision, task: unknown) {
-  if (!task) return undefined;
-  const controller = revision.state === 'present'
-    ? revision.parseResult.data?.resources.find(resource => resource.kind === 'controller')?.data : undefined;
-  if (!controller) return null;
-  return attributes(revision, controller, `tasks.${controller?.tasks.findIndex(item => item === task)}.name`);
+  return findSourceElement(revision.parseResult.data, owner)?.attributes ?? null;
 }
 
 function revisionLabel(revision: DocumentRevision): string {
@@ -81,7 +68,7 @@ function Preview() {
     return [
       { title: 'Tasks', entries: (typed?.tasks ?? []).map(task => ({
         id: `task:${task.name}`, title: `Task ${task.name}`, kind: task.kind, rows: task.propertyChanges ?? [],
-        previousAttributes: taskAttributes(oldRevision, task.oldTask), attributes: taskAttributes(newRevision, task.newTask),
+        previousAttributes: attributes(oldRevision, task.oldTask), attributes: attributes(newRevision, task.newTask),
       })) },
       { title: 'Programs', entries: (typed?.programs ?? []).map(program => ({
         id: `program:${program.name}`, title: `Program ${program.name}`, kind: program.kind, rows: program.propertyChanges ?? [],
@@ -90,10 +77,8 @@ function Preview() {
       { title: 'Parameters', entries: (typed?.programs ?? []).flatMap(program => (program.parameterDiffs ?? []).map(parameter => ({
         id: `parameter:${program.name}:${parameter.name}`, title: `${program.name} / ${parameter.name}`,
         kind: parameter.kind, rows: parameter.propertyChanges ?? [],
-        previousAttributes: parameter.oldParameter ? attributes(oldRevision, program.oldProgram,
-          `parameters.${program.oldProgram?.parameters.indexOf(parameter.oldParameter)}.name`) : undefined,
-        attributes: parameter.newParameter ? attributes(newRevision, program.newProgram,
-          `parameters.${program.newProgram?.parameters.indexOf(parameter.newParameter)}.name`) : undefined,
+        previousAttributes: attributes(oldRevision, parameter.oldParameter),
+        attributes: attributes(newRevision, parameter.newParameter),
       }))) },
     ];
   }, [comparison]);

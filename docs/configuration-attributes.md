@@ -23,32 +23,52 @@ routine bodies and opaque payloads remain in their existing representations.
 Capturing a header does not decode a payload or upgrade a partial parse to complete.
 
 `sourcePath` and `parentPath` describe locations in this document. Each resource's
-`sourcePath` addresses its own header. Nested typed fields such as tasks and
-program parameters can be located through `document.mappings`. Paths are not
+`sourcePath` addresses its own header. Mapped nested typed fields, including tasks, can be located through
+`document.mappings`. Paths are not
 stable identities across revisions. The optional `sourceElements` property allows
 legacy/custom documents to omit this capability; a missing index means unavailable,
 not an export with no attributes. The high-level L5X document APIs populate it.
 The controller-only API and JSON input do not expose this index.
 
 ```tsx
-import { SourceAttributeInspector, AttributeTable } from 'ladder-visualizer';
+import { SourceAttributeInspector, AttributeTable, findSourceElement } from 'ladder-visualizer';
 
-<SourceAttributeInspector document={document} initialPath={resource.sourcePath} />
+<SourceAttributeInspector document={document} value={resource.data} />
 
-const element = document.sourceElements?.find(item => item.sourcePath === resource.sourcePath);
+const element = findSourceElement(document, resource.data);
 if (element) {
   // The same table is used for any element, with no property-name list.
   return <AttributeTable attributes={element.attributes} />;
 }
 ```
 
-The inspector starts at `initialPath` (or the export root), browses direct children,
-returns to parents, and searches element names and paths. Child/search lists show
-50 items at a time. Remount with a new key to change the initial selection.
-In the demo, select a task or program to open its attributes, or use **Attributes**
-for the current controller, routine, module, AOI, data type or configuration tag.
-The same inspector reaches nested elements that have no dedicated viewer.
-Existing structured tables and logic viewers keep their domain-specific content.
+`findSourceElement(document, value)` resolves original normalized objects through
+resources and existing source mappings. It uses object identity within that
+document, with no entity-name rules or path construction in the viewer. Copies,
+objects from another parse, and unmapped nested objects return `undefined`;
+use the source browser to reach an exported element without a typed mapping.
+An unavailable header must not become an empty map in a comparison.
+
+The inspector starts at the supplied `value`'s header, an explicit `initialPath`,
+or the export root when neither is supplied. It browses children, returns to
+parents, and searches element names and paths, showing 50 choices at a time.
+Changing `value` or `document` resets the selected header; remount to reset all
+navigation state. A missing requested header reports unavailable.
+
+`ControllerInfo` and `ModuleInfoTable` accept an optional `document` and use this
+same inspector for their property content. Controller counts and derived module
+classification/location remain summaries. Nested ports, connections, keying and
+unknown extension elements use the same attribute table, without manual field
+lists or unit conversions. When no document is supplied, the inspector labels
+its values **Normalized properties** and enumerates the model's scalar fields;
+collections and metadata expand lazily. Dates use ISO text, and omitted values
+stay omitted. This preserves JSON and controller-only API compatibility without
+claiming that normalized defaults are exported XML attributes.
+
+The demo opens the common property view directly for controllers, modules,
+tasks, programs and tags. Routines, AOIs and data types have a **Properties**
+section inside their existing tab, alongside their structured viewers. There is
+no separate Attributes button or duplicate configuration tab.
 
 ## Motion and message values
 
@@ -117,8 +137,9 @@ need explicit pairing or host-defined identity before a two-sided comparison.
 routine attribute edit can leave typed counts at zero while changing the source.
 Use the attribute table for an explicitly selected pair and retain the original
 source/coverage indicators; this is not a new whole-document semantic diff.
-The comparison preview shows exported task, program and parameter headers alongside
-their existing typed details, including a synthetic unknown task field.
+The comparison preview shows available exported headers alongside typed details,
+including a synthetic unknown task field. Nested objects without a source mapping
+remain available through source browsing; no header is guessed from its name.
 
 `diffAttributes` compares strings exactly: `1.0` versus `1` is modified. It returns
 all rows in attribute-name order and does not interpret units, bit fields, paths,
@@ -140,8 +161,10 @@ position in the file or infer hardware connections.
 `onMotionTagSelect(tag, controllerTagIndex)` lets a host open a configuration view;
 the controlled selection key is `motion-tag-${controllerTagIndex}`. Selecting a
 group inspects its attributes; the chevron or arrow keys expand its members.
-The normal demo opens configuration tabs from motion navigation and tag rows,
-including MESSAGE tags. Configuration values also expand in `TagTable`.
+The normal demo opens the common tag property view from motion navigation and
+tag rows, including MESSAGE tags. Browse its Data children to inspect parameter
+attributes. Configuration values also expand in `TagTable`; `ConfigurationTable`
+remains available to hosts that need a focused tag/default-data comparison.
 
 Run `npm run dev` and open `/preview/configuration.html` for export-derived v34
 examples, synthetic comparison deltas, and light/dark themes.

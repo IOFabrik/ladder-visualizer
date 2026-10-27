@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseDocumentString } from '../../src/parsers';
+import { findSourceElement } from '../../src/source-elements';
 import { diffAttributes, diffDocuments } from '../../src/diff';
 import type { PlcDocument, PlcSourceElement } from '../../src/types';
 
@@ -43,7 +44,10 @@ describe('source attributes for every L5X element', () => {
     expect(result.success).toBe(true);
     expect(result.data!.sourceElements).toEqual(domElements(source));
     const paths = new Set(result.data!.sourceElements!.map(element => element.sourcePath));
-    for (const resource of result.data!.resources) expect(paths.has(resource.sourcePath)).toBe(true);
+    for (const resource of result.data!.resources) {
+      expect(paths.has(resource.sourcePath)).toBe(true);
+      expect(findSourceElement(result.data!, resource.data)?.sourcePath).toBe(resource.sourcePath);
+    }
   });
 
   it('retains arbitrary headers and exact strings without turning raw content into typed support', () => {
@@ -69,6 +73,9 @@ describe('source attributes for every L5X element', () => {
     expect(elements.some(element => element.name === 'NotAnElement' || element.name.startsWith('?'))).toBe(false);
     const controller = result.data!.resources.find(resource => resource.kind === 'controller')!;
     expect(controller.data.tasks[0].rate).toBe(10);
+    expect(findSourceElement(result.data!, controller.data.tasks[0])?.attributes.Rate).toBe('010.0');
+    expect(findSourceElement(result.data!, { ...controller.data.tasks[0] })).toBeUndefined();
+    expect(findSourceElement(undefined, controller.data)).toBeUndefined();
     expect(result.data!.mappings).toContainEqual({ resourceId: controller.id, field: 'tasks.0.name',
       sourcePath: `${controllerPath}/Tasks[1]/Task[1]/@Name` });
     expect(result.data!.fragments.some(fragment => fragment.path.includes('FutureContainer'))).toBe(true);

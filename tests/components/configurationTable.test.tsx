@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AttributeTable, ConfigurationTable, ProgramNavigator, SourceAttributeInspector, TagTable } from '../../src/components';
+import { AttributeTable, ConfigurationTable, ControllerInfo, ModuleInfoTable, ProgramNavigator, SourceAttributeInspector, TagTable } from '../../src/components';
 import { parseString, parseDocumentString } from '../../src/parsers';
 
 beforeAll(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; });
@@ -130,7 +130,51 @@ describe('generic source attribute inspection', () => {
     const document = parseDocumentString('<RSLogix5000Content TargetType="Controller" TargetName="Test"><Controller Name="Test"/></RSLogix5000Content>', 'l5x').data!;
     delete document.sourceElements;
     const container = render(<SourceAttributeInspector document={document} />);
-    expect(container.textContent).toBe('Exported attributes are unavailable for this document.');
+    expect(container.textContent).toBe('Exported attributes are unavailable for this selection.');
     expect(container.querySelector('table')).toBeNull();
+  });
+});
+
+
+describe('standard property views', () => {
+  const source = `<RSLogix5000Content TargetType="Controller" TargetName="Test"><Controller Name="Test" FutureController="  kept  ">
+    <Modules><Module Name="Local" CatalogNumber="1756-L85E" FutureModule="0001"><Ports><Port Id="1" Type="Ethernet" FuturePort=""/></Ports></Module></Modules>
+    </Controller></RSLogix5000Content>`;
+  const parsed = parseDocumentString(source, 'l5x').data!;
+  const model = parsed.resources.find(resource => resource.kind === 'controller')!.data;
+
+  it('replaces manual controller and module rows with all exported attributes and retains the summary', () => {
+    const container = render(<ControllerInfo controller={model} document={parsed} />);
+    expect(cells(container)).toContainEqual(['FutureController', '  kept  ']);
+    expect(container.querySelector('[aria-label="Project summary"]')?.textContent).toContain('I/O Modules1');
+    act(() => root.render(<ModuleInfoTable module={model.modules[0]} document={parsed} />));
+    expect(cells(container)).toContainEqual(['FutureModule', '0001']);
+    expect(cells(container).some(row => row[0] === 'Inhibited' || row[0] === 'inhibited')).toBe(false);
+  });
+
+  it('resets the selected header when the owner changes and never substitutes the export root for a missing owner', () => {
+    const container = render(<SourceAttributeInspector document={parsed} value={model.modules[0]} />);
+    const button = [...container.querySelectorAll('nav li button')][0] as HTMLButtonElement;
+    act(() => button.click());
+    act(() => root.render(<SourceAttributeInspector document={parsed} value={model} />));
+    expect(cells(container)).toContainEqual(['FutureController', '  kept  ']);
+    act(() => root.render(<SourceAttributeInspector document={parsed} value={{ name: 'Missing' }} />));
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.textContent).toContain('unavailable');
+  });
+
+  it('keeps JSON/legacy metadata, false/zero/empty values and nested structures without claiming XML fidelity', async () => {
+    const container = render(<ControllerInfo controller={{ ...model, vendorMetadata: { FutureJSON: 'kept' } }} />);
+    expect(cells(container)).toContainEqual(['name', 'Test']);
+    expect(container.textContent).toContain('Normalized properties');
+    expect(container.textContent).not.toContain('Exported attributes');
+    const details = [...container.querySelectorAll('details')].find(detail => detail.firstElementChild?.textContent === 'vendorMetadata')!;
+    expect(container.textContent).not.toContain('FutureJSON');
+    await act(async () => { details.open = true; details.dispatchEvent(new Event('toggle')); });
+    expect(cells(container)).toContainEqual(['FutureJSON', 'kept']);
+    act(() => root.render(<ModuleInfoTable module={model.modules[0]} />));
+    expect(cells(container)).toContainEqual(['inhibited', 'false']);
+    act(() => root.render(<SourceAttributeInspector value={{ Empty: '', Zero: 0, False: false, Missing: undefined, Date: new Date('2026-01-01T00:00:00Z') }} />));
+    expect(cells(container)).toEqual([['Date', '2026-01-01T00:00:00.000Z'], ['Empty', '\"\"'], ['False', 'false'], ['Zero', '0']]);
   });
 });

@@ -211,7 +211,10 @@ Development and CI use Node.js 24.
 `PlcDocument.sourceElements` captures every XML element's exported attributes before
 normalization. `SourceAttributeInspector` browses controllers, tasks, programs,
 routines, modules, AOIs, tags, data types and unknown nested elements through one
-searchable table. Open **Attributes** in the demo, or select a task or program.
+searchable table. Controller, module, task, program and tag selections use this
+property view directly; routines and other structured views include a **Properties**
+section in their existing tab. `ControllerInfo` and `ModuleInfoTable` accept a
+`document` for exported attributes and retain normalized-property browsing for JSON.
 
 Motion groups, axes, coordinate systems and messages expose exported configuration
 fields through `ConfigurationTable`; `AttributeTable` and `diffAttributes` work

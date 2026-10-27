@@ -42,7 +42,9 @@ changes as exact exported strings. Use `ConfigurationTable` or `diffAttributes`
 to inspect individual fields; see the [attribute inspection contract](configuration-attributes.md).
 Each present document also exposes all element headers through `sourceElements`.
 After matching an entity within its owner, use its old and new source locations to
-pass both maps to `AttributeTable`. Exact exported strings and unknown attributes
+resolve each original object with `findSourceElement(document, object)` and pass
+both available maps to `AttributeTable`. Objects without a source mapping remain
+unavailable, rather than becoming added/removed headers. Exact exported strings and unknown attributes
 remain inspectable even when their typed fields are unchanged or unmodeled.
 The source index does not participate in typed counts or automatic matching;
 occurrence paths must never be used to pair revisions.
