@@ -23,6 +23,34 @@ const cells = (container: ParentNode) => [...container.querySelectorAll('tbody t
   .map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent));
 
 describe('configuration attribute inspection', () => {
+  it.each([false, true])('pins Name across every sort while preserving filtering, compare=%s', compare => {
+    const attributes = { Alpha: 'z', Name: '', Zulu: 'a' };
+    const container = render(<AttributeTable attributes={attributes} previousAttributes={{ ...attributes, Name: 'Old' }} compare={compare} pinName />);
+    expect(cells(container)[0][0]).toBe('Name');
+    for (const header of container.querySelectorAll<HTMLElement>('th')) {
+      for (let click = 0; click < 2; click++) {
+        act(() => header.click());
+        expect(cells(container)[0][0]).toBe('Name');
+        expect(cells(container)).toHaveLength(3);
+      }
+    }
+    const input = container.querySelector('input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Alpha');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(cells(container).map(row => row[0])).toEqual(['Alpha']);
+    act(() => root.render(<AttributeTable attributes={{ Alpha: 'z', Zulu: 'a' }} pinName />));
+    expect(cells(container).some(row => row[0] === 'Name')).toBe(false);
+  });
+
+  it('keeps the default alphabetical order and pins removed names in opted-in comparisons', () => {
+    const container = render(<AttributeTable attributes={{ Name: 'Test', Alpha: '1' }} />);
+    expect(cells(container).map(row => row[0])).toEqual(['Alpha', 'Name']);
+    act(() => root.render(<AttributeTable compare previousAttributes={{ Name: 'Removed', Alpha: '1' }} pinName />));
+    expect(cells(container)[0]).toEqual(['Name', 'removed', 'Removed', 'Not present']);
+  });
+
   it('renders, sorts and filters arbitrary attributes and keeps long, empty and escaped text', () => {
     const long = 'axis '.repeat(100);
     const container = render(<AttributeTable attributes={{ Z: long, Empty: '', Future: '<script>alert(1)</script>', Zero: '0' }} />);
@@ -142,6 +170,41 @@ describe('standard property views', () => {
     </Controller></RSLogix5000Content>`;
   const parsed = parseDocumentString(source, 'l5x').data!;
   const model = parsed.resources.find(resource => resource.kind === 'controller')!.data;
+
+  it('renders only the supplied table after browsing elsewhere, and follows selection and document changes', () => {
+    const container = render(<SourceAttributeInspector document={parsed} value={model.modules[0]} />);
+    act(() => [...container.querySelectorAll('button')].find(button => button.textContent === 'Export root')!.click());
+    act(() => root.render(<SourceAttributeInspector document={parsed} value={model.modules[0]} tableOnly pinName className="host-table" />));
+    expect(cells(container)[0]).toEqual(['Name', 'Local']);
+    expect(container.querySelectorAll('table')).toHaveLength(1);
+    expect(container.querySelector('nav, h3')).toBeNull();
+    expect(container.querySelector('input[aria-label="Find exported element"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/RSLogix5000Content|Export root|Parent element|child elements|FuturePort/);
+    expect(container.querySelector('.host-table table')).not.toBeNull();
+    act(() => root.render(<SourceAttributeInspector document={parsed} initialPath={parsed.resources[0].sourcePath} tableOnly pinName />));
+    expect(cells(container)[0]).toEqual(['Name', 'Test']);
+    const refreshed = parseDocumentString(source.replace('FutureController="  kept  "', 'FutureController="new"'), 'l5x').data!;
+    act(() => root.render(<SourceAttributeInspector document={refreshed} value={refreshed.resources.find(resource => resource.kind === 'controller')!.data} tableOnly />));
+    expect(cells(container)).toContainEqual(['FutureController', 'new']);
+    act(() => root.render(<SourceAttributeInspector document={refreshed} value={{ name: 'Missing' }} tableOnly />));
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.textContent).toContain('unavailable');
+  });
+
+  it('uses the same options in controller, module, configuration and normalized views', () => {
+    const container = render(<ControllerInfo controller={model} document={parsed} tableOnly pinName />);
+    expect(container.querySelector('[aria-label="Project summary"]')).not.toBeNull();
+    expect(container.querySelector('nav')).toBeNull();
+    expect(cells(container)[0]).toEqual(['Name', 'Test']);
+    act(() => root.render(<ModuleInfoTable module={model.modules[0]} document={parsed} tableOnly pinName />));
+    expect(container.querySelector('nav')).toBeNull();
+    expect(cells(container)[0]).toEqual(['Name', 'Local']);
+    act(() => root.render(<ConfigurationTable pinName data={[{ values: [{ kind: 'configuration', elementName: 'Settings', attributes: { Alpha: '1', Name: 'Settings' } }] }]} />));
+    expect(cells(container)[0]).toEqual(['Name', 'Settings']);
+    act(() => root.render(<SourceAttributeInspector value={{ name: 'Catalog', category: 'Predefined' }} tableOnly pinName />));
+    expect(cells(container)[0]).toEqual(['name', 'Catalog']);
+    expect(container.textContent).toContain('Normalized properties');
+  });
 
   it('replaces manual controller and module rows with all exported attributes and retains the summary', () => {
     const container = render(<ControllerInfo controller={model} document={parsed} />);

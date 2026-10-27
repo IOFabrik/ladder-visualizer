@@ -34,6 +34,8 @@ The controller-only API and JSON input do not expose this index.
 import { SourceAttributeInspector, AttributeTable, findSourceElement } from 'ladder-visualizer';
 
 <SourceAttributeInspector document={document} value={resource.data} />
+// Embedding apps can use only the selected table, keeping Name first.
+<SourceAttributeInspector document={document} value={resource.data} tableOnly pinName />
 
 const element = findSourceElement(document, resource.data);
 if (element) {
@@ -45,8 +47,10 @@ if (element) {
 `findSourceElement(document, value)` resolves original normalized objects through
 resources and existing source mappings. It uses object identity within that
 document, with no entity-name rules or path construction in the viewer. Copies,
-objects from another parse, and unmapped nested objects return `undefined`;
-use the source browser to reach an exported element without a typed mapping.
+objects from another parse, and ambiguous nested declarations return `undefined`.
+For declarations without field mappings, lookup stays inside the original object's
+owning resource and matching direct collection, requiring a unique exported Name.
+Other unmapped elements remain accessible through the default source browser.
 An unavailable header must not become an empty map in a comparison.
 
 The inspector starts at the supplied `value`'s header, an explicit `initialPath`,
@@ -55,8 +59,14 @@ parents, and searches element names and paths, showing 50 choices at a time.
 Changing `value` or `document` resets the selected header; remount to reset all
 navigation state. A missing requested header reports unavailable.
 
+`tableOnly` (default `false`) removes the source heading/path and the entire
+navigation panel. The supplied `value` or `initialPath` determines the table even
+if the user previously browsed elsewhere. Its ordinary attribute filter and sort
+controls remain. `className` applies directly to the table wrapper in this mode.
+Normalized/JSON inspection keeps its labeled, lazy nested-property presentation.
+
 `ControllerInfo` and `ModuleInfoTable` accept an optional `document` and use this
-same inspector for their property content. Controller counts and derived module
+same inspector for their property content, including `tableOnly` and `pinName`. Controller counts and derived module
 classification/location remain summaries. Nested ports, connections, keying and
 unknown extension elements use the same attribute table, without manual field
 lists or unit conversions. When no document is supplied, the inspector labels
@@ -123,6 +133,12 @@ The tables filter names and values, sort columns, wrap long text, and use the
 existing theme variables. Comparison lists added, removed, modified and unchanged
 attributes. `""` denotes an exported empty string; `Not present` denotes absence.
 The explicit `compare` flag permits whole-record additions and removals.
+`pinName` (default `false`) keeps an exported `Name` row first; normalized `name`
+is used when no `Name` exists. It applies after any column/direction sort and
+preserves normal filtering: a name excluded by the query is not shown. Missing
+names are not invented, and comparison values/changes are untouched. The option
+is available on `AttributeTable`, `ConfigurationTable`, `SourceAttributeInspector`,
+`ControllerInfo` and `ModuleInfoTable`, including nested normalized tables.
 An undefined side means the record is absent. A failed or unavailable revision
 must instead remain unavailable in the host; use `diffDocuments` to establish
 revision availability before rendering a configuration comparison.
@@ -138,8 +154,8 @@ routine attribute edit can leave typed counts at zero while changing the source.
 Use the attribute table for an explicitly selected pair and retain the original
 source/coverage indicators; this is not a new whole-document semantic diff.
 The comparison preview shows available exported headers alongside typed details,
-including a synthetic unknown task field. Nested objects without a source mapping
-remain available through source browsing; no header is guessed from its name.
+including a synthetic unknown task field. Nested objects that cannot be resolved within their original owner
+remain available through source browsing; names alone never select a header.
 
 `diffAttributes` compares strings exactly: `1.0` versus `1` is modified. It returns
 all rows in attribute-name order and does not interpret units, bit fields, paths,

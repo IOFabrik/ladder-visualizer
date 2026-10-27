@@ -1,8 +1,8 @@
 import type { NormalizedModule, PlcDocument } from '../types';
-import { SourceAttributeInspector } from './SourceAttributeInspector';
+import { SourceAttributeInspector, type SourceAttributeInspectorProps } from './SourceAttributeInspector';
 import { tableStyles } from './table/tableStyles';
 
-export interface ModuleInfoTableProps {
+export interface ModuleInfoTableProps extends Pick<SourceAttributeInspectorProps, 'tableOnly' | 'pinName'> {
   module: NormalizedModule;
   /** Enables exported module, port, connection and other nested attributes. */
   document?: PlcDocument;
@@ -10,13 +10,13 @@ export interface ModuleInfoTableProps {
 }
 
 /** Shared property inspection with the module's derived classification/location. */
-export function ModuleInfoTable({ module, document, className = '' }: ModuleInfoTableProps) {
+export function ModuleInfoTable({ module, document, className = '', ...inspectorOptions }: ModuleInfoTableProps) {
   return <section className={`module-info-table ${className}`} style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
     <div style={tableStyles.countText}>
       {document && module.description && <p>{module.description}</p>}
       <p style={{ margin: 0 }}>{module.category}{module.slot !== undefined && ` · Slot ${module.slot}`}</p>
     </div>
-    <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector document={document} value={module} /></div>
+    <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector {...inspectorOptions} document={document} value={module} /></div>
   </section>;
 }
 

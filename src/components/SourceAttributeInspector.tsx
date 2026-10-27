@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
 import type { PlcDocument, PlcSourceElement } from '../types';
 import { findSourceElement } from '../source-elements';
-import { AttributeTable } from './AttributeTable';
+import { AttributeTable, type AttributeTableProps } from './AttributeTable';
 import { tableStyles } from './table/tableStyles';
 
-export interface SourceAttributeInspectorProps {
+export interface SourceAttributeInspectorProps extends Pick<AttributeTableProps, 'pinName'> {
   document?: PlcDocument;
   /** Original normalized object. Without a document, inspect normalized properties. */
   value?: object;
   /** Explicit location; otherwise uses value, or the export root when neither is supplied. */
   initialPath?: string;
+  /** Show only the selected table; omit the source browser. Defaults to false. */
+  tableOnly?: boolean;
   className?: string;
 }
 
@@ -17,23 +19,27 @@ const label = (element: PlcSourceElement) => element.attributes.Name
   ? `${element.name}: ${element.attributes.Name}` : element.name;
 
 /** Browse any exported element's attributes without a list of supported entity/field names. */
-export function SourceAttributeInspector({ document, value, initialPath, className }: SourceAttributeInspectorProps) {
+export function SourceAttributeInspector({ document, value, initialPath, tableOnly = false, pinName, className }: SourceAttributeInspectorProps) {
   const startPath = useMemo(() => initialPath ?? (value ? findSourceElement(document, value)?.sourcePath : undefined), [document, value, initialPath]);
   const [selection, setSelection] = useState<{ document?: PlcDocument; value?: object; path: string }>();
   const [filter, setFilter] = useState('');
   const [visibleCount, setVisibleCount] = useState(50);
   const elements = document?.sourceElements;
-  const selectedPath = selection?.document === document && selection?.value === value ? selection?.path : undefined;
+  const selectedPath = !tableOnly && selection?.document === document && selection?.value === value ? selection?.path : undefined;
   const selected = elements?.find(element => element.sourcePath === (selectedPath ?? startPath))
     ?? (!value && !initialPath ? elements?.[0] : undefined);
   const query = filter.toLowerCase();
-  const choices = useMemo(() => elements?.filter(element => query
+  const choices = useMemo(() => tableOnly ? [] : elements?.filter(element => query
     ? `${label(element)} ${element.sourcePath}`.toLowerCase().includes(query)
-    : element.parentPath === selected?.sourcePath) ?? [], [elements, query, selected?.sourcePath]);
+    : element.parentPath === selected?.sourcePath) ?? [], [elements, query, selected?.sourcePath, tableOnly]);
   const select = (path: string) => { setSelection({ document, value, path }); setFilter(''); setVisibleCount(50); };
 
-  if (!document && value) return <NormalizedProperties value={value} className={className} />;
+  if (!document && value) return <NormalizedProperties value={value} className={className} pinName={pinName} />;
   if (!selected) return <p className={className} style={tableStyles.countText}>Exported attributes are unavailable for this selection.</p>;
+
+  const table = <AttributeTable key={selected.sourcePath} attributes={selected.attributes}
+    label={`${label(selected)} attributes`} pinName={pinName} className={tableOnly ? className : undefined} />;
+  if (tableOnly) return table;
 
   return <section aria-label="Exported attributes" className={className}
     style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'auto' }}>
@@ -64,7 +70,7 @@ export function SourceAttributeInspector({ document, value, initialPath, classNa
         {choices.length > visibleCount && <button type="button" onClick={() => setVisibleCount(count => count + 50)}>Show next 50</button>}
       </nav>
       <div style={{ flex: '3 1 400px', minWidth: 0, minHeight: 280 }}>
-        <AttributeTable key={selected.sourcePath} attributes={selected.attributes} label={`${label(selected)} attributes`} />
+        {table}
       </div>
     </div>
   </section>;
@@ -74,7 +80,7 @@ export function SourceAttributeInspector({ document, value, initialPath, classNa
 /** JSON/legacy models expose normalized values, never invented XML attributes.
  * Nested collections mount only when opened, so large controllers stay cheap.
  */
-function NormalizedProperties({ value, className }: { value: object; className?: string }) {
+function NormalizedProperties({ value, className, pinName }: { value: object; className?: string } & Pick<AttributeTableProps, 'pinName'>) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const attributes: Record<string, string> = Object.create(null);
   const children: [string, object][] = [];
@@ -85,13 +91,13 @@ function NormalizedProperties({ value, className }: { value: object; className?:
   }
   return <section className={className} aria-label="Normalized properties" style={{ height: '100%', overflow: 'auto' }}>
     <p style={tableStyles.countText}>Normalized properties</p>
-    <div style={{ height: 280 }}><AttributeTable attributes={attributes} label="Normalized properties" /></div>
+    <div style={{ height: 280 }}><AttributeTable attributes={attributes} label="Normalized properties" pinName={pinName} /></div>
     {children.map(([name, child]) => <details key={name} onToggle={event => {
       const open = event.currentTarget.open;
       setExpanded(previous => { const next = new Set(previous); if (open) next.add(name); else next.delete(name); return next; });
     }}>
       <summary>{name}</summary>
-      {expanded.has(name) && <NormalizedProperties value={child} />}
+      {expanded.has(name) && <NormalizedProperties value={child} pinName={pinName} />}
     </details>)}
   </section>;
 }
