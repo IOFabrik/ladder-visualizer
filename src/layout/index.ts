@@ -113,3 +113,6 @@ export type {
   FBDConnectorRelationship,
   FBDConnectorIndex,
 } from './fbdLayoutTypes';
+
+export { getInstructionBinding, getInstructionPresentation, isContactOrCoil } from './instructionPresentation';
+export { calculateBoundBoxDimensions, getBoxRows } from './boxLayout';

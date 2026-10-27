@@ -1,81 +1,32 @@
 import type { ReactNode } from 'react';
-import {
-  getInstructionDisplayName,
-  getInstructionParameterLabels,
-  globalInstructionRegistry,
-  type InstructionContext,
-} from '../../types';
+import type { InstructionContext } from '../../types';
+import type { RLLInstructionBinding } from '../../rll';
+import { getInstructionBinding } from '../../layout/instructionPresentation';
+import { BOX_LINE_HEIGHT, BOX_CONNECTOR_LENGTH, calculateBoundBoxDimensions, getBoxRows } from '../../layout/boxLayout';
 import type { BoxThemeProps } from '../../types/theme';
 import { DEFAULT_THEME } from '../../types/theme';
+import { InstructionDiagnosticMarker } from './InstructionDiagnosticMarker';
 
-const LINE_HEIGHT = 16;
-const CHAR_WIDTH = 7;
-const PADDING = 10;
-const CONNECTOR_LENGTH = 10;
+export { BOX_LINE_HEIGHT, BOX_CONNECTOR_LENGTH, calculateBoxDimensions } from '../../layout/boxLayout';
+export type { BoxDimensions } from '../../layout/boxLayout';
 
-export const BOX_LINE_HEIGHT = LINE_HEIGHT;
-export const BOX_CONNECTOR_LENGTH = CONNECTOR_LENGTH;
-
-function getTextWidth(text: string): number {
-  return text.length * CHAR_WIDTH;
-}
-
-function getInstructionName(mnemonic: string, context?: InstructionContext): string {
-  return getInstructionDisplayName(mnemonic, context?.instructionRegistry ?? globalInstructionRegistry);
-}
-
-function getParamLabels(mnemonic: string, context?: InstructionContext): string[] {
-  return getInstructionParameterLabels(mnemonic, context?.instructionRegistry ?? globalInstructionRegistry);
-}
-
-export interface BoxDimensions {
-  width: number;
-  height: number;
-  centerY: number;
-}
-
-export function calculateBoxDimensions(
-  mnemonic: string,
-  operands: string[],
-  operandRowHeights?: number[],
-  instructionContext?: InstructionContext,
-): BoxDimensions {
-  const instructionName = getInstructionName(mnemonic, instructionContext);
-  const paramLabels = getParamLabels(mnemonic, instructionContext);
-
-  let maxContentWidth = getTextWidth(instructionName);
-  maxContentWidth = Math.max(maxContentWidth, getTextWidth(mnemonic) + 20);
-
-  operands.forEach((op, i) => {
-    const label = paramLabels[i] || `Param ${i + 1}`;
-    const lineWidth = getTextWidth(label) + 20 + getTextWidth(op);
-    maxContentWidth = Math.max(maxContentWidth, lineWidth);
-  });
-
-  const boxWidth = Math.max(120, maxContentWidth + PADDING * 2);
-  const headerHeight = LINE_HEIGHT * 2 + 8;
-  const contentHeight = Math.max(
-    operandRowHeights?.reduce((total, rowHeight) => total + rowHeight, 0) ?? 0,
-    Math.max(1, operands.length) * LINE_HEIGHT,
-  ) + PADDING;
-  const boxHeight = headerHeight + contentHeight;
-
-  return {
-    width: boxWidth + CONNECTOR_LENGTH * 2,
-    height: boxHeight,
-    centerY: boxHeight / 2,
-  };
-}
+const LINE_HEIGHT = BOX_LINE_HEIGHT;
+const CONNECTOR_LENGTH = BOX_CONNECTOR_LENGTH;
 
 export interface BoxSymbolProps extends BoxThemeProps {
   mnemonic: string;
   operands: string[];
   energized?: boolean;
   operandRowHeights?: number[];
+  /** Expanded diff rows can require more width than the current raw argument text. */
+  minimumWidth?: number;
   /** Controller-scoped metadata used to label AOI operands */
   instructionContext?: InstructionContext;
+  /** Binding already resolved against the instruction's source controller. */
+  binding?: RLLInstructionBinding;
   renderOperandRow?: (args: {
     index: number;
+    memberReference?: string;
     label: string;
     operand: string;
     rowTop: number;
@@ -107,19 +58,21 @@ export function BoxSymbol({
   textColor,
   energizedColor = DEFAULT_THEME.energizedColor,
   operandRowHeights,
+  minimumWidth,
   instructionContext,
+  binding: suppliedBinding,
   renderOperandRow,
 }: BoxSymbolProps) {
-  const instructionName = getInstructionName(mnemonic, instructionContext);
-  const paramLabels = getParamLabels(mnemonic, instructionContext);
-  const rowHeights = operands.map((_, index) => operandRowHeights?.[index] ?? LINE_HEIGHT);
-  const dims = calculateBoxDimensions(mnemonic, operands, rowHeights, instructionContext);
+  const binding = getInstructionBinding({ mnemonic, operands, binding: suppliedBinding }, instructionContext);
+  const presentation = binding.presentation;
+  const rows = getBoxRows(presentation, operandRowHeights);
+  const measured = calculateBoundBoxDimensions(mnemonic, presentation, operandRowHeights);
+  const dims = { ...measured, width: Math.max(measured.width, minimumWidth ?? 0) };
 
   const boxWidth = dims.width - CONNECTOR_LENGTH * 2;
   const boxHeight = dims.height;
   const centerY = dims.centerY;
   const separatorY = LINE_HEIGHT * 2 + 4;
-  const contentTop = separatorY + 4;
 
   const strokeColor = energized ? energizedColor : borderColor;
   const fillColor = textColor || strokeColor;
@@ -155,7 +108,7 @@ export function BoxSymbol({
         fontSize="11"
         fill={fillColor}
       >
-        {instructionName}
+        {presentation.displayName}
       </text>
 
       {/* Mnemonic */}
@@ -180,53 +133,52 @@ export function BoxSymbol({
         strokeWidth="1"
       />
 
-      {/* Parameter lines */}
-      {operands.map((op, index) => {
-        const label = paramLabels[index] || `Param ${index + 1}`;
-        const rowHeight = rowHeights[index] ?? LINE_HEIGHT;
-        const rowTop = contentTop + rowHeights.slice(0, index).reduce((total, current) => total + current, 0);
-        const baselineY = rowTop + Math.min(rowHeight - 4, 12);
+      <InstructionDiagnosticMarker
+        diagnostics={binding.diagnostics}
+        x={CONNECTOR_LENGTH + boxWidth - 7}
+        y={8}
+        color={fillColor}
+      />
 
-        if (renderOperandRow) {
-          return (
-            <g key={index}>
-              {renderOperandRow({
-                index,
-                label,
-                operand: op,
-                rowTop,
-                rowHeight,
-                baselineY,
-                labelX: CONNECTOR_LENGTH + 8,
-                valueX: CONNECTOR_LENGTH + boxWidth - 8,
-                fillColor,
-              })}
-            </g>
-          );
-        }
-
-        return (
-          <g key={index}>
-            <text
-              x={CONNECTOR_LENGTH + 8}
-              y={baselineY}
-              fontSize="11"
-              fill={fillColor}
-            >
-              {label}
-            </text>
+      {/* Source argument rows are shared with the pure layout measurement. */}
+      {rows.map(({ sourceIndex, label, value, memberReference, rowHeight, rowTop, baselineY, memberBaselineY }) => (
+        <g key={sourceIndex} data-rll-source-index={sourceIndex}>
+          {renderOperandRow ? renderOperandRow({
+            index: sourceIndex,
+            label,
+            operand: value,
+            memberReference,
+            rowTop,
+            rowHeight,
+            baselineY,
+            labelX: CONNECTOR_LENGTH + 8,
+            valueX: CONNECTOR_LENGTH + boxWidth - 8,
+            fillColor,
+          }) : (
+            <>
+              <text x={CONNECTOR_LENGTH + 8} y={baselineY} fontSize="11" fill={fillColor}>
+                {label}
+              </text>
+              <text x={CONNECTOR_LENGTH + boxWidth - 8} y={baselineY} textAnchor="end" fontSize="11" fill={fillColor}>
+                {value}
+              </text>
+            </>
+          )}
+          {memberReference && (
             <text
               x={CONNECTOR_LENGTH + boxWidth - 8}
-              y={baselineY}
+              y={memberBaselineY}
               textAnchor="end"
-              fontSize="11"
+              fontSize="10"
+              opacity="0.7"
               fill={fillColor}
+              data-rll-member-reference="true"
             >
-              {op}
+              {memberReference}
             </text>
-          </g>
-        );
-      })}
+          )}
+        </g>
+      ))}
 
       {/* Right connector */}
       <line

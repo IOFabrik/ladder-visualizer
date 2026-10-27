@@ -1,3 +1,4 @@
+import { resolveRLLInstruction } from '../../src/rll';
 import type { BuildInlineDiffModelInput } from '../../src/diff';
 import type {
   BranchGroup,
@@ -17,7 +18,8 @@ function instruction(
   category: Instruction['category'],
   operands: string[],
 ): Instruction {
-  return { mnemonic, category, operands };
+  const source = { mnemonic, category, operands };
+  return { ...source, binding: resolveRLLInstruction(source, { softwareRevision: '34.01', processorType: '1756-L85E' }) };
 }
 
 function branch(...branches: BranchGroup['branches']): BranchGroup {

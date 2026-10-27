@@ -1,3 +1,5 @@
+import type { RLLInstructionBinding } from '../rll/types';
+
 /** Half-open character offsets into the original rung text. */
 export interface RungSourceSpan {
   start: number;
@@ -52,6 +54,8 @@ export interface Instruction {
   sourceSpan?: RungSourceSpan;
   /** Character offsets for each trimmed operand. */
   operandSpans?: RungSourceSpan[];
+  /** Immutable contextual metadata; never part of the source instruction identity. */
+  binding?: RLLInstructionBinding;
   /** Category for styling/rendering */
   category: 'input' | 'output' | 'compare' | 'math' | 'timer' | 'counter' | 'aoi' | 'other';
 }
@@ -120,7 +124,8 @@ export type TimerInstruction = 'TON' | 'TOF' | 'RTO';
 export type CounterInstruction = 'CTU' | 'CTD' | 'RES';
 
 /**
- * All known instruction mnemonics
+ * Legacy mnemonic subset retained for source compatibility.
+ * Runtime availability and aliases come from the qualified RLL catalog.
  */
 export type InstructionMnemonic =
   | ContactInstruction

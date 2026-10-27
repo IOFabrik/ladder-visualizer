@@ -1,12 +1,14 @@
 import type { InstructionContext, LadderDiagramTheme } from '../../../types';
 import {
   SYMBOL_WIDTH,
+  getInstructionBinding,
 } from '../../../layout';
 import type { InlineDiffInstructionLayout, InlineDiffInstructionSegmentLayout } from '../../../layout';
 import { BoxSymbol } from '../BoxSymbol';
 import { CoilSymbol } from '../CoilSymbol';
 import { ContactSymbol } from '../ContactSymbol';
 import { getInstructionVisualColors } from '../instructionVisuals';
+import { InstructionDiagnosticMarker } from '../InstructionDiagnosticMarker';
 
 const INLINE_NATIVE_LABEL_OLD_BASELINE = -18;
 const INLINE_NATIVE_LABEL_NEW_BASELINE = -7;
@@ -54,6 +56,7 @@ function renderInstructionLabel(
   labelX: number,
   labelY: number,
   labelChange: InlineDiffInstructionLayout['labelChange'],
+  label: string | undefined,
 ) {
   if (labelChange && layout.state === 'text-modified') {
     return renderNativeLabelDiff(
@@ -65,7 +68,7 @@ function renderInstructionLabel(
     );
   }
 
-  if (!layout.renderMetadata?.label) {
+  if (!label) {
     return null;
   }
 
@@ -79,7 +82,7 @@ function renderInstructionLabel(
       fontWeight="500"
       className="instruction-label"
     >
-      {layout.renderMetadata.label}
+      {label}
     </text>
   );
 }
@@ -99,10 +102,13 @@ function renderSegment(
   operandTextChanges?: InlineDiffInstructionLayout['operandTextChanges'],
   instructionContext?: InstructionContext,
 ) {
-  const { instruction, position, dimensions, intrinsicDimensions, symbolOffset, renderMetadata } = layout;
-  const isContactOrCoil = instruction.category === 'input' || instruction.category === 'output';
+  const { instruction, position, dimensions, symbolOffset } = layout;
+  const binding = getInstructionBinding(instruction, instructionContext);
+  const { symbolType } = binding.presentation;
+  const isContactOrCoil = symbolType !== 'box';
+  const label = isContactOrCoil ? binding.presentation.rows[0]?.value : undefined;
   const colors = getInstructionVisualColors(layout.state, theme);
-  const contentOffset = isContactOrCoil ? symbolOffset : Math.max((dimensions.width - intrinsicDimensions.width) / 2, 0);
+  const contentOffset = isContactOrCoil ? symbolOffset : 0;
   const symbolX = position.x + contentOffset;
   const wireY = position.y + dimensions.centerY;
   const labelX = position.x + dimensions.width / 2;
@@ -114,6 +120,10 @@ function renderSegment(
     : changedOperandIndex !== undefined && textChange
       ? [{ operandIndex: changedOperandIndex, change: textChange }]
       : [];
+
+  const effectiveLabelChange = labelChange ?? (isContactOrCoil
+    ? effectiveOperandTextChanges.find(({ operandIndex }) => operandIndex === 0)?.change
+    : undefined);
 
   return (
     <g key={layout.id} data-inline-diff-segment={layout.role} data-state={layout.state}>
@@ -129,9 +139,9 @@ function renderSegment(
         />
       )}
 
-      {isContactOrCoil && renderMetadata?.label && (
+      {isContactOrCoil && label && (
         <>
-          {renderInstructionLabel(layout, theme, labelX, labelY, labelChange)}
+          {renderInstructionLabel(layout, theme, labelX, labelY, effectiveLabelChange, label)}
           {contentOffset > 0 && (
             <>
               <line x1={position.x} y1={wireY} x2={position.x + contentOffset} y2={wireY} stroke={colors.wireColor} strokeWidth="1" />
@@ -148,22 +158,12 @@ function renderSegment(
         </>
       )}
 
-      {!isContactOrCoil && contentOffset > 0 && (
-        <>
-          <line x1={position.x} y1={wireY} x2={position.x + contentOffset} y2={wireY} stroke={colors.wireColor} strokeWidth="1" />
-          <line
-            x1={position.x + contentOffset + intrinsicDimensions.width}
-            y1={wireY}
-            x2={position.x + dimensions.width}
-            y2={wireY}
-            stroke={colors.wireColor}
-            strokeWidth="1"
-          />
-        </>
+      {isContactOrCoil && (
+        <InstructionDiagnosticMarker diagnostics={binding.diagnostics} x={position.x + dimensions.width - 3} y={position.y - 8} color={colors.labelColor} />
       )}
 
       <g transform={`translate(${symbolX}, ${position.y})`}>
-        {instruction.category === 'input' && (
+        {symbolType === 'contact' && (
           <ContactSymbol
             mnemonic={instruction.mnemonic}
             color={colors.contactColor}
@@ -172,7 +172,7 @@ function renderSegment(
             energizedFill={theme.energizedFill}
           />
         )}
-        {instruction.category === 'output' && (
+        {symbolType === 'coil' && (
           <CoilSymbol
             mnemonic={instruction.mnemonic}
             color={colors.coilColor}
@@ -185,6 +185,8 @@ function renderSegment(
             mnemonic={instruction.mnemonic}
             operands={instruction.operands}
             instructionContext={instructionContext}
+            binding={binding}
+            minimumWidth={dimensions.width}
             borderColor={colors.boxBorderColor}
             bgColor={colors.boxBgColor}
             textColor={colors.boxTextColor}

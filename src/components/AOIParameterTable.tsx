@@ -63,12 +63,12 @@ const AOI_PARAMETER_COLUMNS: ColumnDefinition<AOIParameter>[] = [
   {
     key: 'required',
     header: 'Required',
-    render: (param) => <Checkbox checked={param.required} />,
+    render: (param) => param.required === undefined ? '-' : <Checkbox checked={param.required} />,
   },
   {
     key: 'visible',
     header: 'Visible',
-    render: (param) => <Checkbox checked={param.visible} />,
+    render: (param) => param.visible === undefined ? '-' : <Checkbox checked={param.visible} />,
   },
   {
     key: 'externalAccess',

@@ -16,6 +16,7 @@ import {
   RUNG_NUMBER_WIDTH,
   SYMBOL_WIDTH,
   calculateMinDiagramWidth,
+  getInstructionBinding,
   calculateRungLayoutComplete,
   calculateRungLayouts,
   positionBranch,
@@ -25,6 +26,7 @@ import { CoilSymbol } from './CoilSymbol';
 import { BoxSymbol } from './BoxSymbol';
 import { getInstructionVisualColors } from './instructionVisuals';
 import { RungCommentText } from './RungCommentText';
+import { InstructionDiagnosticMarker } from './InstructionDiagnosticMarker';
 
 // ============================================================================
 // THEME CONTEXT
@@ -63,7 +65,9 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
   const theme = useLadderTheme();
   const instructionContext = useLadderInstructionContext();
   const { instruction, position, dimensions, symbolOffset, label } = layout;
-  const isContactOrCoil = instruction.category === 'input' || instruction.category === 'output';
+  const binding = getInstructionBinding(instruction, instructionContext);
+  const { symbolType, category } = binding.presentation;
+  const isContactOrCoil = symbolType !== 'box';
   const colors = getInstructionVisualColors('unchanged', theme);
   const symbolX = position.x + symbolOffset;
   const wireY = position.y + dimensions.centerY;
@@ -72,7 +76,7 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
   const labelY = position.y - 5;
 
   return (
-    <g className={`instruction instruction-${instruction.category}`} data-mnemonic={instruction.mnemonic}>
+    <g className={`instruction instruction-${category}`} data-mnemonic={instruction.mnemonic}>
       {/* Contacts and coils render only the primary label above the symbol. */}
       {isContactOrCoil && label && (
         <>
@@ -97,9 +101,13 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
         </>
       )}
 
+      {isContactOrCoil && (
+        <InstructionDiagnosticMarker diagnostics={binding.diagnostics} x={position.x + dimensions.width - 3} y={position.y - 8} color={colors.labelColor} />
+      )}
+
       {/* Symbol */}
       <g transform={`translate(${symbolX}, ${position.y})`}>
-        {instruction.category === 'input' && (
+        {symbolType === 'contact' && (
           <ContactSymbol 
             mnemonic={instruction.mnemonic} 
             color={colors.contactColor}
@@ -108,7 +116,7 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
             energizedFill={theme.energizedFill}
           />
         )}
-        {instruction.category === 'output' && (
+        {symbolType === 'coil' && (
           <CoilSymbol 
             mnemonic={instruction.mnemonic}
             color={colors.coilColor}
@@ -121,6 +129,7 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
             mnemonic={instruction.mnemonic} 
             operands={instruction.operands}
             instructionContext={instructionContext}
+            binding={binding}
             borderColor={colors.boxBorderColor}
             bgColor={colors.boxBgColor}
             textColor={colors.boxTextColor}

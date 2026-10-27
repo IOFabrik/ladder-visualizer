@@ -1,0 +1,685 @@
+{
+  "description": "Verbatim RLL rung text and AOI parameter properties from exploded v34.01 SDK Controller exports. This JSON is a reduced evidence corpus, not a standalone Studio export.",
+  "repository": "https://github.com/IOFabrik/AB-samples",
+  "commit": "a91dbe8f69107fe4e4e2cff5febca812312a33c1",
+  "sources": [
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/AddOnInstructionDefinitions/SCP/SCP.xml",
+      "sha256": "393fd3381f61e4e0bab0731b4cad43aad7128eecd508672cb1cb7a5c133e1743"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/AddOnInstructionDefinitions/T_ADD/T_ADD.xml",
+      "sha256": "a49cd9c02356e0710da5fc95ef1a96dafbffaf53c15ad80b2d6d621032d226ba"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/AddOnInstructionDefinitions/T_LES/T_LES.xml",
+      "sha256": "999e7360e339cbe8c2f5c367eea47d8c0087f85deb2cc373ac084f4cc7c9514c"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sha256": "072a1c2989c54448ef8058ce1fa3f45bf693be0b5f51fe7153e91344525b1c15"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/MainRoutine.xml",
+      "sha256": "d862f277567fbdb973f15c3dd19abc1a9dbe9cea3c58c7fd62b41db0cf65ecc8"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/ScalewParameters_Example/Routines/MainRoutine.xml",
+      "sha256": "3c2ea69ea034fcbef34a7453ef3a3b314087b90d8371ac4a71c4bc1ea02e9eb8"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/ScalewParameters_Example/Tags/SCP_DINT_Input.xml",
+      "sha256": "e2831891f235e4232c5e4cb8e9b01c11af350c8bb9da1e275e85c973b7f43398"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/ScalewParameters_Example/Tags/SCP_DINT_Output.xml",
+      "sha256": "adc3f31fcf9758abd1aedf709b200448e2c9665ece2d9912228c97cf9555d809"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/ScalewParameters_Example/Tags/SCP_Tag.xml",
+      "sha256": "40fcea1cfd3d6d708f462d755bc0713c62ef1958314a113b9c71167402430a21"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "sha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/AM.xml",
+      "sha256": "17e88793de5763088ea16f6c712984a999baa47ec2d964312f6d8cdf5335257d"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/Birthdate.xml",
+      "sha256": "5e0f1cd37c09896c0e15c2f98facacc77b1029a07b463b09194fc2c0e678baae"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/Birthday_65.xml",
+      "sha256": "8366bed5b7f824f0d06bbce6538688f018b2316ea7a8eded80acc71022388c40"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/DaysTilRetirement.xml",
+      "sha256": "8caa0d235c996a7f1f80ceab793bb5505d0b00e50138c448462bc5ebb0e91226"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/Noon.xml",
+      "sha256": "8534d38bd0fa013381859c7e1f60c30fe5adc871b69b4892e327d91cc13c8d00"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/Now.xml",
+      "sha256": "6ee2f5ab2b4891bc5f6133db837945e23c9163cb7b06b541d7f188661d700c49"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/ScanTimeCalc.xml",
+      "sha256": "8f951420b52dbd0fee40406272528eb255d5e51ede76dea889b859f1dc910972"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/SixtyFiveYears.xml",
+      "sha256": "bc8c2c2275eacedd7f99c4d08ecf7b0e8284df5a5eb5f8f2599803b4b6df5b2c"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/TestAM.xml",
+      "sha256": "fcc8bc33cfec4f9290ae288423baff80cd3b3a346271b6ff786dec0f6de891a1"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/TestTimer.xml",
+      "sha256": "c66217fab3e33d603599d54d0f50577637b7e79e9432e66d582bcaa63e777d97"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/When_will_I_be_65.xml",
+      "sha256": "48eeff8dbc51943f2704c2d73358f72078028241b84b75bc63a5c1017333973b"
+    },
+    {
+      "path": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Tags/When_will_I_retire.xml",
+      "sha256": "842758f871c35bcb839b259598db0b77f9c283ff4c6dc519830b1b0a8a5403d2"
+    },
+    {
+      "path": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Routines/Drill_Cycle.xml",
+      "sha256": "fe8af2802e69581ce4c78b17f080992bda6c804172fa45fada27e7a57f8f91af"
+    },
+    {
+      "path": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Tags/DrillCycOpCntr.xml",
+      "sha256": "90c2652763e51ba0196870359b31b938461add9c0bdd196d146b74cf5fe75969"
+    },
+    {
+      "path": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Tags/DrillCycStp.xml",
+      "sha256": "d3350e45386481b1ca74915161f5edfbe2c50399fcc4e917e2f81089ce44981a"
+    },
+    {
+      "path": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "sha256": "d2c033cec27e232764607c1cb53887faf32db426d49dba91ff8f466480518ae1"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Compute_Examples/Routines/SCL_CPT_Example.xml",
+      "sha256": "8edaa8193a039dc00dd2f86a19f32d86d320a716fa9a834c933c95a998349890"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Compute_Examples/Tags/SCL_CPT_Input.xml",
+      "sha256": "4317f6f984ac8410ece877bd610a6c005592189caf639d45039bdff454250ee6"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Compute_Examples/Tags/SCL_CPT_Offset.xml",
+      "sha256": "2fd58e9683244a8126f3b628b21224d9d3f1bff2a238251ecc3cdb6b75e4d68b"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Compute_Examples/Tags/SCL_CPT_Output.xml",
+      "sha256": "fbbf2d05aeb2310243f91d3313086568d607bf0b13b1fcb647fcd3e12cd17882"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Compute_Examples/Tags/SCL_CPT_Rate.xml",
+      "sha256": "8cf2d1984df0a5adc56462c61a0b0a43719650209fa69df5e9d5cd41fa271f6f"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/MainRoutine.xml",
+      "sha256": "9c5727efb44ff9ef92f0e92aafd8978209ac7b60bbd4c7769be38e3080d4b07f"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/SCL_DINT.xml",
+      "sha256": "fa77f8b8d704ce2b479212e7385bf52182e186eb6c7e0767eacbb8f791d1e3a8"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/SCP_DINT.xml",
+      "sha256": "501208503f8f42301e4bc75b6736eeaf2a130ce8f18ffa26cca91644d9a10cf8"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Tags/SCL_DINT.xml",
+      "sha256": "adfac2ceca3e48bb9edb08e57e4df475c9369178d64a90075ea959d0f97671a9"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Tags/SCL_DINT_Input.xml",
+      "sha256": "dd22767ffae8e52b0708a636417151025751acb0512eaa252680344401edc061"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Tags/SCL_DINT_Output.xml",
+      "sha256": "fdaf00d58d8f4ce0657f88255a26ee3d28767a6bbb10d7ae20e1c8d5c7ee41e4"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Tags/SCP_DINT.xml",
+      "sha256": "18fcc5fd82a1222843e4c97d2687158588faf5e436610a6d9c722db44abd875a"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Tags/SCP_DINT_Input.xml",
+      "sha256": "e2831891f235e4232c5e4cb8e9b01c11af350c8bb9da1e275e85c973b7f43398"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Tags/SCP_DINT_Output.xml",
+      "sha256": "adc3f31fcf9758abd1aedf709b200448e2c9665ece2d9912228c97cf9555d809"
+    },
+    {
+      "path": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "sha256": "bc53e4cb89af3d41eab9571ecf3f4a45294f0c84c48a46c94fa35c8c7d3d314f"
+    },
+    {
+      "path": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Programs/MainProgram/Routines/Ladder_Pulse_Test.xml",
+      "sha256": "f806cabb46f0d59886ba698c7250aa30c1cba4973179dc75b359850db5f86fc7"
+    },
+    {
+      "path": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "sha256": "64adb72592c54cf612ba7c1d97897a32b79d43cf824e855c0b05a7a605f500fd"
+    },
+    {
+      "path": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Tags/MSG_CTL.xml",
+      "sha256": "aa99a41216507e5e8203ca3399cc9f23aff9b0cad7448fe72c5e4b01938132ab"
+    },
+    {
+      "path": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Tags/Slot4.xml",
+      "sha256": "875134b59f2d42a4b6d98487c97f2d41e64b9cf6a28be74791ec42645dc17e9d"
+    }
+  ],
+  "cases": [
+    {
+      "id": "Add_On_Instructions_Samples:DateTime_Examples_LD:1",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sourceRungIndex": 1,
+      "raw": "[XIO(TestTimer.DN) TON(TestTimer,?,?) ,[XIC(TestTimer.DN) ,XIC(S:FS) ] T_Scan(ScanTimeCalc) ];",
+      "establishes": [
+        "TON",
+        "XIC",
+        "XIO"
+      ],
+      "tagTypes": {
+        "ScanTimeCalc": "T_Scan",
+        "TestTimer": "TIMER"
+      }
+    },
+    {
+      "id": "Add_On_Instructions_Samples:DateTime_Examples_LD:3",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sourceRungIndex": 3,
+      "raw": "COP(Now,Noon,1)MOV(12,Noon.Hr)CLR(Noon.Min)CLR(Noon.Sec)CLR(Noon.uSec);",
+      "establishes": [
+        "MOV"
+      ],
+      "tagTypes": {
+        "Noon": "DateTime",
+        "Now": "DateTime"
+      }
+    },
+    {
+      "id": "Add_On_Instructions_Samples:DateTime_Examples_LD:4",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sourceRungIndex": 4,
+      "raw": "T_LES(TestAM,Now,Noon)OTE(AM);",
+      "establishes": [
+        "OTE",
+        "T_LES"
+      ],
+      "tagTypes": {
+        "AM": "BOOL",
+        "Noon": "DateTime",
+        "Now": "DateTime",
+        "TestAM": "T_LES"
+      }
+    },
+    {
+      "id": "Add_On_Instructions_Samples:DateTime_Examples_LD:12",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sourceRungIndex": 12,
+      "raw": "T_ADD(When_will_I_be_65,Birthdate,SixtyFiveYears,Birthday_65)T_DIFF(When_will_I_retire,Birthday_65,Now,DaysTilRetirement);",
+      "establishes": [
+        "T_ADD"
+      ],
+      "tagTypes": {
+        "Birthdate": "DateTime",
+        "Birthday_65": "DateTime",
+        "DaysTilRetirement": "DateTime",
+        "Now": "DateTime",
+        "SixtyFiveYears": "DateTime",
+        "When_will_I_be_65": "T_ADD",
+        "When_will_I_retire": "T_DIFF"
+      }
+    },
+    {
+      "id": "Add_On_Instructions_Samples:MainRoutine:1",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/MainRoutine.xml",
+      "sourceRungIndex": 1,
+      "raw": "JSR(DateTime_Examples_LD,0);",
+      "establishes": [
+        "JSR"
+      ],
+      "tagTypes": {}
+    },
+    {
+      "id": "Add_On_Instructions_Samples:MainRoutine:3",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/ScalewParameters_Example/Routines/MainRoutine.xml",
+      "sourceRungIndex": 3,
+      "raw": "SCP(SCP_Tag,SCP_DINT_Input,0,1024,0,100,SCP_DINT_Output)AFI()MOV(SCP_DINT_Input,SCP_DINT_Output);",
+      "establishes": [
+        "SCP"
+      ],
+      "tagTypes": {
+        "SCP_DINT_Input": "DINT",
+        "SCP_DINT_Output": "DINT",
+        "SCP_Tag": "SCP"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:SCL_CPT_Example:0",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Compute_Examples/Routines/SCL_CPT_Example.xml",
+      "sourceRungIndex": 0,
+      "raw": "CPT(SCL_CPT_Output,(SCL_CPT_Input * SCL_CPT_Rate) + SCL_CPT_Offset);",
+      "establishes": [
+        "CPT"
+      ],
+      "tagTypes": {
+        "SCL_CPT_Input": "REAL",
+        "SCL_CPT_Offset": "REAL",
+        "SCL_CPT_Output": "REAL",
+        "SCL_CPT_Rate": "REAL"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:MainRoutine:1",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/MainRoutine.xml",
+      "sourceRungIndex": 1,
+      "raw": "JSR(SCL_DINT,3,SCL_DINT_Input,50,100,SCL_DINT_Output)AFI()MOV(SCL_DINT_Input,SCL_DINT_Output);",
+      "establishes": [
+        "JSR"
+      ],
+      "tagTypes": {
+        "SCL_DINT": "SCL_DINT_DT",
+        "SCL_DINT_Input": "DINT",
+        "SCL_DINT_Output": "DINT"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:MainRoutine:3",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/MainRoutine.xml",
+      "sourceRungIndex": 3,
+      "raw": "JSR(SCP_DINT,5,SCP_DINT_Input,0,1024,0,100,SCP_DINT_Output)AFI()MOV(SCP_DINT_Input,SCP_DINT_Output);",
+      "establishes": [
+        "JSR"
+      ],
+      "tagTypes": {
+        "SCP_DINT": "SCP_DINT_DT",
+        "SCP_DINT_Input": "DINT",
+        "SCP_DINT_Output": "DINT"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:SCL_DINT:0",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/SCL_DINT.xml",
+      "sourceRungIndex": 0,
+      "raw": "SBR(SCL_DINT.Source,SCL_DINT.Rate,SCL_DINT.Offset)NOP();",
+      "establishes": [
+        "SBR"
+      ],
+      "tagTypes": {
+        "SCL_DINT": "SCL_DINT_DT"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:SCL_DINT:2",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/SCL_DINT.xml",
+      "sourceRungIndex": 2,
+      "raw": "MUL(SCL_DINT.Source,SCL_DINT.Rate,SCL_DINT.Local_Temp1)ADD(SCL_DINT.Local_Temp1,SCL_DINT.Offset,SCL_DINT.Destination);",
+      "establishes": [
+        "ADD",
+        "MUL"
+      ],
+      "tagTypes": {
+        "SCL_DINT": "SCL_DINT_DT"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:SCL_DINT:3",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/SCL_DINT.xml",
+      "sourceRungIndex": 3,
+      "raw": "RET(SCL_DINT.Destination);",
+      "establishes": [
+        "RET"
+      ],
+      "tagTypes": {
+        "SCL_DINT": "SCL_DINT_DT"
+      }
+    },
+    {
+      "id": "LD_Scale_Value:SCP_DINT:2",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/LD_Scale_Value.preview/RSLogix5000Content/Programs/Subroutine_Examples/Routines/SCP_DINT.xml",
+      "sourceRungIndex": 2,
+      "raw": "SUB(SCP_DINT.ScaledMax,SCP_DINT.ScaledMin,SCP_DINT.Local_Temp1)SUB(SCP_DINT.InpuMax,SCP_DINT.InputMin,SCP_DINT.Local_Temp2)DIV(SCP_DINT.Local_Temp1,SCP_DINT.Local_Temp2,SCP_DINT.Local_Rate);",
+      "establishes": [
+        "DIV",
+        "SUB"
+      ],
+      "tagTypes": {
+        "SCP_DINT": "SCP_DINT_DT"
+      }
+    },
+    {
+      "id": "Pulse_Test:Ladder_Pulse_Test:1",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Programs/MainProgram/Routines/Ladder_Pulse_Test.xml",
+      "sourceRungIndex": 1,
+      "raw": "XIO(Slot4.Test_Interval.DN)[TON(Slot4.Test_Interval,?,?) ,XIC(Slot4.Test_Interval.DN) OTL(Slot4.Perform_Test) ];",
+      "establishes": [
+        "OTL"
+      ],
+      "tagTypes": {
+        "Slot4": "Pulse_Test"
+      }
+    },
+    {
+      "id": "Pulse_Test:Ladder_Pulse_Test:4",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Programs/MainProgram/Routines/Ladder_Pulse_Test.xml",
+      "sourceRungIndex": 4,
+      "raw": "XIC(Slot4.Perform_Test)XIC(MSG_CTL.DN)[XIC(MSG_CTL.EXERR.[Slot4.Msg_Count.ACC]) OTL(Slot4.Test_Results.[Slot4.Msg_Count.ACC]) ,XIO(MSG_CTL.EXERR.[Slot4.Msg_Count.ACC]) OTU(Slot4.Test_Results.[Slot4.Msg_Count.ACC]) ,CTU(Slot4.Msg_Count,?,?) ];",
+      "establishes": [
+        "CTU",
+        "OTU"
+      ],
+      "tagTypes": {
+        "MSG_CTL": "MESSAGE",
+        "Slot4": "Pulse_Test"
+      }
+    },
+    {
+      "id": "Pulse_Test:Ladder_Pulse_Test:5",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Programs/MainProgram/Routines/Ladder_Pulse_Test.xml",
+      "sourceRungIndex": 5,
+      "raw": "XIC(Slot4.Msg_Count.DN)RES(Slot4.Msg_Count)OTU(Slot4.Perform_Test);",
+      "establishes": [
+        "RES"
+      ],
+      "tagTypes": {
+        "Slot4": "Pulse_Test"
+      }
+    },
+    {
+      "id": "Coord_Motion_Drill_Cycle_Infeed_Blend:Drill_Cycle:10",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      },
+      "source": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Routines/Drill_Cycle.xml",
+      "sourceRungIndex": 10,
+      "raw": "XIC(DrillCycStp.6)[XIC(x_J_plus) CTU(DrillCycOpCntr,?,?) [XIO(DrillCycOpCntr.DN) OTL(DrillCycStp.0) ,XIC(DrillCycOpCntr.DN) [OTL(DrillCycStp.7) ,RES(DrillCycOpCntr) ] ] ,XIC(x_J_minus) CTD(DrillCycOpCntr,?,?) [GEQ(DrillCycOpCntr.ACC,0) OTL(DrillCycStp.0) ,LES(DrillCycOpCntr.ACC,0) [OTL(DrillCycStp.7) ,RES(DrillCycOpCntr) ] ] ]OTU(DrillCycStp.6);",
+      "establishes": [
+        "CTD"
+      ],
+      "tagTypes": {
+        "DrillCycOpCntr": "COUNTER",
+        "DrillCycStp": "INT"
+      }
+    }
+  ],
+  "aois": [
+    {
+      "name": "SCP",
+      "parameters": [
+        {
+          "name": "EnableIn",
+          "usage": "Input",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": false
+        },
+        {
+          "name": "EnableOut",
+          "usage": "Output",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": false
+        },
+        {
+          "name": "Input",
+          "usage": "Input",
+          "dataType": "REAL",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "InputMin",
+          "usage": "Input",
+          "dataType": "REAL",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "InputMax",
+          "usage": "Input",
+          "dataType": "REAL",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "ScaledMin",
+          "usage": "Input",
+          "dataType": "REAL",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "ScaledMax",
+          "usage": "Input",
+          "dataType": "REAL",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "Output",
+          "usage": "Output",
+          "dataType": "REAL",
+          "required": true,
+          "visible": true
+        }
+      ],
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/AddOnInstructionDefinitions/SCP/SCP.xml",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      }
+    },
+    {
+      "name": "T_ADD",
+      "parameters": [
+        {
+          "name": "EnableIn",
+          "usage": "Input",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": false
+        },
+        {
+          "name": "EnableOut",
+          "usage": "Output",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": false
+        },
+        {
+          "name": "Ref_DT",
+          "usage": "InOut",
+          "dataType": "DateTime",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "Ref_Time",
+          "usage": "InOut",
+          "dataType": "DateTime",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "Ref_Out",
+          "usage": "InOut",
+          "dataType": "DateTime",
+          "required": true,
+          "visible": true
+        }
+      ],
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/AddOnInstructionDefinitions/T_ADD/T_ADD.xml",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      }
+    },
+    {
+      "name": "T_LES",
+      "parameters": [
+        {
+          "name": "EnableIn",
+          "usage": "Input",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": false
+        },
+        {
+          "name": "EnableOut",
+          "usage": "Output",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": false
+        },
+        {
+          "name": "Ref_DT1",
+          "usage": "InOut",
+          "dataType": "DateTime",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "Ref_DT2",
+          "usage": "InOut",
+          "dataType": "DateTime",
+          "required": true,
+          "visible": true
+        },
+        {
+          "name": "Out",
+          "usage": "Output",
+          "dataType": "BOOL",
+          "required": false,
+          "visible": true
+        }
+      ],
+      "source": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/AddOnInstructionDefinitions/T_LES/T_LES.xml",
+      "context": {
+        "softwareRevision": "34.01",
+        "processorType": "1756-L73",
+        "targetType": "Controller",
+        "envelope": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml"
+      }
+    }
+  ]
+}

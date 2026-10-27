@@ -48,6 +48,9 @@ export { findSourceElement } from './source-elements';
 // Export parsers
 export * from './parsers';
 
+// Evidence-backed RLL catalog and binding API, independent of React.
+export * from './rll';
+
 // Studio 5000 reference definitions, independent of any parsed controller.
 export { createPredefinedDataTypes, withPredefinedDataTypes } from './data-types/predefined';
 

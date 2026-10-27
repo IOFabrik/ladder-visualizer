@@ -118,16 +118,24 @@ Use `parseFile()` for browser file uploads and `parseBuffer()` for an
 `ArrayBuffer`. Parsers are registered automatically when importing from the
 package root.
 
-Each successful parse returns a controller-scoped `context` containing built-in
-instruction metadata plus that controller's AOI definitions. Pass it to ladder
-renderers so BOX symbols use the correct AOI parameter labels. Parsing never
-clears or repopulates `globalInstructionRegistry`, so multiple parsed
-controllers remain isolated. Existing integrations that intentionally use the
-global registry can continue to call `registerAOIsFromController(controller)`;
-that compatibility helper is now an explicit opt-in side effect.
+Each successful parse returns an isolated instruction `context` and binds RLL
+arguments once against applicable, evidence-backed instruction definitions and
+that controller's exported AOI interfaces. Ordinary rendering, comparison, and
+layout use the same bindings. Pass the returned context to ladder renderers.
+Parsing never clears or repopulates `globalInstructionRegistry`, so multiple
+controllers remain isolated. Global AOI registration remains an explicit
+compatibility operation through `registerAOIsFromController(controller)`.
+
+Unavailable RLL metadata produces a generic block with unchanged raw arguments
+and neutral positional labels. There are no unverified hints or nearest-version
+fallbacks. Context-free legacy calls can therefore render generic blocks even
+for familiar instruction names. Proven fields in a partially resolved definition
+remain usable; uncertainty has structured diagnostics and a local explanation.
+See the [RLL binding and compatibility contract](docs/rll-instruction-binding.md)
+for version selection, AOIs, source preservation, and runtime coverage limits.
 Low-level `l5xToNormalized()` and `jsonToNormalized()` callers can use
-`finalizeController(controller)` to obtain the matching context and replace
-provisional rung categories before rendering.
+`finalizeController(controller)` to obtain the matching context and bind rungs
+after all controller metadata is available.
 
 ## Predefined data types
 

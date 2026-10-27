@@ -1,3 +1,4 @@
+import { resolveRLLInstruction } from '../../src/rll';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   InstructionRegistry,
@@ -6,6 +7,7 @@ import {
   createEmptyInstructionRegistry,
   globalInstructionRegistry,
   DEFAULT_INSTRUCTIONS,
+  getRLLResolutionContext,
   registerAOI,
   registerAOIs,
   clearAOIs,
@@ -178,101 +180,81 @@ describe('InstructionRegistry', () => {
   });
 });
 
-describe('globalInstructionRegistry', () => {
-  it('should have all default instructions registered', () => {
-    expect(globalInstructionRegistry.getAllMnemonics().length).toBeGreaterThanOrEqual(DEFAULT_INSTRUCTIONS.length);
+describe('contextual built-in compatibility projection', () => {
+  it('snapshots constructor and returned declarations while preserving lookup callback identity', () => {
+    const provenance = [{ kind: 'caller' as const, reference: 'mutable-constructor-test' }];
+    const definition = {
+      id: 'Mutable', mnemonic: 'Mutable', displayName: 'Mutable', category: 'other' as const,
+      symbolType: 'box' as const, provenance,
+      signatures: [{ kind: 'fixed' as const, minimum: 1, maximum: 1, provenance,
+        operands: [{ id: 'value', label: 'Original', types: ['DINT'], provenance }],
+      }],
+    };
+    const aoi = { name: 'OwnedAOI', parameters: [{ name: 'Input', usage: 'Input' as const,
+      dataType: 'DINT', required: true, visible: true }] };
+    const lookupOperandType = () => 'DINT';
+    const registry = createInstructionRegistry({ customDefinitions: [definition], aois: [aoi], lookupOperandType });
+    definition.signatures[0].operands[0].label = 'Changed externally';
+    definition.signatures[0].operands[0].types.push('REAL');
+    aoi.parameters[0].name = 'Changed externally';
+
+    const source = { mnemonic: 'Mutable', operands: ['Value'] };
+    expect(registry.getParameterLabels('Mutable')).toEqual(['Original']);
+    expect(resolveRLLInstruction(source, registry.getResolutionContext()).operands[0])
+      .toMatchObject({ label: 'Original', types: ['DINT'] });
+    expect(registry.getParameterLabels('OwnedAOI')).toEqual(['Instance', 'Input']);
+    expect(Object.isFrozen(definition)).toBe(false);
+    expect(Object.isFrozen(aoi)).toBe(false);
+
+    const returned = registry.getResolutionContext();
+    (returned.customDefinitions![0].signatures[0].operands[0] as { label: string }).label = 'Changed return value';
+    (returned.aois![0].parameters[0] as { name: string }).name = 'Changed return value';
+    expect(registry.getResolutionContext().lookupOperandType).toBe(lookupOperandType);
+    expect(resolveRLLInstruction(source, registry.getResolutionContext()).operands[0].label).toBe('Original');
+    expect(registry.getResolutionContext().aois?.[0].parameters[0].name).toBe('Input');
   });
 
-  it('should have contact instructions', () => {
-    expect(globalInstructionRegistry.getCategory('XIC')).toBe('input');
-    expect(globalInstructionRegistry.getCategory('XIO')).toBe('input');
+  it('does not invent default applicability for context-free built-ins', () => {
+    expect(DEFAULT_INSTRUCTIONS).toEqual([]);
+    expect(globalInstructionRegistry.getCategory('XIC')).toBe('other');
+    expect(getInstructionCategory('OTE')).toBe('other');
+    expect(getInstructionDisplayName('TON')).toBe('TON');
+    expect(getInstructionParameterLabels('MOV')).toEqual([]);
+    expect(createInstructionRegistry().has('XIC')).toBe(false);
   });
 
-  it('should have coil instructions', () => {
-    expect(globalInstructionRegistry.getCategory('OTE')).toBe('output');
-    expect(globalInstructionRegistry.getCategory('OTL')).toBe('output');
-    expect(globalInstructionRegistry.getCategory('OTU')).toBe('output');
+  it('projects only definitions for applicable version and controller metadata', () => {
+    const registry = createInstructionRegistry({ softwareRevision: '34.01', processorType: '1756-L85E' });
+    expect(getInstructionCategory('XIC', registry)).toBe('input');
+    expect(getInstructionCategory('OTE', registry)).toBe('output');
+    expect(getInstructionParameterLabels('MOV', registry)).not.toEqual([]);
+    expect(createInstructionRegistry({ softwareRevision: '99.00', processorType: '1756-L85E' }).has('XIC')).toBe(false);
+    expect(createInstructionRegistry({ softwareRevision: '34.01' }).has('XIC')).toBe(false);
   });
 
-  it('should have compare instructions', () => {
-    expect(globalInstructionRegistry.getCategory('EQU')).toBe('compare');
-    expect(globalInstructionRegistry.getCategory('NEQ')).toBe('compare');
-    expect(globalInstructionRegistry.getCategory('GEQ')).toBe('compare');
+  it('keeps explicit removal and empty registries authoritative during binding', () => {
+    const registry = createInstructionRegistry({ softwareRevision: '34.01', processorType: '1756-L85E' });
+    registry.remove('XIC');
+    const source = { mnemonic: 'XIC', operands: ['Start'] };
+    expect(resolveRLLInstruction(source, getRLLResolutionContext({ instructionRegistry: registry })).status).toBe('unavailable');
+    registry.clear();
+    expect(resolveRLLInstruction({ mnemonic: 'OTE', operands: ['Run'] }, getRLLResolutionContext({ instructionRegistry: registry })).status).toBe('unavailable');
+    expect(resolveRLLInstruction(source, getRLLResolutionContext({ instructionRegistry: createEmptyInstructionRegistry(),
+      rll: { softwareRevision: '34.01', processorType: '1756-L85E' } })).status).toBe('unavailable');
   });
 
-  it('should have timer instructions', () => {
-    expect(globalInstructionRegistry.getCategory('TON')).toBe('timer');
-    expect(globalInstructionRegistry.getCategory('TOF')).toBe('timer');
-    expect(globalInstructionRegistry.getCategory('RTO')).toBe('timer');
-  });
-
-  it('should have counter instructions', () => {
-    expect(globalInstructionRegistry.getCategory('CTU')).toBe('counter');
-    expect(globalInstructionRegistry.getCategory('CTD')).toBe('counter');
-    expect(globalInstructionRegistry.getCategory('RES')).toBe('counter');
-  });
-});
-
-describe('getInstructionCategory (using registry)', () => {
-  it('should return input for contact instructions', () => {
-    expect(getInstructionCategory('XIC')).toBe('input');
-    expect(getInstructionCategory('XIO')).toBe('input');
-  });
-
-  it('should return output for coil instructions', () => {
-    expect(getInstructionCategory('OTE')).toBe('output');
-    expect(getInstructionCategory('OTL')).toBe('output');
-    expect(getInstructionCategory('OTU')).toBe('output');
-  });
-
-  it('should return compare for comparison instructions', () => {
-    expect(getInstructionCategory('EQU')).toBe('compare');
-    expect(getInstructionCategory('GRT')).toBe('compare');
-    expect(getInstructionCategory('LIM')).toBe('compare');
-  });
-
-  it('should return math for math instructions', () => {
-    expect(getInstructionCategory('ADD')).toBe('math');
-    expect(getInstructionCategory('MOV')).toBe('math');
-    expect(getInstructionCategory('CPT')).toBe('math');
-  });
-
-  it('should return timer for timer instructions', () => {
-    expect(getInstructionCategory('TON')).toBe('timer');
-    expect(getInstructionCategory('TOF')).toBe('timer');
-  });
-
-  it('should return counter for counter instructions', () => {
-    expect(getInstructionCategory('CTU')).toBe('counter');
-    expect(getInstructionCategory('CTD')).toBe('counter');
-  });
-
-  it('should return other for unknown instructions', () => {
-    expect(getInstructionCategory('UNKNOWN_INST')).toBe('other');
-  });
-});
-
-describe('getInstructionDisplayName (using registry)', () => {
-  it('should return display name for known instructions', () => {
-    expect(getInstructionDisplayName('XIC')).toBe('Examine If Closed');
-    expect(getInstructionDisplayName('TON')).toBe('Timer On Delay');
-    expect(getInstructionDisplayName('ADD')).toBe('Add');
-  });
-
-  it('should return mnemonic for unknown instructions', () => {
-    expect(getInstructionDisplayName('CUSTOM')).toBe('CUSTOM');
-  });
-});
-
-describe('getInstructionParameterLabels (using registry)', () => {
-  it('should return parameter labels for known instructions', () => {
-    expect(getInstructionParameterLabels('ADD')).toEqual(['Source A', 'Source B', 'Dest']);
-    expect(getInstructionParameterLabels('TON')).toEqual(['Timer', 'Preset', 'Accum']);
-    expect(getInstructionParameterLabels('XIC')).toEqual(['Bit']);
-  });
-
-  it('should return empty array for unknown instructions', () => {
-    expect(getInstructionParameterLabels('UNKNOWN')).toEqual([]);
+  it('preserves caller labels without inventing roles or types', () => {
+    const registry = createEmptyInstructionRegistry();
+    registry.register({ mnemonic: 'CUSTOM', category: 'other', displayName: 'Caller operation',
+      parameterLabels: ['Chosen label'], symbolType: 'box' });
+    const before = resolveRLLInstruction({ mnemonic: 'CUSTOM', operands: ['A', 'B'] },
+      getRLLResolutionContext({ instructionRegistry: registry }));
+    expect(before.presentation.rows.map(row => row.label)).toEqual(['Chosen label', 'Param 2']);
+    expect(before.operands.every(operand => operand.role === undefined && operand.types === undefined)).toBe(true);
+    registry.remove('CUSTOM');
+    expect(before.presentation.rows[0].label).toBe('Chosen label');
+    expect(resolveRLLInstruction({ mnemonic: 'CUSTOM', operands: ['A'] },
+      getRLLResolutionContext({ instructionRegistry: registry })).status).toBe('unavailable');
   });
 });
 
@@ -323,22 +305,23 @@ describe('AOI Registration Utilities', () => {
       expect(registry.getSymbolType('Analog_Input')).toBe('box');
     });
 
-    it('should only include visible parameters in parameter labels', () => {
+    it('projects the callable signature while retaining all declared AOI flags', () => {
       const aoiInfo: AOIRegistrationInfo = {
         name: 'Discrete_Valve',
         parameters: [
-          { name: 'EnableIn', usage: 'Input', visible: false },
-          { name: 'EnableOut', usage: 'Output', visible: false },
-          { name: 'Command', usage: 'Input', visible: true },
-          { name: 'Feedback', usage: 'Input', visible: true },
-          { name: 'Output', usage: 'Output', visible: true },
+          { name: 'EnableIn', usage: 'Input', dataType: 'BOOL', required: false, visible: false },
+          { name: 'EnableOut', usage: 'Output', dataType: 'BOOL', required: false, visible: false },
+          { name: 'Command', usage: 'Input', dataType: 'DINT', required: true, visible: true },
+          { name: 'Feedback', usage: 'Input', dataType: 'DINT', required: true, visible: true },
+          { name: 'Output', usage: 'Output', dataType: 'DINT', required: true, visible: true },
         ],
       };
 
       registerAOI(registry, aoiInfo);
 
       const labels = registry.getParameterLabels('Discrete_Valve');
-      expect(labels).toEqual(['Command', 'Feedback', 'Output']);
+      expect(labels).toEqual(['Instance', 'Command', 'Feedback', 'Output']);
+      expect(registry.getResolutionContext().aois).toEqual([aoiInfo]);
       expect(labels).not.toContain('EnableIn');
       expect(labels).not.toContain('EnableOut');
     });

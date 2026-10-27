@@ -1,6 +1,7 @@
 import type { BranchGroup, Instruction, InstructionContext, NormalizedRung, RungElement } from '../types';
 import { isBranchGroup } from '../types';
-import { calculateBoxDimensions } from '../components/svg/BoxSymbol';
+import { calculateBoundBoxDimensions } from './boxLayout';
+import { getInstructionPresentation, isContactOrCoil } from './instructionPresentation';
 import type {
   BranchGroupLayout,
   Dimensions,
@@ -141,47 +142,34 @@ export function calculateRungCommentLayout(
   };
 }
 
-function isOperation(instruction: Instruction): boolean {
-  return (
-    instruction.category === 'output' ||
-    instruction.category === 'math' ||
-    instruction.category === 'timer' ||
-    instruction.category === 'counter' ||
-    instruction.category === 'aoi' ||
-    instruction.category === 'other'
-  );
+function isOperation(instruction: Instruction, instructionContext?: InstructionContext): boolean {
+  const category = getInstructionPresentation(instruction, instructionContext).category;
+  return category !== 'input' && category !== 'compare';
 }
 
-function branchContainsOnlyOperations(branch: BranchGroup): boolean {
-  return branch.branches.every((leg) => leg.length > 0 && leg.every((element) => elementIsOperation(element)));
+function branchContainsOnlyOperations(branch: BranchGroup, instructionContext?: InstructionContext): boolean {
+  return branch.branches.every((leg) => leg.length > 0 && leg.every((element) => elementIsOperation(element, instructionContext)));
 }
 
-function elementIsOperation(element: RungElement): boolean {
-  if (isBranchGroup(element)) {
-    return branchContainsOnlyOperations(element);
-  }
-  return isOperation(element);
+function elementIsOperation(element: RungElement, instructionContext?: InstructionContext): boolean {
+  return isBranchGroup(element)
+    ? branchContainsOnlyOperations(element, instructionContext)
+    : isOperation(element, instructionContext);
 }
 
-function hasLabel(element: RungElement): boolean {
-  if (isBranchGroup(element)) {
-    return false;
-  }
-  return element.category === 'input' || element.category === 'output';
+function hasLabel(element: RungElement, instructionContext?: InstructionContext): boolean {
+  return !isBranchGroup(element) && isContactOrCoil(element, instructionContext);
 }
 
-export function getInstructionLabelAndAddress(instruction: Instruction): { label?: string; address?: string } {
-  if (instruction.category !== 'input' && instruction.category !== 'output') {
-    return {};
-  }
-
-  const label = instruction.operands[0] || '';
+export function getInstructionLabelAndAddress(
+  instruction: Instruction,
+  instructionContext?: InstructionContext,
+): { label?: string; address?: string } {
+  const presentation = getInstructionPresentation(instruction, instructionContext);
+  if (presentation.symbolType === 'box') return {};
+  const label = presentation.rows[0]?.value ?? '';
   const address = label.includes(':') || label.includes('.') ? `<${label}>` : undefined;
-
-  return {
-    label,
-    address,
-  };
+  return { label, address };
 }
 
 export function calculateElementVerticalClearance(
@@ -195,11 +183,11 @@ export function calculateElementVerticalClearance(
     belowWire: resolvedDimensions.height - resolvedDimensions.centerY,
   };
 
-  if (isBranchGroup(element) || !hasLabel(element)) {
+  if (isBranchGroup(element) || !hasLabel(element, instructionContext)) {
     return baseClearance;
   }
 
-  const { label } = getInstructionLabelAndAddress(element);
+  const { label } = getInstructionLabelAndAddress(element, instructionContext);
 
   return {
     aboveWire: baseClearance.aboveWire + (label ? LABEL_OFFSET : 0),
@@ -211,16 +199,12 @@ export function calculateInstructionDimensions(
   instruction: Instruction,
   instructionContext?: InstructionContext,
 ): Dimensions {
-  switch (instruction.category) {
-    case 'input':
-    case 'output': {
-      const label = instruction.operands[0] || '';
-      const width = calculateSymbolWidth(label);
-      return { width, height: SYMBOL_HEIGHT, centerY: SYMBOL_HEIGHT / 2 };
-    }
-    default:
-      return calculateBoxDimensions(instruction.mnemonic, instruction.operands, undefined, instructionContext);
+  const presentation = getInstructionPresentation(instruction, instructionContext);
+  if (presentation.symbolType !== 'box') {
+    const label = presentation.rows[0]?.value ?? '';
+    return { width: calculateSymbolWidth(label), height: SYMBOL_HEIGHT, centerY: SYMBOL_HEIGHT / 2 };
   }
+  return calculateBoundBoxDimensions(instruction.mnemonic, presentation);
 }
 
 export function calculateBranchDimensions(
@@ -292,12 +276,12 @@ export function calculateElementDimensions(
   return calculateInstructionDimensions(element, instructionContext);
 }
 
-function separateElements(elements: RungElement[]): ElementPartition {
+function separateElements(elements: RungElement[], instructionContext?: InstructionContext): ElementPartition {
   const conditions: RungElement[] = [];
   const operations: RungElement[] = [];
 
   for (const element of elements) {
-    if (elementIsOperation(element)) {
+    if (elementIsOperation(element, instructionContext)) {
       operations.push(element);
     } else {
       conditions.push(element);
@@ -377,9 +361,9 @@ function positionInstruction(
   instructionContext?: InstructionContext,
 ): InstructionLayout {
   const dimensions = calculateInstructionDimensions(instruction, instructionContext);
-  const isContactOrCoil = instruction.category === 'input' || instruction.category === 'output';
-  const symbolOffset = isContactOrCoil ? (dimensions.width - SYMBOL_WIDTH) / 2 : 0;
-  const { label, address } = getInstructionLabelAndAddress(instruction);
+  const hasSymbolLabel = isContactOrCoil(instruction, instructionContext);
+  const symbolOffset = hasSymbolLabel ? (dimensions.width - SYMBOL_WIDTH) / 2 : 0;
+  const { label, address } = getInstructionLabelAndAddress(instruction, instructionContext);
 
   return {
     type: 'instruction',
@@ -387,8 +371,8 @@ function positionInstruction(
     position: { x, y: wireY - dimensions.centerY },
     dimensions,
     symbolOffset,
-    label: isContactOrCoil ? label : undefined,
-    address: isContactOrCoil ? address : undefined,
+    label: hasSymbolLabel ? label : undefined,
+    address: hasSymbolLabel ? address : undefined,
   };
 }
 
@@ -527,7 +511,7 @@ export function calculateRungContentWidth(
   elements: RungElement[],
   instructionContext?: InstructionContext,
 ): number {
-  const { conditions, operations } = separateElements(elements);
+  const { conditions, operations } = separateElements(elements, instructionContext);
   return calculateTotalWidth(conditions, instructionContext)
     + MIN_CONDITION_OPERATION_GAP
     + calculateTotalWidth(operations, instructionContext)
@@ -543,7 +527,7 @@ export function calculateRungLayoutComplete(
   instructionContext?: InstructionContext,
 ): RungLayoutResult {
   const elements = getRungElements(rung);
-  const { conditions, operations } = separateElements(elements);
+  const { conditions, operations } = separateElements(elements, instructionContext);
   const lines = splitIntoLines(conditions, operations, instructionContext);
   const comment = calculateRungCommentLayout(rung.comment, yOffset, leftRailX, rightRailX);
   const commentBlockHeight = comment ? comment.height + COMMENT_BOTTOM_GAP : 0;

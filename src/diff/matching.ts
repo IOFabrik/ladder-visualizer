@@ -47,7 +47,7 @@ export function matchByKey<T>(
     for (const newIndex of newIndices) {
       const exactIndex = candidates.length === 1 && newIndices.length === 1
         ? 0
-        : candidates.findIndex((oldIndex) => valuesEqual(oldItems[oldIndex], newItems[newIndex]));
+        : candidates.findIndex((oldIndex) => sourceValuesEqual(oldItems[oldIndex], newItems[newIndex]));
       if (exactIndex >= 0) {
         matches.set(newIndex, candidates.splice(exactIndex, 1)[0]);
       } else {
@@ -119,6 +119,26 @@ function sortObjectKeys(_key: string, value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
   return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
+}
+
+/** Derived RLL metadata must never decide which duplicate source entity matches. */
+function sourceValuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  try {
+    return JSON.stringify(a, sourceObjectKeys) === JSON.stringify(b, sourceObjectKeys);
+  } catch {
+    return false;
+  }
+}
+
+function sourceObjectKeys(key: string, value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  const instruction = typeof record.mnemonic === 'string' && Array.isArray(record.operands);
+  const rung = typeof record.raw === 'string' && Array.isArray(record.instructions) && Array.isArray(record.elements);
+  const source = Object.fromEntries(Object.entries(record).filter(([name]) =>
+    !(instruction && (name === 'binding' || name === 'category')) && !(rung && name === 'diagnostics')));
+  return sortObjectKeys(key, source);
 }
 
 /**

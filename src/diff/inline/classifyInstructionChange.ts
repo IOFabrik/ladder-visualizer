@@ -1,5 +1,6 @@
 import type { Instruction } from '../../types';
 import { getInstructionLabelAndAddress } from '../../layout/rungLayout';
+import { getInstructionBinding, isContactOrCoil } from '../../layout/instructionPresentation';
 import type {
   InlineDiffState,
   InlineInstructionRenderMetadata,
@@ -46,10 +47,6 @@ function instructionsEqual(oldInstruction: Instruction, newInstruction: Instruct
   return oldInstruction.operands.every((operand, index) => operand === newInstruction.operands[index]);
 }
 
-function isContactOrCoil(instruction: Instruction): boolean {
-  return instruction.category === 'input' || instruction.category === 'output';
-}
-
 function hasReorderedOrAmbiguousOperandMapping(
   oldInstruction: Instruction,
   newInstruction: Instruction,
@@ -80,6 +77,18 @@ function buildOperandTextChanges(
   }));
 }
 
+/** Source edits can also remap unchanged arguments (for example a JSR count). */
+function bindingMapping(instruction: Instruction): string {
+  const binding = getInstructionBinding(instruction);
+  return JSON.stringify([
+    binding.presentation.symbolType,
+    binding.presentation.category,
+    binding.operands.map(operand => [
+      operand.sourceIndex, operand.operandId, operand.label, operand.role, operand.memberReference,
+    ]),
+  ]);
+}
+
 export function classifyInstructionChange(
   oldInstruction: Instruction,
   newInstruction: Instruction,
@@ -97,6 +106,20 @@ export function classifyInstructionChange(
       oldRenderMetadata,
       newRenderMetadata,
       hasStructuralChange: false,
+      hasTextOnlyChange: false,
+    };
+  }
+
+  // Compare bindings only after exact source equality. Catalog enrichment alone
+  // must never create a logical edit, but a real edit must preserve both mappings.
+  if (bindingMapping(oldInstruction) !== bindingMapping(newInstruction)) {
+    return {
+      state: 'replaced',
+      oldInstruction,
+      newInstruction,
+      oldRenderMetadata,
+      newRenderMetadata,
+      hasStructuralChange: true,
       hasTextOnlyChange: false,
     };
   }

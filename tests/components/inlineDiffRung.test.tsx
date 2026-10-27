@@ -1,3 +1,4 @@
+import { withVerifiedRLLBinding } from '../fixtures/rllContext';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { InlineDiffRung } from '../../src/components';
@@ -22,7 +23,7 @@ function instruction(
   category: Instruction['category'],
   operands: string[],
 ): Instruction {
-  return { mnemonic, category, operands };
+  return withVerifiedRLLBinding({ mnemonic, category, operands });
 }
 
 function branch(...branches: BranchGroup['branches']): BranchGroup {
@@ -64,10 +65,10 @@ describe('InlineDiffRung', () => {
     const instructionRegistry = createInstructionRegistry();
     registerAOI(instructionRegistry, {
       name: 'ContextAOI',
-      parameters: [{ name: 'Context-Specific Input', usage: 'Input', visible: true }],
+      parameters: [{ name: 'Context-Specific Input', usage: 'Input', required: true, visible: true }],
     });
     const model = buildInlineDiffModel({
-      newRung: rung(29, [instruction('ContextAOI', 'aoi', ['InputTag'])]),
+      newRung: rung(29, [{ mnemonic: 'ContextAOI', category: 'aoi', operands: ['AOI_Instance', 'InputTag'] }]),
     });
 
     const markup = renderToStaticMarkup(

@@ -37,9 +37,9 @@ export interface AOIParameter {
   /** Array extents in declared order. */
   dimensions?: number[];
   /** Whether the parameter is required when calling the AOI */
-  required: boolean;
+  required?: boolean;
   /** Whether the parameter is visible in the instruction signature */
-  visible: boolean;
+  visible?: boolean;
   /** Whether Studio marks this parameter constant; absent when not exported. */
   constant?: boolean;
   /** External access level */

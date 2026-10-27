@@ -38,7 +38,7 @@ function createAOIController(parameterName: string): string {
     <AddOnInstructionDefinitions>
       <AddOnInstructionDefinition Name="SharedAOI" Class="Standard" Revision="1.0">
         <Parameters>
-          <Parameter Name="${parameterName}" TagType="Base" DataType="DINT" Usage="Input" Visible="true" />
+          <Parameter Name="${parameterName}" TagType="Base" DataType="DINT" Usage="Input" Required="true" Visible="true" />
         </Parameters>
       </AddOnInstructionDefinition>
     </AddOnInstructionDefinitions>
@@ -46,7 +46,7 @@ function createAOIController(parameterName: string): string {
       <Program Name="MainProgram">
         <Routines>
           <Routine Name="MainRoutine" Type="RLL">
-            <RLLContent><Rung Number="0" Type="N"><Text><![CDATA[SharedAOI(Value);]]></Text></Rung></RLLContent>
+            <RLLContent><Rung Number="0" Type="N"><Text><![CDATA[SharedAOI(Instance,Value);]]></Text></Rung></RLLContent>
           </Routine>
         </Routines>
       </Program>
@@ -188,13 +188,13 @@ describe('Integration: Unified parseString API', () => {
 
     expect(first.context?.instructionRegistry).not.toBe(second.context?.instructionRegistry);
     expect(first.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'FirstControllerInput',
+      'Instance', 'FirstControllerInput',
     ]);
     expect(second.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'SecondControllerInput',
+      'Instance', 'SecondControllerInput',
     ]);
     expect(first.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'FirstControllerInput',
+      'Instance', 'FirstControllerInput',
     ]);
     expect(first.data?.programs[0]?.routines[0]?.rungs[0]?.instructions[0]?.category).toBe('aoi');
     expect(second.data?.programs[0]?.routines[0]?.rungs[0]?.elements[0]).toMatchObject({
@@ -226,10 +226,10 @@ describe('Integration: Unified parseString API', () => {
     const delayedResult = await delayedParse;
 
     expect(immediateResult.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'ImmediateInput',
+      'Instance', 'ImmediateInput',
     ]);
     expect(delayedResult.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'DelayedInput',
+      'Instance', 'DelayedInput',
     ]);
   });
 });

@@ -55,7 +55,9 @@
     "ab:extract": "node --max-old-space-size=512 scripts/allen-bradley/build.mjs",
     "ab:validate": "node scripts/allen-bradley/validate.mjs",
     "ab:test": "node --test scripts/allen-bradley/*.test.mjs",
-    "ab:schema": "node scripts/allen-bradley/schema.mjs"
+    "ab:schema": "node scripts/allen-bradley/schema.mjs",
+    "rll:generate": "node scripts/allen-bradley/build-rll.mjs",
+    "rll:check": "node scripts/allen-bradley/build-rll.mjs --check"
   },
   "keywords": [
     "plc",

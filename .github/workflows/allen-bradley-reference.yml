@@ -6,6 +6,7 @@ on:
       - 'catalog/allen-bradley/**'
       - 'docs/allen-bradley/**'
       - 'scripts/allen-bradley/**'
+      - 'src/rll/**'
       - 'package*.json'
       - '.github/workflows/allen-bradley-reference.yml'
   push:
@@ -14,6 +15,7 @@ on:
       - 'catalog/allen-bradley/**'
       - 'docs/allen-bradley/**'
       - 'scripts/allen-bradley/**'
+      - 'src/rll/**'
       - 'package*.json'
       - '.github/workflows/allen-bradley-reference.yml'
 
@@ -33,3 +35,4 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run ab:test
       - run: npm run ab:validate
+      - run: npm run rll:check
