@@ -35,12 +35,12 @@ describe('calculateBoxDimensions', () => {
     const instructionRegistry = createInstructionRegistry();
     registerAOI(instructionRegistry, {
       name: CUSTOM_MNEMONIC,
-      parameters: [{ name: 'Controller Input', usage: 'Input', visible: true }],
+      parameters: [{ name: 'Controller Input', usage: 'Input', required: true, visible: true }],
     });
 
     const markup = renderToStaticMarkup(createElement(BoxSymbol, {
       mnemonic: CUSTOM_MNEMONIC,
-      operands: ['InputTag'],
+      operands: ['AOI_Instance', 'InputTag'],
       instructionContext: { instructionRegistry },
     }));
 

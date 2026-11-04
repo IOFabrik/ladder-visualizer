@@ -14,7 +14,7 @@ import type {
   TagScope,
   ExternalAccess,
 } from '../../types/normalized';
-import { parseRungDetailed } from '../rung-parser';
+import { parseRungSyntax } from '../rung-parser';
 import { withPredefinedDataTypes } from '../../data-types/predefined';
 
 /**
@@ -295,7 +295,7 @@ function normalizeRoutine(routine: {
  * Normalize a rung
  */
 function normalizeRung(raw: string, number: number): NormalizedRung {
-  const parsed = parseRungDetailed(raw);
+  const parsed = parseRungSyntax(raw);
   
   return {
     number,

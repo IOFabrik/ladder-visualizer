@@ -19,7 +19,6 @@ function instructionsExactlyEqual(oldElement: RungElement, newElement: RungEleme
 
   return (
     oldElement.mnemonic === newElement.mnemonic &&
-    oldElement.category === newElement.category &&
     oldElement.operands.length === newElement.operands.length &&
     oldElement.operands.every((operand, index) => operand === newElement.operands[index])
   );

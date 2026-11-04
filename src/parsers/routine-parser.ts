@@ -1,5 +1,5 @@
 import type { NormalizedRoutine, NormalizedRung, NormalizedRoutineType } from '../types';
-import { parseRungDetailed } from './rung-parser';
+import { parseRungDetailed, type RungInstructionContext } from './rung-parser';
 
 /**
  * A routine with raw rung strings (for parsing)
@@ -16,9 +16,9 @@ interface RawRoutine {
  * @param routine - Raw routine with string rungs
  * @returns NormalizedRoutine with parsed instructions
  */
-export function parseRoutine(routine: RawRoutine): NormalizedRoutine {
+export function parseRoutine(routine: RawRoutine, context?: RungInstructionContext): NormalizedRoutine {
   const rungs: NormalizedRung[] = routine.rungs.map((rawRung, index) => {
-    const parsed = parseRungDetailed(rawRung);
+    const parsed = parseRungDetailed(rawRung, context);
     return {
       number: index,
       raw: rawRung,
@@ -43,6 +43,6 @@ export function parseRoutine(routine: RawRoutine): NormalizedRoutine {
  * @param routines - Array of raw routines
  * @returns Array of NormalizedRoutines
  */
-export function parseRoutines(routines: RawRoutine[]): NormalizedRoutine[] {
-  return routines.map(parseRoutine);
+export function parseRoutines(routines: RawRoutine[], context?: RungInstructionContext): NormalizedRoutine[] {
+  return routines.map(routine => parseRoutine(routine, context));
 }

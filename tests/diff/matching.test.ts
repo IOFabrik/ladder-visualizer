@@ -2,6 +2,22 @@ import { describe, it, expect } from 'vitest';
 import { matchByKey, matchByNumericKey, diffProperties, valuesEqual } from '../../src/diff/matching';
 
 describe('matchByKey', () => {
+  it('reserves duplicate matches by source rather than nested RLL bindings and categories', () => {
+    const record = (raw: string, metadata: string) => ({
+      name: 'Duplicate', rungs: [{ raw, elements: [], instructions: [{
+        mnemonic: 'XIC', operands: [raw], category: metadata,
+        binding: { display: metadata },
+      }], diagnostics: [{ detail: metadata }] }],
+    });
+    const older = [record('First', 'old'), record('Second', 'old')];
+    const newer = [record('Second', 'new'), record('First', 'new')];
+    const result = matchByKey(older, newer, item => item.name);
+    expect(result.matched[0].oldItem).toBe(older[1]);
+    expect(result.matched[1].oldItem).toBe(older[0]);
+    // General value comparisons still compare metadata when explicitly requested.
+    expect(valuesEqual(older[0], newer[1])).toBe(false);
+  });
+
   it('preserves multiplicity and new order while reserving exact duplicate matches', () => {
     const oldItems = [{ name: 'X', value: 1 }, { name: 'Y', value: 9 }, { name: 'X', value: 2 }];
     const newItems = [{ name: 'X', value: 3 }, { name: 'Y', value: 9 }, { name: 'X', value: 1 }];

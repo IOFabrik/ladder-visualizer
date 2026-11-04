@@ -1,3 +1,4 @@
+import { withVerifiedRLLBinding } from '../fixtures/rllContext';
 import { describe, expect, it } from 'vitest';
 import { buildInlineDiffModel } from '../../src/diff';
 import {
@@ -16,7 +17,7 @@ function instruction(
   category: Instruction['category'],
   operands: string[],
 ): Instruction {
-  return { mnemonic, category, operands };
+  return withVerifiedRLLBinding({ mnemonic, category, operands });
 }
 
 function rung(number: number, instructions: Instruction[], comment?: string): NormalizedRung {

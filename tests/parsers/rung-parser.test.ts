@@ -14,15 +14,15 @@ describe('parseRung', () => {
     const result = parseRung(rung);
 
     expect(result).toHaveLength(2);
-    expect(result[0]).toEqual({
+    expect(result[0]).toMatchObject({
       mnemonic: 'XIC',
       operands: ['TagA'],
-      category: 'input',
+      category: 'other',
     });
-    expect(result[1]).toEqual({
+    expect(result[1]).toMatchObject({
       mnemonic: 'OTE',
       operands: ['TagB'],
-      category: 'output',
+      category: 'other',
     });
   });
 
@@ -31,20 +31,20 @@ describe('parseRung', () => {
     const result = parseRung(rung);
 
     expect(result).toHaveLength(3);
-    expect(result[0]).toEqual({
+    expect(result[0]).toMatchObject({
       mnemonic: 'GEQ',
       operands: ['WBGT_Fahreheit', '87'],
-      category: 'compare',
+      category: 'other',
     });
-    expect(result[1]).toEqual({
+    expect(result[1]).toMatchObject({
       mnemonic: 'XIC',
       operands: ['Associates_Classified_as_Heavy_Duty'],
-      category: 'input',
+      category: 'other',
     });
-    expect(result[2]).toEqual({
+    expect(result[2]).toMatchObject({
       mnemonic: 'OTE',
       operands: ['ThresholdLimitReachHeavy_0to25'],
-      category: 'output',
+      category: 'other',
     });
   });
 
@@ -57,7 +57,7 @@ describe('parseRung', () => {
     expect(result[0].operands).toHaveLength(2);
     expect(result[0].operands[0]).toBe('Tw');
     expect(result[0].operands[1]).toBe('V5+V7-V9+(V11*V13)-4.686035');
-    expect(result[0].category).toBe('math');
+    expect(result[0].category).toBe('other');
   });
 
   it('should parse ATN instruction', () => {
@@ -65,10 +65,10 @@ describe('parseRung', () => {
     const result = parseRung(rung);
 
     expect(result).toHaveLength(1);
-    expect(result[0]).toEqual({
+    expect(result[0]).toMatchObject({
       mnemonic: 'ATN',
       operands: ['V6', 'V7'],
-      category: 'math',
+      category: 'other',
     });
   });
 
@@ -77,10 +77,10 @@ describe('parseRung', () => {
     const result = parseRung(rung);
 
     expect(result).toHaveLength(1);
-    expect(result[0]).toEqual({
+    expect(result[0]).toMatchObject({
       mnemonic: 'XPY',
       operands: ['V1', '0.5', 'V2'],
-      category: 'math',
+      category: 'other',
     });
   });
 
@@ -89,10 +89,10 @@ describe('parseRung', () => {
     const result = parseRung(rung);
 
     expect(result).toHaveLength(3);
-    expect(result[0]).toEqual({
+    expect(result[0]).toMatchObject({
       mnemonic: 'LIM',
       operands: ['78', 'WBGT_Fahreheit', '81.99'],
-      category: 'compare',
+      category: 'other',
     });
   });
 
@@ -101,10 +101,10 @@ describe('parseRung', () => {
     const result = parseRung(rung);
 
     expect(result).toHaveLength(2);
-    expect(result[0]).toEqual({
+    expect(result[0]).toMatchObject({
       mnemonic: 'XIO',
       operands: ['StopButton'],
-      category: 'input',
+      category: 'other',
     });
   });
 
@@ -112,19 +112,19 @@ describe('parseRung', () => {
     const rung = 'XIC(Start)OTL(Latch);';
     const result = parseRung(rung);
 
-    expect(result[1]).toEqual({
+    expect(result[1]).toMatchObject({
       mnemonic: 'OTL',
       operands: ['Latch'],
-      category: 'output',
+      category: 'other',
     });
 
     const rung2 = 'XIC(Stop)OTU(Latch);';
     const result2 = parseRung(rung2);
 
-    expect(result2[1]).toEqual({
+    expect(result2[1]).toMatchObject({
       mnemonic: 'OTU',
       operands: ['Latch'],
-      category: 'output',
+      category: 'other',
     });
   });
 
@@ -276,7 +276,7 @@ describe('parseRungDetailed grammar', () => {
       operands,
       category,
     }))).toEqual([
-      { mnemonic: 'CPT', operands: ['Destination', 'MAX(A,B)+1'], category: 'math' },
+      { mnemonic: 'CPT', operands: ['Destination', 'MAX(A,B)+1'], category: 'other' },
       { mnemonic: 'VendorOp', operands: ['"A,B[0]"', 'Tag'], category: 'other' },
     ]);
     expect(result.instructions[0].source).toBe('CPT(Destination,MAX(A,B)+1)');
@@ -378,5 +378,31 @@ describe('parseRungDetailed grammar', () => {
       code: 'RLL_UNTERMINATED_BRANCH',
       span: { start: 0, end: rung.length },
     }));
+  });
+});
+
+
+describe('contextual rung binding', () => {
+  it('keeps absent metadata generic even for familiar mnemonics', () => {
+    const result = parseRungDetailed('XIC(Start)OTE(Run);');
+    expect(result.diagnostics).toEqual([]);
+    expect(result.instructions.map(instruction => instruction.category)).toEqual(['other', 'other']);
+    for (const instruction of result.instructions) {
+      expect(instruction.binding).toMatchObject({
+        status: 'unavailable', presentation: { symbolType: 'box', displayName: instruction.mnemonic },
+      });
+      expect(instruction.binding?.operands[0].raw).toBe(instruction.operands[0]);
+    }
+  });
+
+  it('binds raw input only with applicable version and controller metadata', () => {
+    const source = 'XIC(Start)OTE(Run);';
+    const parsed = parseRungDetailed(source, { softwareRevision: '34.01', processorType: '1756-L85E' });
+    expect(parsed.instructions.map(instruction => instruction.binding?.presentation.symbolType)).toEqual(['contact', 'coil']);
+    expect(parsed.instructions[0].source).toBe('XIC(Start)');
+    expect(parsed.instructions[0].operandSpans).toEqual([{ start: 4, end: 9 }]);
+    expect(parsed.elements[0]).toBe(parsed.instructions[0]);
+    expect(parseRungDetailed(source, { softwareRevision: '99.00', processorType: '1756-L85E' })
+      .instructions.every(instruction => instruction.binding?.status === 'unavailable')).toBe(true);
   });
 });

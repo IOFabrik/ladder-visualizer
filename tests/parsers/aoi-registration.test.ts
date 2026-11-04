@@ -14,12 +14,12 @@ function createController(): {
 } {
   const flatInstruction: Instruction = {
     mnemonic: 'ControllerAOI',
-    operands: ['InputTag'],
+    operands: ['Instance', 'InputTag'],
     category: 'other',
   };
   const elementInstruction: Instruction = {
     mnemonic: 'ControllerAOI',
-    operands: ['InputTag'],
+    operands: ['Instance', 'InputTag'],
     category: 'other',
   };
 
@@ -57,7 +57,7 @@ function createController(): {
           type: 'RLL',
           rungs: [{
             number: 0,
-            raw: 'ControllerAOI(InputTag);',
+            raw: 'ControllerAOI(Instance,InputTag);',
             instructions: [flatInstruction],
             elements: [elementInstruction],
           }],
@@ -82,7 +82,7 @@ describe('finalizeController', () => {
     expect(result.controller).toBe(controller);
     expect(result.context.instructionRegistry).not.toBe(globalInstructionRegistry);
     expect(result.context.instructionRegistry.getParameterLabels('ControllerAOI')).toEqual([
-      'ControllerInput',
+      'Instance', 'ControllerInput',
     ]);
     expect(flatInstruction.category).toBe('aoi');
     expect(elementInstruction.category).toBe('aoi');

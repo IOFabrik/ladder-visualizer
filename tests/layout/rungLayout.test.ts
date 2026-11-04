@@ -1,3 +1,4 @@
+import { withVerifiedRLLBinding } from '../fixtures/rllContext';
 import { describe, expect, it } from 'vitest';
 import {
   BRANCH_CONNECTOR_OFFSET,
@@ -17,7 +18,7 @@ function instruction(
   category: Instruction['category'],
   operands: string[]
 ): Instruction {
-  return { mnemonic, category, operands };
+  return withVerifiedRLLBinding({ mnemonic, category, operands });
 }
 
 function branch(...branches: BranchGroup['branches']): BranchGroup {

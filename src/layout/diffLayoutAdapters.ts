@@ -9,8 +9,8 @@ import type {
   InlineInstructionRenderMetadata,
   InlineTextChange,
 } from '../diff/inline';
-import { calculateBoxDimensions } from '../components/svg/BoxSymbol';
-import { getInstructionParameterLabels } from '../types';
+import { calculateBoundBoxDimensions } from './boxLayout';
+import { getInstructionPresentation, isContactOrCoil } from './instructionPresentation';
 import type { Instruction, InstructionContext } from '../types';
 import type { Dimensions, VerticalClearance } from './rungLayoutTypes';
 import {
@@ -34,8 +34,6 @@ import {
   getRungCommentWidth,
   wrapRungComment,
 } from './rungLayout';
-
-const INLINE_TEXT_DIFF_PADDING_X = 8;
 
 const INLINE_NATIVE_LABEL_STACK_HEIGHT = 30;
 const INLINE_NATIVE_BOX_ROW_HEIGHT = 30;
@@ -152,6 +150,7 @@ export interface InlineDiffRungRenderLayout {
 }
 
 interface MeasuredInstructionSegment {
+  symbolType: 'contact' | 'coil' | 'box';
   role: 'single' | 'old' | 'new';
   state: InlineDiffState;
   instruction: Instruction;
@@ -190,48 +189,26 @@ interface MeasuredInlineDiffRung {
   lineMetrics: { height: number; aboveWire: number };
 }
 
-function isOperationInstruction(instruction: Instruction): boolean {
-  return (
-    instruction.category === 'output' ||
-    instruction.category === 'math' ||
-    instruction.category === 'timer' ||
-    instruction.category === 'counter' ||
-    instruction.category === 'aoi' ||
-    instruction.category === 'other'
-  );
+function isOperationInstruction(instruction: Instruction, instructionContext?: InstructionContext): boolean {
+  const category = getInstructionPresentation(instruction, instructionContext).category;
+  return category !== 'input' && category !== 'compare';
 }
 
-function nodeContainsOnlyOperations(node: InlineDiffNode): boolean {
+function nodeContainsOnlyOperations(node: InlineDiffNode, instructionContext?: InstructionContext): boolean {
   if (node.kind === 'instruction') {
     const representative = node.instruction ?? node.newInstruction ?? node.oldInstruction;
-    return representative ? isOperationInstruction(representative) : false;
+    return representative ? isOperationInstruction(representative, instructionContext) : false;
   }
-
-  return node.legs.every((leg) => leg.nodes.length > 0 && leg.nodes.every((childNode) => nodeContainsOnlyOperations(childNode)));
+  return node.legs.every((leg) => leg.nodes.length > 0 && leg.nodes.every((childNode) => nodeContainsOnlyOperations(childNode, instructionContext)));
 }
 
-function separateNodes(nodes: InlineDiffNode[]): { conditions: InlineDiffNode[]; operations: InlineDiffNode[] } {
+function separateNodes(nodes: InlineDiffNode[], instructionContext?: InstructionContext): { conditions: InlineDiffNode[]; operations: InlineDiffNode[] } {
   const conditions: InlineDiffNode[] = [];
   const operations: InlineDiffNode[] = [];
-
   for (const node of nodes) {
-    if (nodeContainsOnlyOperations(node)) {
-      operations.push(node);
-      continue;
-    }
-
-    conditions.push(node);
+    (nodeContainsOnlyOperations(node, instructionContext) ? operations : conditions).push(node);
   }
-
   return { conditions, operations };
-}
-
-function getSymbolOffset(instruction: Instruction, dimensions: Dimensions): number {
-  if (instruction.category !== 'input' && instruction.category !== 'output') {
-    return 0;
-  }
-
-  return (dimensions.width - SYMBOL_WIDTH) / 2;
 }
 
 function estimateInlineTextWidth(text: string): number {
@@ -253,16 +230,13 @@ function calculateCompactOperandWidth(
   change: InlineTextChange,
   instructionContext?: InstructionContext,
 ): number {
-  const prefixLabel = changedOperandIndex === undefined
-    ? ''
-    : `${getInstructionParameterLabels(
-        instruction.mnemonic,
-        instructionContext?.instructionRegistry,
-      )[changedOperandIndex] ?? `Param ${changedOperandIndex + 1}`}: `;
-  const oldText = change.oldText;
-  const newText = change.newText;
-
-  return estimateInlineTextWidth(prefixLabel) + Math.max(estimateInlineTextWidth(oldText), estimateInlineTextWidth(newText)) + 2 * INLINE_TEXT_DIFF_PADDING_X;
+  const presentation = getInstructionPresentation(instruction, instructionContext);
+  const changedRow = presentation.rows.find((row) => row.sourceIndex === changedOperandIndex);
+  const maxText = change.oldText.length > change.newText.length ? change.oldText : change.newText;
+  return calculateBoundBoxDimensions(instruction.mnemonic, {
+    ...presentation,
+    rows: presentation.rows.map((row) => row === changedRow ? { ...row, value: maxText } : row),
+  }).width;
 }
 
 function getEffectiveOperandTextChanges(node: InlineDiffInstructionNode): InlineOperandTextChange[] {
@@ -318,9 +292,10 @@ function createMeasuredSegment(
     role,
     state,
     instruction,
+    symbolType: getInstructionPresentation(instruction, instructionContext).symbolType,
     dimensions: overrides?.dimensions ?? intrinsicDimensions,
     intrinsicDimensions,
-    clearance: overrides?.clearance ?? calculateElementVerticalClearance(instruction, intrinsicDimensions),
+    clearance: overrides?.clearance ?? calculateElementVerticalClearance(instruction, intrinsicDimensions, instructionContext),
     renderMetadata,
   };
 }
@@ -342,10 +317,13 @@ function measureInstructionNode(
     let dimensions = intrinsicDimensions;
     let clearance = intrinsicClearance;
 
-    if (node.labelChange && (representativeInstruction.category === 'input' || representativeInstruction.category === 'output')) {
+    const glyphLabelChange = node.labelChange ?? (isContactOrCoil(representativeInstruction, instructionContext)
+      ? getEffectiveOperandTextChanges(node).find(({ operandIndex }) => operandIndex === 0)?.change
+      : undefined);
+    if (glyphLabelChange && isContactOrCoil(representativeInstruction, instructionContext)) {
       dimensions = {
         ...intrinsicDimensions,
-        width: Math.max(intrinsicDimensions.width, calculateCompactLabelWidth(node.labelChange)),
+        width: Math.max(intrinsicDimensions.width, calculateCompactLabelWidth(glyphLabelChange)),
       };
       clearance = {
         ...intrinsicClearance,
@@ -355,16 +333,15 @@ function measureInstructionNode(
 
     const operandTextChanges = getEffectiveOperandTextChanges(node);
 
-    if (operandTextChanges.length > 0 && representativeInstruction.category !== 'input' && representativeInstruction.category !== 'output') {
+    if (operandTextChanges.length > 0 && !isContactOrCoil(representativeInstruction, instructionContext)) {
       const operandRowHeights = getBoxRowHeights(
         representativeInstruction.operands.length,
         operandTextChanges,
       );
-      const expandedDimensions = calculateBoxDimensions(
+      const expandedDimensions = calculateBoundBoxDimensions(
         representativeInstruction.mnemonic,
-        representativeInstruction.operands,
+        getInstructionPresentation(representativeInstruction, instructionContext),
         operandRowHeights,
-        instructionContext,
       );
       dimensions = {
         width: Math.max(
@@ -515,7 +492,7 @@ function measureInlineDiffRung(
   model: InlineDiffRungModel,
   instructionContext?: InstructionContext,
 ): MeasuredInlineDiffRung {
-  const { conditions, operations } = separateNodes(model.nodes);
+  const { conditions, operations } = separateNodes(model.nodes, instructionContext);
   const measuredConditions = conditions.map((node) => measureInlineDiffNode(node, instructionContext));
   const measuredOperations = operations.map((node) => measureInlineDiffNode(node, instructionContext));
   const contentWidth = calculateMeasuredNodesWidth(measuredConditions)
@@ -686,7 +663,7 @@ function positionMeasuredInstructionNode(
       dimensions: segment.dimensions,
       intrinsicDimensions: segment.intrinsicDimensions,
       clearance: segment.clearance,
-      symbolOffset: getSymbolOffset(segment.instruction, segment.dimensions),
+      symbolOffset: segment.symbolType === 'box' ? 0 : (segment.dimensions.width - SYMBOL_WIDTH) / 2,
       renderMetadata: segment.renderMetadata,
     };
   });

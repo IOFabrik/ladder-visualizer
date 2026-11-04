@@ -1,3 +1,4 @@
+import { resolveRLLInstruction } from '../../src/rll';
 import { describe, expect, it } from 'vitest';
 import {
   buildInlineDiffModel,
@@ -16,7 +17,8 @@ function instruction(
   category: Instruction['category'],
   operands: string[],
 ): Instruction {
-  return { mnemonic, category, operands };
+  const source = { mnemonic, category, operands };
+  return { ...source, binding: resolveRLLInstruction(source, { softwareRevision: '34.01', processorType: '1756-L85E' }) };
 }
 
 function branch(...branches: BranchGroup['branches']): BranchGroup {
@@ -54,6 +56,16 @@ function rung(number: number, elements: RungElement[], comment?: string): Normal
 }
 
 describe('matchRungElements', () => {
+  it('anchors source instructions across metadata-only category changes', () => {
+    const first = instruction('XIC', 'input', ['First']);
+    const second = instruction('XIC', 'input', ['Second']);
+    const changedMetadata = { ...first, category: 'other' as const, binding: undefined };
+    const matches = matchRungElements([first, second], [instruction('NOP', 'other', []), changedMetadata, second]);
+    expect(matches.map(match => [match.kind, match.oldIndex, match.newIndex])).toEqual([
+      ['added', undefined, 0], ['instruction', 0, 1], ['instruction', 1, 2],
+    ]);
+  });
+
   it('preserves added tail elements after exact structural matches', () => {
     const matches = matchRungElements(
       [instruction('XIC', 'input', ['Start']), branch([instruction('XIC', 'input', ['Auto'])])],

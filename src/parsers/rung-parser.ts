@@ -8,7 +8,9 @@ import type {
   RungToken,
   RungTokenKind,
 } from '../types';
-import { getInstructionCategory, isBranchGroup } from '../types';
+import { isBranchGroup } from '../types';
+import { getRLLResolutionContext, type InstructionContext } from '../types/instruction-registry';
+import { resolveRLLInstruction, type RLLResolutionContext } from '../rll';
 
 const SINGLE_CHARACTER_TOKENS: Record<string, RungTokenKind> = {
   '(': 'open-paren',
@@ -275,7 +277,7 @@ class RungGrammarParser {
     return {
       mnemonic,
       operands,
-      category: getInstructionCategory(mnemonic),
+      category: 'other',
       source: this.source.slice(start, end),
       sourceSpan: { start, end },
       operandSpans,
@@ -342,25 +344,42 @@ function compatibilityElements(elements: RungElement[]): RungElement[] {
       mnemonic: element.mnemonic,
       operands: element.operands,
       category: element.category,
+      ...(element.binding ? { binding: element.binding } : {}),
     };
   });
 }
 
-/** Parse a rung with source spans and recovery diagnostics. */
-export function parseRungDetailed(rungString: string): ParsedRung {
+/** Grammar-only normalization stage. Binding waits for the complete owning document. */
+export function parseRungSyntax(rungString: string): ParsedRung {
   return new RungGrammarParser(rungString).parse();
 }
 
+/** Optional source applicability or a legacy registry facade for a raw RLL input. */
+export type RungInstructionContext = RLLResolutionContext | InstructionContext;
+
+/** Parse source without allowing missing metadata to change grammar success. */
+export function parseRungDetailed(rungString: string, context?: RungInstructionContext): ParsedRung {
+  const result = parseRungSyntax(rungString);
+  const resolution = context && !('instructionRegistry' in context)
+    ? context : getRLLResolutionContext(context as InstructionContext | undefined);
+  for (const instruction of result.instructions) {
+    const binding = resolveRLLInstruction(instruction, resolution);
+    instruction.binding = binding;
+    instruction.category = binding.presentation.category;
+  }
+  return result;
+}
+
 /** Parse a raw rung into a flat, backward-compatible instruction list. */
-export function parseRung(rungString: string): Instruction[] {
-  return flattenElements(compatibilityElements(parseRungDetailed(rungString).elements));
+export function parseRung(rungString: string, context?: RungInstructionContext): Instruction[] {
+  return flattenElements(compatibilityElements(parseRungDetailed(rungString, context).elements));
 }
 
 /** Parse a raw rung while preserving backward-compatible branch structure. */
-export function parseRungWithBranches(rungString: string): RungElement[] {
-  return compatibilityElements(parseRungDetailed(rungString).elements);
+export function parseRungWithBranches(rungString: string, context?: RungInstructionContext): RungElement[] {
+  return compatibilityElements(parseRungDetailed(rungString, context).elements);
 }
 
-export function parseRungs(rungs: string[]): Instruction[][] {
-  return rungs.map(parseRung);
+export function parseRungs(rungs: string[], context?: RungInstructionContext): Instruction[][] {
+  return rungs.map(rung => parseRung(rung, context));
 }

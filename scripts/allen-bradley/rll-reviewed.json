@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "scope": "Reviewed RLL serialization and presentation annotations. Source help table order alone is never treated as an invocation rule. SDK observations are version-qualified and do not extend to v38.",
+  "sourceRepository": "https://github.com/IOFabrik/AB-samples",
+  "sourceCommit": "a91dbe8f69107fe4e4e2cff5febca812312a33c1",
+  "groups": {
+    "input": [
+      "XIC",
+      "XIO"
+    ],
+    "output": [
+      "OTE",
+      "OTL",
+      "OTU"
+    ],
+    "compare": [
+      "EQU",
+      "EQ",
+      "NEQ",
+      "NE",
+      "GEQ",
+      "GE",
+      "LEQ",
+      "LE",
+      "GRT",
+      "GT",
+      "LES",
+      "LT",
+      "LIM",
+      "LIMIT"
+    ],
+    "math": [
+      "ADD",
+      "SUB",
+      "MUL",
+      "DIV",
+      "MOV",
+      "MOVE",
+      "CPT",
+      "ATN",
+      "ATAN",
+      "XPY",
+      "EXPT",
+      "SQR",
+      "SQRT"
+    ],
+    "timer": [
+      "TON",
+      "TOF",
+      "RTO"
+    ],
+    "counter": [
+      "CTU",
+      "CTD",
+      "RES"
+    ],
+    "other": [
+      "NOP",
+      "ONS",
+      "JSR",
+      "SBR",
+      "RET",
+      "AFI"
+    ]
+  },
+  "reviewedV34Invocations": {
+    "XIO": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sha256": "072a1c2989c54448ef8058ce1fa3f45bf693be0b5f51fe7153e91344525b1c15",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "TON": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sha256": "072a1c2989c54448ef8058ce1fa3f45bf693be0b5f51fe7153e91344525b1c15",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "XIC": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sha256": "072a1c2989c54448ef8058ce1fa3f45bf693be0b5f51fe7153e91344525b1c15",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "MOV": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sha256": "072a1c2989c54448ef8058ce1fa3f45bf693be0b5f51fe7153e91344525b1c15",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "OTE": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/DateTime_Examples_LD.xml",
+      "sha256": "072a1c2989c54448ef8058ce1fa3f45bf693be0b5f51fe7153e91344525b1c15",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "NOP": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/MainRoutine.xml",
+      "sha256": "d862f277567fbdb973f15c3dd19abc1a9dbe9cea3c58c7fd62b41db0cf65ecc8",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "JSR": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/MainProgram/Routines/MainRoutine.xml",
+      "sha256": "d862f277567fbdb973f15c3dd19abc1a9dbe9cea3c58c7fd62b41db0cf65ecc8",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "AFI": {
+      "sourcePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/Programs/ScalewParameters_Example/Routines/MainRoutine.xml",
+      "sha256": "3c2ea69ea034fcbef34a7453ef3a3b314087b90d8371ac4a71c4bc1ea02e9eb8",
+      "envelopePath": "ACD files/v34/Add_On_Instructions_Samples.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "f01db3c60912d344fd503d452e918ae6eab8f77ba2bd0f28b32789412be3bf75"
+    },
+    "OTU": {
+      "sourcePath": "ACD files/v34/Articulated_DependentJ1J2J3J6_Sample.preview/RSLogix5000Content/Programs/P00_MainControl/Routines/R3_Art_Dep_Pick_n_Place.xml",
+      "sha256": "fa99c7b6c5545062ba360fea187b7f46dabeaa7d89c955656077ad54f88d4de9",
+      "envelopePath": "ACD files/v34/Articulated_DependentJ1J2J3J6_Sample.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "e9dadbcc434685d084186ea00f443c0977cef4fb37739a045eea10105a1d7b43"
+    },
+    "EQU": {
+      "sourcePath": "ACD files/v34/Articulated_DependentJ1J2J3J6_Sample.preview/RSLogix5000Content/Programs/P00_MainControl/Routines/R3_Art_Dep_Pick_n_Place.xml",
+      "sha256": "fa99c7b6c5545062ba360fea187b7f46dabeaa7d89c955656077ad54f88d4de9",
+      "envelopePath": "ACD files/v34/Articulated_DependentJ1J2J3J6_Sample.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "e9dadbcc434685d084186ea00f443c0977cef4fb37739a045eea10105a1d7b43"
+    },
+    "ONS": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/A_CF_W_File_Total.xml",
+      "sha256": "6f940c7b486245fed5843a299fdf98b4ccf600f4204fbb052cd45c9290a7769b",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "NEQ": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/A_CF_W_File_Total.xml",
+      "sha256": "6f940c7b486245fed5843a299fdf98b4ccf600f4204fbb052cd45c9290a7769b",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "MUL": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/A_CF_W_File_Total.xml",
+      "sha256": "6f940c7b486245fed5843a299fdf98b4ccf600f4204fbb052cd45c9290a7769b",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "GRT": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/A_CF_W_File_Total.xml",
+      "sha256": "6f940c7b486245fed5843a299fdf98b4ccf600f4204fbb052cd45c9290a7769b",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "LEQ": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/A_CF_W_File_Total.xml",
+      "sha256": "6f940c7b486245fed5843a299fdf98b4ccf600f4204fbb052cd45c9290a7769b",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "GEQ": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/CF_Main_Routine.xml",
+      "sha256": "0477ee944074979a64c0fd424d867c3ecbfddf713158209ac5c8164b2feed8f8",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "ADD": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/C_CF_Delete_File.xml",
+      "sha256": "b021e6941ab98897becd44049f3a96c895701d43db21eee088f4f83094bb2bd9",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "LES": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/C_CF_Delete_File.xml",
+      "sha256": "b021e6941ab98897becd44049f3a96c895701d43db21eee088f4f83094bb2bd9",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "CPT": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/_CF_Check_Sum_Cal.xml",
+      "sha256": "f7902cdc21b6befff0ad6a528b9b8e1c8feeae0c608b930bbab577b848fba8a4",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "RES": {
+      "sourcePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/Programs/MainProgram/Routines/_CF_Check_Sum_Verify_Data_Parse.xml",
+      "sha256": "2a779eebe94f3be84d7e00aaa234e2662a878401f24e3de9e516b5d31da74386",
+      "envelopePath": "ACD files/v34/CF_Read_Write.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b56623edd3fc9deee83cd9335975b8548c952b8881b59107710d3bd9a3ec661d"
+    },
+    "OTL": {
+      "sourcePath": "ACD files/v34/CF_Read_Write_Example.preview/RSLogix5000Content/Programs/MainProgram/Routines/Recipe_Manager.xml",
+      "sha256": "afa65b4845c1fca738ea96f22f95cd4358a3ba247aa8a9f6e75ad04d24a81288",
+      "envelopePath": "ACD files/v34/CF_Read_Write_Example.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "0deacaf962101178ebdcc81eae7970c531aec380d61cfcf1834cef625e776201"
+    },
+    "RET": {
+      "sourcePath": "ACD files/v34/ControllerLogServices.preview/RSLogix5000Content/Programs/MainProgram/Routines/Initialize.xml",
+      "sha256": "ddd32a50be6f7a02bcf8c2685f4d2922884183266ece138d01ba328c19eff415",
+      "envelopePath": "ACD files/v34/ControllerLogServices.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "fb5f033c3e6acb69032a564db5f8be275a5d8da6c4b80eb760b62269a0109577"
+    },
+    "SBR": {
+      "sourcePath": "ACD files/v34/Coord_Motion_Blend_Circle_Diamond_Square.preview/RSLogix5000Content/Programs/Example_XY_Coordinate_Motion/Routines/DrawAlongPath2D.xml",
+      "sha256": "5fbe7102bd2a8d77b169665f821593bf0af32c16488793c4464bf7a46d63da04",
+      "envelopePath": "ACD files/v34/Coord_Motion_Blend_Circle_Diamond_Square.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "63fb3913567b3761c07f393aa3064c5965dfc18493456d7dcb4f98ee67f112cb"
+    },
+    "CTU": {
+      "sourcePath": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Routines/Drill_Cycle.xml",
+      "sha256": "fe8af2802e69581ce4c78b17f080992bda6c804172fa45fada27e7a57f8f91af",
+      "envelopePath": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "d2c033cec27e232764607c1cb53887faf32db426d49dba91ff8f466480518ae1"
+    },
+    "CTD": {
+      "sourcePath": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Routines/Drill_Cycle.xml",
+      "sha256": "fe8af2802e69581ce4c78b17f080992bda6c804172fa45fada27e7a57f8f91af",
+      "envelopePath": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "d2c033cec27e232764607c1cb53887faf32db426d49dba91ff8f466480518ae1"
+    },
+    "SUB": {
+      "sourcePath": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/Programs/MotionProgram/Routines/Zone.xml",
+      "sha256": "25fff2c3ca9a175fd9f40e498970433cabc9145ed5ec62fb8d1759e08cdaf7f2",
+      "envelopePath": "ACD files/v34/Coord_Motion_Drill_Cycle_Infeed_Blend.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "d2c033cec27e232764607c1cb53887faf32db426d49dba91ff8f466480518ae1"
+    },
+    "DIV": {
+      "sourcePath": "ACD files/v34/DayOfWeek.preview/RSLogix5000Content/Programs/MainProgram/Routines/DayOfWeek.xml",
+      "sha256": "c38d7861ba942a6a38468f731189f436e06c95c62bacdd9d21ae8edce2c25629",
+      "envelopePath": "ACD files/v34/DayOfWeek.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "e8b1b56d3a3f2c05ef03dde8b8052fb69f17a50e9ac2c54075ad93746d7fe336"
+    },
+    "RTO": {
+      "sourcePath": "ACD files/v34/Kinematics_Delta_3D_with_PickPlace_AOI.preview/RSLogix5000Content/Programs/MainProgram/Routines/TimerRoutine.xml",
+      "sha256": "b8c5f04ab63d18320813c7ff666829ba70e1134509a5c4d6c15250ecde89eaf7",
+      "envelopePath": "ACD files/v34/Kinematics_Delta_3D_with_PickPlace_AOI.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "382a2bd475e26f649a8640c4341dde80f8656bdc74de580c851153477b9afd5a"
+    },
+    "LIM": {
+      "sourcePath": "ACD files/v34/Messaging_Configuration_1756_PLS.preview/RSLogix5000Content/Programs/MainProgram/Routines/PlsReadWriteRequest.xml",
+      "sha256": "34b2e15587337a4d7f144fcfbb59ae8f3100d2810da5a386ee1a1117e120df07",
+      "envelopePath": "ACD files/v34/Messaging_Configuration_1756_PLS.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "b92c8c3a18bc777de4ee8996787c00b9362ad6929bf610e5af16984582be2942"
+    },
+    "TOF": {
+      "sourcePath": "ACD files/v34/PowerProgramming.preview/RSLogix5000Content/Programs/P00_MainProgram/Routines/R02_MachineConditions.xml",
+      "sha256": "27d7fa8579b06b6eb1d65ae6c25a88ff1a018f86e7b4234705f185185cc37e42",
+      "envelopePath": "ACD files/v34/PowerProgramming.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "7a9081cf7e795d072335af2b4501140cf72a55f50cd581616df7df40117bdc7f"
+    },
+    "XPY": {
+      "sourcePath": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/Programs/MainProgram/Routines/Ladder_Pulse_Test.xml",
+      "sha256": "f806cabb46f0d59886ba698c7250aa30c1cba4973179dc75b359850db5f86fc7",
+      "envelopePath": "ACD files/v34/Pulse_Test.preview/RSLogix5000Content/RSLogix5000Content.xml",
+      "envelopeSha256": "64adb72592c54cf612ba7c1d97897a32b79d43cf824e855c0b05a7a605f500fd"
+    }
+  },
+  "exceptions": {
+    "v34:ATN": "No reviewed serialized RLL invocation. Operand order remains unresolved.",
+    "v34:ATAN": "No reviewed serialized RLL invocation. Operand order remains unresolved.",
+    "v34:SQR": "No reviewed serialized RLL invocation; an SQR call inside CPT is expression syntax, not an RLL instruction.",
+    "v34:SQRT": "No reviewed serialized RLL invocation. Operand order remains unresolved.",
+    "v38": "No reviewed v38 exported invocation corpus. No RLL argument positions are inferred from table order.",
+    "v38:TIMER_T": "The help orders Accum before Preset, unlike TIMER; retain the type distinction and leave serialized positions unresolved.",
+    "neutral-text:SBR": "1756-RM014D-EN-P printed p220 includes a routine_name slot in SBR. Actual v34 SDK neutral exports have only the Input Par values, corroborated by v34 installed help. The source claims are kept separate; use the observed v34 rule and do not project the disputed manual row across versions."
+  },
+  "conventionalTimerSerialization": {
+    "publication": "1756-RM014D-EN-P (September 2025), chapter 9 Neutral Text",
+    "url": "https://literature.rockwellautomation.com/idc/groups/literature/documents/rm/1756-rm014_-en-p.pdf",
+    "sha256": "d23658a436524a432cb6bcbf839e788f8eeac9b260f5a3a7f0a29ca6c0a3d1c8",
+    "softwareMajors": [
+      34
+    ],
+    "qualification": "Pair the explicit conventional TIMER/COUNTER serialization rule with actual v34 SDK export shape and version-qualified installed help. This does not extend to v38 TIMER_T.",
+    "instructions": {
+      "TON": {
+        "printedPage": 221,
+        "operandIds": [
+          "timer",
+          "preset",
+          "accum"
+        ]
+      },
+      "TOF": {
+        "printedPage": 221,
+        "operandIds": [
+          "timer",
+          "preset",
+          "accum"
+        ]
+      },
+      "RTO": {
+        "printedPage": 220,
+        "operandIds": [
+          "timer",
+          "preset",
+          "accum"
+        ]
+      },
+      "CTU": {
+        "printedPage": 213,
+        "operandIds": [
+          "counter",
+          "preset",
+          "accum"
+        ]
+      },
+      "CTD": {
+        "printedPage": 213,
+        "operandIds": [
+          "counter",
+          "preset",
+          "accum"
+        ]
+      }
+    }
+  }
+}

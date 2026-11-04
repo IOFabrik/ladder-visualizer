@@ -411,13 +411,15 @@ describe('L5X target-aware document contract', () => {
     );
     expect(first.context?.instructionRegistry).not.toBe(second.context?.instructionRegistry);
     expect(first.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual([
+      'Instance',
       'In',
-      'Out',
     ]);
     expect(second.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual([
+      'Instance',
       'OtherInput',
-      'Out',
     ]);
+    expect(first.context?.instructionRegistry.getResolutionContext().aois?.[0].parameters.map(parameter => parameter.name))
+      .toContain('Out');
     expect(first.data).not.toBe(second.data);
   });
 

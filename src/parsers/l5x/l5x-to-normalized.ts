@@ -110,7 +110,7 @@ import type {
   NormalizedFBDConnection,
   NormalizedFBDAttachment,
 } from '../../types/normalized';
-import { parseRungDetailed } from '../rung-parser';
+import { parseRungSyntax } from '../rung-parser';
 import { readConfigurationData } from './l5x-configuration';
 import { withPredefinedDataTypes } from '../../data-types/predefined';
 import {
@@ -2117,7 +2117,7 @@ function normalizeRung(rung: L5XRung): NormalizedRung {
 
   if (rawText && rawText.trim()) {
     try {
-      const parsed = parseRungDetailed(rawText);
+      const parsed = parseRungSyntax(rawText);
       elements = parsed.elements;
       instructions = parsed.instructions;
       diagnostics = parsed.diagnostics;
@@ -2249,8 +2249,8 @@ function normalizeAOIParameter(param: L5XParameter): AOIParameter {
     usage: usageMap[param['@_Usage']] || 'Input',
     radix: param['@_Radix'],
     dimensions: parseIntegerList(param['@_Dimensions']),
-    required: parseBoolean(param['@_Required']),
-    visible: parseBoolean(param['@_Visible']),
+    ...(param['@_Required'] !== undefined ? { required: parseOptionalBoolean(param['@_Required']) } : {}),
+    ...(param['@_Visible'] !== undefined ? { visible: parseOptionalBoolean(param['@_Visible']) } : {}),
     ...(param['@_Constant'] !== undefined ? { constant: parseOptionalBoolean(param['@_Constant']) } : {}),
     externalAccess: normalizeExternalAccess(param['@_ExternalAccess']),
     description: extractText(param.Description),

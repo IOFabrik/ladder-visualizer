@@ -160,6 +160,7 @@ export {
   InstructionRegistry,
   globalInstructionRegistry,
   getInstructionRegistry,
+  getRLLResolutionContext,
   createInstructionRegistry,
   createEmptyInstructionRegistry,
   DEFAULT_INSTRUCTIONS,
