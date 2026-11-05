@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Routine Name="Test_DOW" Type="RLL">
+  <RLLContent>
+    <Rung Type="N">
+      <Comment><![CDATA[Begin the offline example.]]></Comment>
+      <Text><![CDATA[NOP();]]></Text>
+    </Rung>
+    <Rung Type="N">
+      <Comment><![CDATA[Check the selected date.]]></Comment>
+      <Text><![CDATA[XIC(Test_CurrentDate)OTE(Result);]]></Text>
+    </Rung>
+    <Rung Type="N">
+      <Comment><![CDATA[Keep the following rung in context.]]></Comment>
+      <Text><![CDATA[NOP();]]></Text>
+    </Rung>
+    <Rung Type="N">
+      <Text><![CDATA[NOP();]]></Text>
+    </Rung>
+  </RLLContent>
+</Routine>

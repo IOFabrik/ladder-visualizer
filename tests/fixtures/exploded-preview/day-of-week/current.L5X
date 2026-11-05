@@ -1,0 +1,71 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="DayOfWeekFixture" TargetType="Controller" ContainsContext="false" ExportOptions="NoRawData L5KData DecoratedData Dependencies">
+  <Controller Use="Target" Name="DayOfWeekFixture" ProcessorType="1756-L73" MajorRev="34" MinorRev="11">
+    <Description><![CDATA[Authored offline preview fixture.]]></Description>
+    <DataTypes>
+      <DataType Name="FixtureRecord" Family="NoFamily" Class="User">
+        <Members>
+          <Member Name="Value" DataType="DINT" Dimension="0" Radix="Decimal" Hidden="false" ExternalAccess="Read/Write" />
+        </Members>
+      </DataType>
+    </DataTypes>
+    <Modules>
+      <Module Name="Local" CatalogNumber="1756-L73" ParentModule="Local" ParentModPortId="1">
+        <Ports>
+          <Port Id="1" Address="0" Type="ICP" Upstream="false" />
+        </Ports>
+      </Module>
+    </Modules>
+    <AddOnInstructionDefinitions />
+    <AlarmDefinitions />
+    <Tags>
+      <Tag Name="Test_CurrentDate" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+        <Description><![CDATA[Authored contact input.]]></Description>
+        <Data Format="Decorated">
+          <DataValue DataType="BOOL" Radix="Decimal" Value="1" />
+        </Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="MainProgram" TestEdits="false" MainRoutineName="Test_DOW" Disabled="false" UseAsFolder="false">
+        <Tags>
+          <Tag Name="Result" TagType="Base" DataType="BOOL" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="BOOL" Radix="Decimal" Value="0" />
+            </Data>
+          </Tag>
+        </Tags>
+        <Routines>
+          <Routine Name="Test_DOW" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Comment><![CDATA[Begin the offline example.]]></Comment>
+                <Text><![CDATA[NOP();]]></Text>
+              </Rung>
+              <Rung Number="1" Type="N">
+                <Comment><![CDATA[Check the selected date.]]></Comment>
+                <Text><![CDATA[XIO(Test_CurrentDate)OTE(Result);]]></Text>
+              </Rung>
+              <Rung Number="2" Type="N">
+                <Comment><![CDATA[Keep the following rung in context.]]></Comment>
+                <Text><![CDATA[NOP();]]></Text>
+              </Rung>
+              <Rung Number="3" Type="N">
+                <Text><![CDATA[NOP();]]></Text>
+              </Rung>
+            </RLLContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500" DisableUpdateOutputs="false" InhibitTask="false">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="MainProgram" />
+        </ScheduledPrograms>
+      </Task>
+    </Tasks>
+    <Trends />
+    <DataLogs />
+  </Controller>
+</RSLogix5000Content>
