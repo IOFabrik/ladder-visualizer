@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Module Name="Local" CatalogNumber="1756-L73" ParentModule="Local" ParentModPortId="1">
+  <Ports>
+    <Port Id="1" Address="0" Type="ICP" Upstream="false" />
+  </Ports>
+</Module>

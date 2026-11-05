@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 2,
+  "fixture": {
+    "testGenerated": true,
+    "sourceIdentity": "Synthetic revision marker; no ACD exists."
+  },
+  "source": {
+    "path": "synthetic/DayOfWeek.ACD",
+    "sha256": "7499348162262b76a95cd3b5d757d8ce4c9ac9c434440991e542f370b33debb4",
+    "sizeBytes": 0
+  },
+  "generator": {
+    "helperVersion": "0.3.0-test-fixture",
+    "vendorRevision": "923a9675a53637515c8a5088ff7eed41a9b3eb82",
+    "formatVersion": 2,
+    "configurationSha256": "1229f4e793f3aba81cb098fc77fc6bdd0fce28a924b6d528bc26450cd4e7ebd1"
+  },
+  "files": [
+    {
+      "path": ".gitattributes",
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
+      "sizeBytes": 8
+    },
+    {
+      "path": "RSLogix5000Content/DataTypes/FixtureRecord.xml",
+      "sha256": "6bd552f0578cb7c948da10444b79cbe9fa0c6e007ce455da9a9e39849e6436c4",
+      "sizeBytes": 256
+    },
+    {
+      "path": "RSLogix5000Content/Modules/Local.xml",
+      "sha256": "cce41fce129d86eb6244b712c0424f69b61b71dc78d7109e5df4e5c62b0e99e5",
+      "sizeBytes": 218
+    },
+    {
+      "path": "RSLogix5000Content/Programs/MainProgram/MainProgram.xml",
+      "sha256": "f2afabe44249fd320f63c52b55b9ed1db2ec1796816a9d15b0325bfc5fca8813",
+      "sizeBytes": 187
+    },
+    {
+      "path": "RSLogix5000Content/Programs/MainProgram/Routines/Test_DOW.xml",
+      "sha256": "f4f06d780cd8a22650c0b8e22aa36c42657d5c18fd39fb87c94dc4b9a7800faf",
+      "sizeBytes": 624
+    },
+    {
+      "path": "RSLogix5000Content/Programs/MainProgram/Tags/Result.xml",
+      "sha256": "0c0487c628adbcfb5cca7b6f880784656ff0af267e4649d1090fd2865182a8fe",
+      "sizeBytes": 256
+    },
+    {
+      "path": "RSLogix5000Content/RSLogix5000Content.xml",
+      "sha256": "4438b747345e0cdd819cb1a22efb4220027c131d3f281278bb8ec66ef91ed33a",
+      "sizeBytes": 653
+    },
+    {
+      "path": "RSLogix5000Content/Tags/Test_CurrentDate.xml",
+      "sha256": "b2106d43ff9ca73d8f756e71d5cf3dd7f36e38a2a1ecbe5f3462ce59592f37af",
+      "sizeBytes": 331
+    },
+    {
+      "path": "RSLogix5000Content/Tasks/MainTask.xml",
+      "sha256": "f23dae6379a721c91fa725ac80bc8b3e8943b78e0657d50ff2e13f3eb03127ca",
+      "sizeBytes": 255
+    },
+    {
+      "path": "RSLogix5000Content/export-options.yaml",
+      "sha256": "1229f4e793f3aba81cb098fc77fc6bdd0fce28a924b6d528bc26450cd4e7ebd1",
+      "sizeBytes": 133
+    }
+  ]
+}

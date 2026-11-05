@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="DayOfWeekFixture" TargetType="Controller" ContainsContext="false" ExportOptions="NoRawData L5KData DecoratedData Dependencies">
+  <Controller Use="Target" Name="DayOfWeekFixture" ProcessorType="1756-L73" MajorRev="34" MinorRev="11">
+    <Description><![CDATA[Authored offline preview fixture.]]></Description>
+    <DataTypes />
+    <Modules />
+    <AddOnInstructionDefinitions />
+    <AlarmDefinitions />
+    <Tags />
+    <Programs />
+    <Tasks />
+    <Trends />
+    <DataLogs />
+  </Controller>
+</RSLogix5000Content>
