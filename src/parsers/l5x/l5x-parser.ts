@@ -4,8 +4,7 @@
  * Parses L5X files exported from Studio 5000/Logix Designer software.
  */
 
-import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import type { NormalizedController, NormalizedFBDBody, PlcDocument, PlcSourceElement } from '../../types/normalized';
+import type { NormalizedController, NormalizedFBDBody, PlcDocument } from '../../types/normalized';
 import {
   BaseParser,
   type ParseResult,
@@ -22,13 +21,7 @@ import {
 import {
   ensureArray,
   parseLocalTagDimensions,
-  L5X_STRUCTURE_MEMBER_ORDER,
-  L5X_TAG_DATA_VALUE_ORDER,
-  L5X_SOURCE_ATTRIBUTES,
-  readSourceAttributes,
   type L5XContent,
-  type L5XOrderedStructureMember,
-  type L5XOrderedTagDataValue,
   type L5XRoutines,
   type L5XTag,
   type L5XTagData,
@@ -38,73 +31,15 @@ import {
 } from './l5x-types';
 import { l5xToNormalized } from './l5x-to-normalized';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
-import { collectEncodedData, preserveEncodedLineEndings } from './l5x-encoded-data';
+import { readXml } from './read-xml';
 import { parseSFCRoutineSources } from './l5x-sfc-source';
 import { readConfigurationData } from './l5x-configuration';
 import { finalizeController } from '../aoi-registration';
 import {
   checkParseExecution,
-  createSourceSizeError,
-  exceedsSourceByteLimit,
-  inspectXmlResources,
-  resolveResourceLimits,
   withParseDeadline,
   type ParseOptions,
 } from '../resource-guards';
-
-/**
- * XML Parser configuration options for L5X files
- */
-const XML_PARSER_OPTIONS = {
-  // Preserve attributes with @ prefix
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  
-  // Handle CDATA sections (rung text, comments, descriptions)
-  // We want to treat CDATA content the same as regular text
-  cdataPropName: '#cdata',
-  
-  // Preserve text content
-  textNodeName: '#text',
-  
-  // Trim whitespace from text content
-  trimValues: true,
-  
-  // Parse attribute values appropriately
-  parseAttributeValue: false,
-  
-  // Parse tag values appropriately
-  parseTagValue: false,
-  
-  // Handle numeric strings as strings (preserve leading zeros, etc.)
-  numberParseOptions: {
-    leadingZeros: false,
-    hex: false,
-    skipLike: /.*/,
-  },
-  
-  // Process tag names (keep as-is)
-  transformTagName: undefined,
-  
-  // Don't remove namespace prefixes
-  removeNSPrefix: false,
-  
-  // Allow boolean attributes
-  allowBooleanAttributes: true,
-  
-  // Comments are not processed (use false, not boolean)
-  commentPropName: false as const,
-  
-  // Only XML's built-in entities are processed. DTD declarations are rejected
-  // before parsing so custom entity expansion cannot consume unbounded work.
-  processEntities: true,
-  
-  // Handle HTML entities
-  htmlEntities: false,
-  
-  // Also parse CDATA as text nodes (important for L5X)
-  alwaysCreateTextNode: false,
-};
 
 /**
  * Parser for Rockwell L5X (Logix5000 XML) export format.
@@ -115,20 +50,6 @@ export class L5XParser extends BaseParser {
   readonly name = 'Rockwell L5X Export';
   readonly supportedExtensions = ['.l5x', '.L5X'];
   readonly supportedMimeTypes = ['application/xml', 'text/xml', 'application/l5x'];
-
-  private xmlParser: XMLParser;
-  private orderedXmlParser: XMLParser;
-
-  constructor() {
-    super();
-    this.xmlParser = new XMLParser(XML_PARSER_OPTIONS);
-    this.orderedXmlParser = new XMLParser({
-      ...XML_PARSER_OPTIONS,
-      preserveOrder: true,
-      trimValues: false,
-      processEntities: false,
-    });
-  }
 
   /**
    * Check if input looks like an L5X file
@@ -171,56 +92,10 @@ export class L5XParser extends BaseParser {
   }
 
   private doParseDocument(input: string | ArrayBuffer, options?: ParseOptions): ParseResult<PlcDocument> {
-    const limits = resolveResourceLimits(options);
-    const executionError = checkParseExecution(options);
-    if (executionError) {
-      return createFailureResult([executionError]);
-    }
-    if (exceedsSourceByteLimit(input, limits.maxSourceBytes)) {
-      return createFailureResult([createSourceSizeError(limits.maxSourceBytes)]);
-    }
-    const content = this.inputToString(input);
-
-    const resourceError = inspectXmlResources(content, limits, options);
-    if (resourceError) {
-      return createFailureResult([resourceError]);
-    }
-
-    const xmlValidationError = this.validateXML(content);
-    if (xmlValidationError) {
-      return createFailureResult([xmlValidationError]);
-    }
-
-    // Parse XML
-    let xml: L5XContent;
-    let sourceElements: PlcSourceElement[];
-    let encodedData: ReturnType<typeof collectEncodedData> = [];
-    try {
-      xml = this.xmlParser.parse(content) as L5XContent;
-      const hasEncodedData = /<EncodedData(?=[\s>])/.test(content);
-      // Keep source attributes separate from the trimmed/typed model. The same
-      // traversal also restores interleaved decorated values in source order.
-      const ordered = new XMLParser({ ...XML_PARSER_OPTIONS, preserveOrder: true, trimValues: false })
-        .parse(content) as OrderedXmlNode[];
-      sourceElements = annotateSource(xml as unknown as XmlNode, ordered);
-      if (hasEncodedData) {
-        const orderedSource = preserveEncodedLineEndings(content);
-        const ordered = this.orderedXmlParser.parse(orderedSource.xml) as OrderedXmlNode[];
-        encodedData = collectEncodedData(ordered, orderedSource.restore);
-      }
-    } catch (error) {
-      return createFailureResult([
-        createParseError('Invalid XML format', {
-          code: ParseErrorCodes.INVALID_XML,
-          cause: error,
-        }),
-      ]);
-    }
-
-    const parseExecutionError = checkParseExecution(options);
-    if (parseExecutionError) {
-      return createFailureResult([parseExecutionError]);
-    }
+    const decoded = readXml(input, options);
+    if (!decoded.success || !decoded.data) return createFailureResult(decoded.errors ?? []);
+    const { content, sourceElements, encodedData } = decoded.data;
+    const xml = decoded.data.xml as unknown as L5XContent;
 
     // Validate structure
     const validationResult = this.validateL5XStructure(xml);
@@ -312,33 +187,6 @@ export class L5XParser extends BaseParser {
   }
 
   /**
-   * Validate XML well-formedness before decoding it. fast-xml-parser's parser is
-   * intentionally lenient unless validation is requested separately, which can
-   * otherwise allow truncated or mismatched L5X documents to be normalized.
-   */
-  private validateXML(content: string): ParseError | undefined {
-    const validationResult = XMLValidator.validate(content, {
-      allowBooleanAttributes: XML_PARSER_OPTIONS.allowBooleanAttributes,
-    });
-
-    if (validationResult === true) {
-      return undefined;
-    }
-
-    return createParseError(
-      `The L5X file is incomplete or malformed. Re-export it from Studio 5000, then try again. ${validationResult.err.msg}`,
-      {
-        code: ParseErrorCodes.INVALID_XML,
-        location: {
-          line: validationResult.err.line,
-          column: validationResult.err.col,
-        },
-        cause: validationResult.err,
-      }
-    );
-  }
-
-  /**
    * Validate the basic L5X structure
    */
   private validateL5XStructure(xml: L5XContent): ParseResult<NormalizedController> {
@@ -402,39 +250,9 @@ export class L5XParser extends BaseParser {
    * Validate L5X without full parsing
    */
   validate(input: string | ArrayBuffer, options?: ParseOptions): ParseResult<void> {
-    const executionOptions = withParseDeadline(options);
-    const limits = resolveResourceLimits(executionOptions);
-    const executionError = checkParseExecution(executionOptions);
-    if (executionError) {
-      return createFailureResult([executionError]);
-    }
-    if (exceedsSourceByteLimit(input, limits.maxSourceBytes)) {
-      return createFailureResult([createSourceSizeError(limits.maxSourceBytes)]);
-    }
-    const content = this.inputToString(input);
-
-    const resourceError = inspectXmlResources(content, limits, executionOptions);
-    if (resourceError) {
-      return createFailureResult([resourceError]);
-    }
-
-    const xmlValidationError = this.validateXML(content);
-    if (xmlValidationError) {
-      return createFailureResult([xmlValidationError]);
-    }
-
-    // Parse XML
-    let xml: L5XContent;
-    try {
-      xml = this.xmlParser.parse(content) as L5XContent;
-    } catch (error) {
-      return createFailureResult([
-        createParseError('Invalid XML format', {
-          code: ParseErrorCodes.INVALID_XML,
-          cause: error,
-        }),
-      ]);
-    }
+    const decoded = readXml(input, withParseDeadline(options));
+    if (!decoded.success || !decoded.data) return createFailureResult(decoded.errors ?? []);
+    const xml = decoded.data.xml as unknown as L5XContent;
 
     // Validate structure
     const structureResult = this.validateL5XStructure(xml);
@@ -1271,129 +1089,6 @@ function isUnnormalizedTagMetadata(path: string, reason: string): boolean {
   if (reason !== 'source-representation') return false;
   const attribute = path.match(/\/Tag\[\d+\]\/@([^/]+)$/)?.[1];
   return attribute !== undefined && !NORMALIZED_TAG_ATTRIBUTES.has(attribute);
-}
-
-type XmlNode = Record<string, unknown>;
-type OrderedXmlNode = Record<string, unknown>;
-
-const STRUCTURE_MEMBER_KINDS = {
-  DataValueMember: 'atomic',
-  StructureMember: 'structure',
-  ArrayMember: 'array',
-} as const;
-
-const TAG_DATA_VALUE_KINDS = {
-  DataValue: 'atomic',
-  Array: 'array',
-  Structure: 'structure',
-  AlarmDigitalParameters: 'alarmDigital',
-  AlarmAnalogParameters: 'alarmAnalog',
-  AlarmConfig: 'alarmConfig',
-} as const;
-
-function isXmlNode(value: unknown): value is XmlNode {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function orderedText(children: OrderedXmlNode[]): string {
-  return children.map((child) => {
-    if (typeof child['#text'] === 'string') return child['#text'];
-    return Array.isArray(child['#cdata']) ? orderedText(child['#cdata'] as OrderedXmlNode[]) : '';
-  }).join('');
-}
-
-/** Capture all element attributes and overlay decorated order in one source traversal. */
-function annotateSource(parsedRoot: XmlNode, orderedRoot: OrderedXmlNode[]): PlcSourceElement[] {
-  const elements: PlcSourceElement[] = [];
-  function visit(
-    parsedParent: XmlNode,
-    orderedChildren: OrderedXmlNode[],
-    parentElement?: string,
-    parentPath?: string
-  ): void {
-    const occurrences = new Map<string, number>();
-    const members: L5XOrderedStructureMember[] = [];
-    const dataValues: L5XOrderedTagDataValue[] = [];
-
-    for (const orderedChild of orderedChildren) {
-      const entry = Object.entries(orderedChild).find(
-        ([name]) => name !== ':@' && !name.startsWith('#') && !name.startsWith('?')
-      );
-      if (!entry) continue;
-
-      const [elementName, children] = entry;
-      const occurrence = occurrences.get(elementName) ?? 0;
-      occurrences.set(elementName, occurrence + 1);
-      const sourcePath = parentPath ? `${parentPath}/${elementName}[${occurrence + 1}]` : `/${elementName}`;
-      const attributes = readSourceAttributes(orderedChild[':@']);
-      elements.push({ sourcePath, ...(parentPath ? { parentPath } : {}), name: elementName, attributes });
-      const groupedChild = parsedParent[elementName];
-      let parsedChild = Array.isArray(groupedChild)
-        ? groupedChild[occurrence]
-        : occurrence === 0
-          ? groupedChild
-          : undefined;
-
-      // Share the captured map with configuration normalization without changing
-      // the primary tree's trimmed values or existing typed normalization rules.
-      if (isXmlNode(parsedChild)) {
-        Object.defineProperty(parsedChild, L5X_SOURCE_ATTRIBUTES, { value: attributes, enumerable: false });
-      }
-
-      if ((elementName === 'DataValue' || elementName === 'DataValueMember')
-        && (typeof parsedChild === 'string' || isXmlNode(parsedChild)) && Array.isArray(children)) {
-        const value: XmlNode = typeof parsedChild === 'string' ? {} : parsedChild;
-        const text = orderedText(children as OrderedXmlNode[]);
-        delete value['#cdata'];
-        if (text) value['#text'] = text;
-        parsedChild = value;
-      }
-
-      if (parentElement === 'Structure' || parentElement === 'StructureMember') {
-        const kind = STRUCTURE_MEMBER_KINDS[
-          elementName as keyof typeof STRUCTURE_MEMBER_KINDS
-        ];
-        if (kind && isXmlNode(parsedChild)) {
-          members.push({ kind, value: parsedChild } as L5XOrderedStructureMember);
-        }
-      }
-
-      if (parentElement === 'Data' || parentElement === 'DefaultData') {
-        const kind = TAG_DATA_VALUE_KINDS[
-          elementName as keyof typeof TAG_DATA_VALUE_KINDS
-        ];
-        // Attribute-free leaf nodes are strings, including empty and text-only values.
-        const isStringElement = typeof parsedChild === 'string';
-        if (kind && (isXmlNode(parsedChild) || isStringElement)) {
-          const value = isStringElement ? {} : parsedChild;
-          dataValues.push({
-            kind,
-            value,
-          } as L5XOrderedTagDataValue);
-        }
-      }
-
-      if (Array.isArray(children)) {
-        visit(isXmlNode(parsedChild) ? parsedChild : {}, children as OrderedXmlNode[], elementName, sourcePath);
-      }
-    }
-
-    if ((parentElement === 'Structure' || parentElement === 'StructureMember') && members.length) {
-      Object.defineProperty(parsedParent as L5XTagStructure, L5X_STRUCTURE_MEMBER_ORDER, {
-        value: members,
-        enumerable: false,
-      });
-    }
-    if ((parentElement === 'Data' || parentElement === 'DefaultData') && dataValues.length) {
-      Object.defineProperty(parsedParent as L5XTagData, L5X_TAG_DATA_VALUE_ORDER, {
-        value: dataValues,
-        enumerable: false,
-      });
-    }
-  }
-
-  visit(parsedRoot, orderedRoot);
-  return elements;
 }
 
 /**
