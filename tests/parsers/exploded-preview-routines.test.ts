@@ -133,10 +133,10 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
       expect(snapshot.readRaw(path)).toEqual(encode(xml));
     });
 
-  it('does not materialize an empty Routines wrapper without detached XML', async () => {
+  it('diagnoses a sidecar without a required v2 routine descriptor', async () => {
     const { result } = await open({ [`${directory}/Routines/Logic.st`]: '' });
-    expect(result.available).toBe(true);
-    expect(result.programs[0].attachment!.grouped.Routines).toBe('');
+    expect(result.available).toBe(false);
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ST_ROUTINE', path: `${directory}/Routines/Logic.st` }));
   });
 
   describe.each(['program', 'aoi'])('native empty-namespace routine parent for %s owners', kind => {
@@ -252,7 +252,7 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
     expect(result.origins.get(inlineRung)?.derivedAttributes).toBeUndefined();
   });
 
-  it('transforms wildcard detached roots and leaves ST sidecars and placeholders deferred', async () => {
+  it('transforms wildcard detached roots and restores a zero-byte ST sidecar into its placeholder', async () => {
     const sidecar = `${directory}/Routines/ST.Pending.st`;
     const { result, snapshot } = await open({
       [routinePath('Future')]: '<FutureRoutine Vendor="keep"><RLLContent><Rung Number="100"/><Rung/></RLLContent></FutureRoutine>',
@@ -261,8 +261,9 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
     expect(result.available).toBe(true);
     const wrapper = result.programs[0].attachment!.grouped.Routines as XmlNode;
     expect(array(((wrapper.FutureRoutine as XmlNode).RLLContent as XmlNode).Rung).map(rung => rung['@_Number'])).toEqual(['0', '1']);
-    expect((wrapper.Routine as XmlNode).STContent).toEqual({ '@_OnlineEditType': 'Pending' });
+    expect((wrapper.Routine as XmlNode).STContent).toEqual({ '@_OnlineEditType': 'Pending', Line: { '@_Number': '0', '#cdata': '' } });
     expect(result.files.has(sidecar)).toBe(false);
+    expect(result.sidecars.has(sidecar)).toBe(true);
     expect(snapshot.readRaw(sidecar)).toEqual(new Uint8Array());
     expect(result.programs[0].entries.some(entry => entry.path === sidecar)).toBe(true);
   });

@@ -2,7 +2,8 @@ import { L5X_SOURCE_ATTRIBUTES } from '../../../../l5x/l5x-types';
 import type { OrderedXmlNode, XmlNode } from '../../../../l5x/read-xml';
 import type { PreviewSnapshot } from '../../../inventory';
 import type { PreviewLayoutEntry } from '../../layout';
-import { readRootAttributes } from '../read-root-attributes';
+import { projectInlineValues, readRootAttributes } from '../read-root-attributes';
+import { restoreStructuredText } from './structured-text';
 import {
   findXmlChild, readXmlCollection,
   type XmlAssemblyState, type XmlAttachment, type XmlFileRoot,
@@ -58,21 +59,27 @@ function restoreRllNumbers(snapshot: PreviewSnapshot, root: XmlFileRoot, state: 
   }
 }
 
-/** Restore detached XML only; ST sidecars and inline routines are left to their own stages. */
+/** Restore a physical owner's detached routine XML and structured-text sidecars. */
 export function readRoutines(snapshot: PreviewSnapshot, owner: PreviewRoutineOwner, state: XmlAssemblyState): void {
   const entries = owner.entries.filter(entry => entry.role === 'routine' && entry.owner?.directory === owner.directory);
-  if (!entries.length) return;
+  const sidecars = owner.entries.filter(entry => entry.role === 'structured-text' && entry.owner?.directory === owner.directory);
+  if (!entries.length && !sidecars.length) return;
   const parent = findXmlChild(owner.attachment, 'Routines');
-  readXmlCollection(snapshot, entries, parent, state, roots => roots.filter(root => {
-    snapshot.operation.check(root.path);
-    // XElement.Load/save also changes the existing parser's supported Name view.
-    // Keep original ordered/source attributes while deriving this grouped field.
-    if (!readRootAttributes(root, snapshot, ['Name'])) {
-      state.diagnostics.push({ code: 'INVALID_PREVIEW_ROUTINE_ATTRIBUTES', path: root.path,
-        message: 'The routine metadata attributes cannot be interpreted safely.' });
-      return false;
-    }
-    restoreRllNumbers(snapshot, root, state);
-    return true;
-  }));
+  readXmlCollection(snapshot, entries, parent, state, roots => {
+    const accepted = roots.filter(root => {
+      snapshot.operation.check(root.path);
+      // XElement.Load/save also changes the existing parser's supported Name view.
+      // Keep original ordered/source attributes while deriving this grouped field.
+      if (!readRootAttributes(root, snapshot, ['Name'])) {
+        state.diagnostics.push({ code: 'INVALID_PREVIEW_ROUTINE_ATTRIBUTES', path: root.path,
+          message: 'The routine metadata attributes cannot be interpreted safely.' });
+        return false;
+      }
+      projectInlineValues(root, snapshot);
+      restoreRllNumbers(snapshot, root, state);
+      return true;
+    });
+    restoreStructuredText(snapshot, accepted, sidecars, state);
+    return accepted;
+  });
 }

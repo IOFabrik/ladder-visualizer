@@ -775,10 +775,10 @@ export default function App() {
   const renderTabContent = (tabData: TabData) => {
     if (tabData.type === 'preview-source') {
       const bytes = tabData.revision.readRaw(tabData.filePath);
-      return <section aria-label="Original preview XML" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
+      return <section aria-label={/\.st$/i.test(tabData.filePath) ? 'Original preview ST' : 'Original preview XML'} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
         <h2 style={{ fontSize: 14 }}>{tabData.filePath}</h2>
         {bytes ? <pre style={{ overflow: 'auto', flex: 1, whiteSpace: 'pre', margin: 0 }}><code>{new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)}</code></pre>
-          : <p>The original XML is unavailable.</p>}
+          : <p>The original source is unavailable.</p>}
       </section>;
     }
     if (!controller) return null;
@@ -815,6 +815,13 @@ export default function App() {
         const selected = selectedRung?.routine === routine ? selectedRung : null;
         const resource = document?.resources.find(item => item.data === (selected?.rung ?? routine));
         const original = resource && previewRevision?.resolveSource(resource.sourcePath)[0];
+        const routineResource = document?.resources.find(item => item.kind === 'routine' && item.data === routine);
+        const stFiles = new Map<string, string | undefined>();
+        if (previewRevision && routineResource) for (let index = 0; index < (routine.stContent?.length ?? 0); index++) {
+          for (const origin of previewRevision.resolveSource({ resourceId: routineResource.id, field: `stContent.${index}.text` })) {
+            if (origin.kind === 'structured-text') stFiles.set(origin.filePath, origin.onlineEditType);
+          }
+        }
         const body = routine.type === 'ST'
           ? <StructuredTextViewer routine={routine} style={{ width: '100%', height: '100%' }} />
           : routine.type === 'FBD' && routine.fbd
@@ -832,6 +839,9 @@ export default function App() {
             <button style={styles.routineToolbarButton} disabled={!original} onClick={() => {
               if (original) openTab({ type: 'preview-source', revision: previewRevision, filePath: original.filePath }, original.filePath.split('/').pop()!);
             }}>Open original XML</button>
+            {[...stFiles].map(([filePath, variant]) => <button key={filePath} style={styles.routineToolbarButton} onClick={() => {
+              openTab({ type: 'preview-source', revision: previewRevision, filePath }, filePath.split('/').pop()!);
+            }}>Open original ST{stFiles.size > 1 ? ` (${variant === undefined ? 'base' : variant || 'empty edit variant'})` : ''}</button>)}
           </div>}
           {routine.type === 'RLL' && tabData.type === 'routine' && <div style={styles.routineToolbar}>
             <div style={styles.routineToolbarText}>Open a synthetic one-rung diff preview for this routine.</div>

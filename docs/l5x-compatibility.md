@@ -189,6 +189,18 @@ they do not expand the parser's export compatibility claims or conformance count
 
 Program-owned and AOI-owned `Type="ST"` routines normalize their ordered `STContent/Line` collections across v33-v35. Each `STLine` retains its declared numeric line number and exact body whether Rockwell encoded it as CDATA or ordinary XML text; an absent line collection normalizes to an empty array. This is source preservation for viewing and diffing, not an ST grammar, symbol model, or execution engine. The real v17 `Equipment_Phase_Sequencer.L5X` export from AB-samples is exercised as a regression input, but does not expand the XSD conformance matrix beyond v33-v35.
 
+Manifest-backed v2 previews restore `.st` sidecars within their program or AOI
+owner, using the routine's XML name and exact `OnlineEditType` variant. Numbers
+restart at zero per body. CRLF and LF split lines without trimming spaces or
+dropping blank/trailing lines; zero bytes produce one empty line. A UTF-8 BOM is
+encoding metadata. A lone CR remains within its physical line but normalizes to
+LF in the reconstructed XML text, matching the pinned producer; original bytes
+remain available. Literal XML-looking text and adjacent CDATA segments retain a
+single string value. Source lookups report actual sidecar lines and variants,
+with regenerated numbers distinguished from original text. Generated lines share
+the operation's aggregate XML node budget and are counted before allocation,
+including extra CDATA sections required by literal `]]>` text.
+
 ### Program parameters and state
 
 Program parameters are normalized separately from AOI parameters and retain source order, owning program scope, usage, type metadata, optional booleans, comments, and L5K or decorated default data. Program edit, verification, disabled, routine-entry, Equipment Phase state, scan-time, redundancy-synchronization, and executing-task metadata remain optional when their source attributes are absent. Schema-valid program integers outside JavaScript's safe range remain source-preserved and produce `UNSUPPORTED_L5X_PROGRAM_NUMERIC_VALUE` with a `partial` result. Unsupported schema-valid default-data nodes are retained in document fragments and produce `UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA` with a `partial` result.

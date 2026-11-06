@@ -145,9 +145,9 @@ test('unreadable and unknown membership are explicit rather than empty or delete
   await expect(original(page, 'Previous').locator('code')).toContainText('Extra');
 });
 
-test('shows exact old and new ST sidecars while structured reconstruction remains unavailable', async ({ page }) => {
+test('shows exact old and new ST sidecars while retaining the RLL routine supported comparison', async ({ page }) => {
   await pair(page, variants['old-ST'], variants['new-ST']);
-  await expect(page.getByRole('region', { name: 'Supported project summary' })).toContainText('Supported comparison is unavailable');
+  await expect(page.getByRole('region', { name: 'Supported project summary' })).toContainText('No supported logic changes');
   await project(page).getByRole('button', { name: st, exact: true }).click();
   for (const side of ['Previous', 'Current']) expect(await original(page, side).locator('code').textContent())
     .toBe(readFileSync(join(variants[side === 'Previous' ? 'old-ST' : 'new-ST'], st), 'utf8'));

@@ -135,7 +135,7 @@ export class PreviewOperation {
     }
   }
 
-  /** Call before allocating synthetic ST Line elements. */
+  /** Call before allocating ST Lines or additional native CDATA sections. */
   chargeGeneratedLines(count: number, path: string): void {
     this.chargeNodes(count, path);
   }

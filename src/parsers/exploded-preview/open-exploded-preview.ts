@@ -10,7 +10,7 @@ import { createPreviewOperation, PreviewOperationError, type PreviewOperationOpt
 import { rebasePreviewSource } from './rebase-source';
 import { readController, type PreviewController } from './v2/controller';
 import { classifyPreviewLayout, type PreviewLayout } from './v2/layout';
-import type { XmlFileOrigin } from './v2/shared/read-xml-collection';
+import type { PreviewFileOrigin } from './v2/shared/read-xml-collection';
 import { createPreviewSourceLookup, emptySourceLookup } from './source-lookup';
 
 export type OpenExplodedPreviewOptions = PreviewOperationOptions;
@@ -29,7 +29,7 @@ export interface ExplodedPreviewRevision extends PlcSourceLookup {
 export const openedPreviewStates = new WeakMap<ExplodedPreviewRevision, {
   snapshot: PreviewSnapshot;
   assembly?: PreviewController;
-  origins?: ReadonlyMap<string, XmlFileOrigin>;
+  origins?: ReadonlyMap<string, PreviewFileOrigin>;
 }>();
 
 /** Open one immutable revision; all asynchronous and synchronous phases share one budget. */
@@ -42,7 +42,7 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
     const diagnostics = [...integrity.diagnostics, ...layout.diagnostics];
     let parseResult: ParseResult<PlcDocument> | undefined;
     let assembly: PreviewController | undefined;
-    let origins: ReadonlyMap<string, XmlFileOrigin> | undefined;
+    let origins: ReadonlyMap<string, PreviewFileOrigin> | undefined;
     let lookup = emptySourceLookup;
     try {
       operation.check();
@@ -53,20 +53,8 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
           for (const entry of layout.entries) {
             operation.check(entry.path);
             if (['skeleton', 'collection', 'descriptor', 'routine', 'structured-text'].includes(entry.role)
-              && !assembly.files.has(entry.path)) diagnostics.push({ code: 'UNSUPPORTED_PREVIEW_RECONSTRUCTION', path: entry.path,
+              && !assembly.files.has(entry.path) && !assembly.sidecars.has(entry.path)) diagnostics.push({ code: 'UNSUPPORTED_PREVIEW_RECONSTRUCTION', path: entry.path,
               message: 'This project entry does not yet have a supported reconstruction reader.' });
-          }
-          for (const entry of layout.entries.filter(entry => entry.role === 'routine')) {
-            operation.check(entry.path);
-            const file = assembly.files.get(entry.path);
-            if (!file) continue;
-            const root = file.sourceElements[0];
-            // The producer extracts only direct, empty-namespace STContent
-            // from detached routine roots. Inline/unknown XML stays complete.
-            if (file.sourceElements.some(element => element.name === 'STContent' && element.parentPath === root.sourcePath
-              && !(element.attributes.xmlns ?? root.attributes.xmlns ?? ''))) diagnostics.push({
-              code: 'UNSUPPORTED_PREVIEW_STRUCTURED_TEXT', path: entry.path,
-              message: 'Exploded structured-text reconstruction is not supported yet.' });
           }
           if (!diagnostics.length) {
             const logical = rebasePreviewSource(snapshot, assembly);
