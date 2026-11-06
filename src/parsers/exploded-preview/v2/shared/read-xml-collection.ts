@@ -1,0 +1,165 @@
+import type { PlcSourceElement } from '../../../../types/normalized';
+import type { DecodedXml, OrderedXmlNode, XmlNode } from '../../../l5x/read-xml';
+import { createParseError } from '../../../parse-error';
+import type { PreviewDiagnostic, PreviewSnapshot } from '../../inventory';
+import { PreviewOperationError } from '../../operation';
+
+export interface XmlAttachment { grouped: XmlNode; ordered: OrderedXmlNode[] }
+export interface XmlFileOrigin { readonly path: string; readonly sourceElement: PlcSourceElement }
+export interface XmlAssemblyState {
+  /** Successfully decoded physical files; local evidence/content remains available for final assembly. */
+  files: Map<string, DecodedXml>;
+  /** Ordered identity also covers empty/text-only grouped leaves, which have no object identity. */
+  origins: Map<OrderedXmlNode, XmlFileOrigin>;
+  diagnostics: PreviewDiagnostic[];
+}
+
+/**
+ * Pinned producer uses .NET StringComparer.OrdinalIgnoreCase on base filenames.
+ * Match its simple scalar casing, without locale sorting, normalization or expansions.
+ * Corrections below match .NET 10.0.12's Unicode tables against Node 22/Unicode 17;
+ * new Unicode casing versions need the native differential repeated before changing this policy.
+ */
+function ordinalKey(value: string): number[] {
+  const key: number[] = [];
+  for (const scalar of value) {
+    const point = scalar.codePointAt(0)!;
+    if (point === 0x131 || point === 0x17f || point === 0xa7cf || point === 0xa7d3 || point === 0xa7d5
+      || (point >= 0x16ebb && point <= 0x16ed3)) { key.push(point); continue; }
+    if ((point >= 0x1f80 && point <= 0x1f87) || (point >= 0x1f90 && point <= 0x1f97)
+      || (point >= 0x1fa0 && point <= 0x1fa7)) { key.push(point + 8); continue; }
+    if (point === 0x1fb3 || point === 0x1fc3 || point === 0x1ff3) { key.push(point + 9); continue; }
+    const upper = scalar.toUpperCase();
+    key.push([...upper].length === 1 ? upper.codePointAt(0)! : point);
+  }
+  return key;
+}
+export function compareProducerNames(left: string, right: string): number {
+  return compareKeys(ordinalKey(left), ordinalKey(right));
+}
+function compareKeys(left: number[], right: number[]): number {
+  // Native non-ASCII comparison orders supplementary scalars after BMP scalars,
+  // unlike JavaScript's UTF-16 string relational comparison.
+  for (let index = 0; index < Math.min(left.length, right.length); index++) {
+    if (left[index] !== right[index]) return left[index] - right[index];
+  }
+  return left.length - right.length;
+}
+
+function orderedElement(node: OrderedXmlNode): [string, OrderedXmlNode[]] | undefined {
+  return Object.entries(node).find(([name, value]) =>
+    name !== ':@' && !name.startsWith('#') && !name.startsWith('?') && Array.isArray(value)) as [string, OrderedXmlNode[]] | undefined;
+}
+const isObject = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
+const xmlSpace = '[ \\t\\r\\n]';
+const xmlEquals = `${xmlSpace}*=${xmlSpace}*`;
+// XML 1.0 declaration order/duplicates cannot be recovered from grouped attributes.
+// Encoding syntax is checked here; the supported UTF-8 value is checked below.
+const xmlDeclaration = new RegExp(`^<\\?xml${xmlSpace}+version${xmlEquals}(?:"1\\.0"|'1\\.0')`
+  + `(?:${xmlSpace}+encoding${xmlEquals}(?:"[A-Za-z][A-Za-z0-9._-]*"|'[A-Za-z][A-Za-z0-9._-]*'))?`
+  + `(?:${xmlSpace}+standalone${xmlEquals}(?:"(?:yes|no)"|'(?:yes|no)'))?${xmlSpace}*\\?>`);
+
+/** An existing, unique XML wrapper is required; only an empty primitive can become a parent. */
+export function findXmlAttachment(parent: XmlAttachment | undefined, name: string): XmlAttachment | undefined {
+  if (!parent) return undefined;
+  const matches = parent.ordered.filter(node => orderedElement(node)?.[0] === name);
+  if (matches.length !== 1) return undefined;
+  const value = parent.grouped[name];
+  if (value !== '' && !isObject(value)) return undefined;
+  if (isObject(value) && (typeof value['#text'] === 'string' && value['#text'].trim()
+    || typeof value['#cdata'] === 'string' && value['#cdata'].trim())) return undefined;
+  const grouped = value === '' ? (parent.grouped[name] = {}) as XmlNode : value;
+  return { grouped, ordered: orderedElement(matches[0])![1] };
+}
+
+/** Decode once, retain physical evidence, and choose the element after any XML declaration/PI. */
+export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlAssemblyState): {
+  decoded: DecodedXml; name: string; grouped: unknown; ordered: OrderedXmlNode;
+} | undefined {
+  snapshot.operation.check(path);
+  const bytes = snapshot.readRaw(path);
+  if (!bytes) {
+    state.diagnostics.push({ code: 'UNREADABLE_PREVIEW_XML', path, message: 'The XML entry could not be read.' });
+    return undefined;
+  }
+  // Preview source offsets include a physical BOM and unchanged CRLF. Captured
+  // bytes were already charged; this decode only consumes the shared node budget.
+  const xmlFailure = (code: string, message: string): never => {
+    snapshot.operation.stop(createParseError(message, { code }), path);
+    throw new PreviewOperationError(snapshot.operation.failure!);
+  };
+  let content: string;
+  try { content = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes); }
+  catch { return xmlFailure('INVALID_PREVIEW_XML_ENCODING', 'Preview XML requires valid UTF-8 bytes.'); }
+  const result = snapshot.operation.decodeXml(content, path);
+  if (!result.success || !result.data) throw new PreviewOperationError(snapshot.operation.failure!);
+  const decoded = result.data;
+  let declarations = 0;
+  const inspectDeclarations = (nodes: OrderedXmlNode[]) => {
+    for (const node of nodes) {
+      snapshot.operation.check(path);
+      if (Object.keys(node).some(name => name.toLowerCase() === '?xml')) declarations++;
+      const element = orderedElement(node);
+      if (element) inspectDeclarations(element[1]);
+    }
+  };
+  // Ordered PI nodes distinguish reserved targets from text in CDATA/comments.
+  inspectDeclarations(decoded.ordered);
+  if (declarations && (declarations !== 1 || !xmlDeclaration.test(content.startsWith('\uFEFF') ? content.slice(1) : content))) {
+    return xmlFailure('INVALID_PREVIEW_XML_DECLARATION', 'Preview XML requires an XML 1.0 declaration at the start, with version, optional encoding, then optional standalone.');
+  }
+  // Use the shared parser's declaration metadata; byte transport is explicitly
+  // UTF-8, so another declared encoding cannot silently change project content.
+  const declaration = decoded.ordered.find(node => '?xml' in node)?.[':@'] as XmlNode | undefined;
+  const encoding = declaration?.['@_encoding'];
+  if (encoding !== undefined && (typeof encoding !== 'string' || encoding.toUpperCase() !== 'UTF-8')) {
+    return xmlFailure('UNSUPPORTED_PREVIEW_XML_ENCODING', 'Preview XML supports only an omitted encoding or a UTF-8 declaration.');
+  }
+  const roots = decoded.ordered.filter(node => orderedElement(node));
+  if (roots.length !== 1) {
+    state.diagnostics.push({ code: 'INVALID_PREVIEW_XML_ROOT', path, message: 'A split XML entry requires exactly one element root.' });
+    return undefined;
+  }
+  state.files.set(path, decoded);
+  let index = 0;
+  const visit = (nodes: OrderedXmlNode[]) => {
+    for (const node of nodes) {
+      snapshot.operation.check(path);
+      const element = orderedElement(node);
+      if (!element) continue;
+      state.origins.set(node, Object.freeze({ path, sourceElement: decoded.sourceElements[index++] }));
+      visit(element[1]);
+    }
+  };
+  visit(decoded.ordered);
+  const name = orderedElement(roots[0])![0];
+  return { decoded, name, grouped: decoded.xml[name], ordered: roots[0] };
+}
+
+/** Whole subtrees are appended to the explicit parent, retaining every grouped/ordered identity. */
+export function readXmlCollection(
+  snapshot: PreviewSnapshot,
+  entries: readonly { path: string }[],
+  parent: XmlAttachment | undefined,
+  state: XmlAssemblyState,
+): void {
+  const ordered = entries.map(({ path }) => {
+    snapshot.operation.check(path);
+    return { path, key: ordinalKey(path.slice(path.lastIndexOf('/') + 1, -4)) };
+  }).sort((left, right) => compareKeys(left.key, right.key));
+  for (const { path } of ordered) {
+    snapshot.operation.check(path);
+    if (!parent) {
+      state.diagnostics.push({ code: 'MISSING_PREVIEW_ATTACHMENT', path,
+        message: 'The detached XML entry has no unique valid collection parent in its descriptor.' });
+      continue;
+    }
+    const root = readXmlFile(snapshot, path, state);
+    if (!root) continue;
+    const previous = parent.grouped[root.name];
+    if (previous === undefined) parent.grouped[root.name] = root.grouped;
+    else if (Array.isArray(previous)) previous.push(root.grouped);
+    else parent.grouped[root.name] = [previous, root.grouped];
+    parent.ordered.push(root.ordered);
+  }
+}
