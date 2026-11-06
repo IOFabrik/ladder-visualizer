@@ -1,0 +1,108 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="AuthoredFBD" TargetType="Controller">
+  <Controller Name="AuthoredFBD" ProcessorType="1756-L85E">
+    <DataTypes />
+    <Modules />
+    <AddOnInstructionDefinitions />
+    <Tags>
+      <Tag Name="SharedBlock" TagType="Base" DataType="FBD_MATH" Constant="false" ExternalAccess="Read/Write">
+        <Data Format="Decorated">
+          <Structure DataType="FBD_MATH">
+            <DataValueMember Name="EnableIn" DataType="BOOL" Value="1" />
+            <DataValueMember Name="WrongControllerInput" DataType="DINT" Value="0" />
+            <DataValueMember Name="EnableOut" DataType="BOOL" Value="0" />
+            <DataValueMember Name="WrongControllerOutput" DataType="DINT" Value="0" />
+          </Structure>
+        </Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="Other" MainRoutineName="MainFBD">
+        <Description><![CDATA[Authored detached FBD context]]></Description>
+        <Tags>
+          <Tag Name="SharedBlock" TagType="Base" DataType="FBD_MATH" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <Structure DataType="FBD_MATH">
+                <DataValueMember Name="EnableIn" DataType="BOOL" Value="1" />
+                <DataValueMember Name="SourceA" DataType="DINT" Value="0" />
+                <DataValueMember Name="SourceB" DataType="DINT" Value="0" />
+                <DataValueMember Name="EnableOut" DataType="BOOL" Value="0" />
+                <DataValueMember Name="Dest" DataType="DINT" Value="0" />
+              </Structure>
+            </Data>
+          </Tag>
+        </Tags>
+        <Routines>
+          <Routine Name="MainFBD" Type="FBD">
+            <Description><![CDATA[Authored compact FBD topology]]></Description>
+            <FBDContent SheetSize="Tabloid - 11 x 17 in" SheetOrientation="Landscape">
+              <Sheet Number="1">
+                <Description>Authored context and scoped operands</Description>
+                <Block Type="ADD" ID="2" X="300" Y="100" Operand="SharedBlock" VisiblePins="SourceA SourceB Dest" HideDesc="false" />
+              </Sheet>
+            </FBDContent>
+          </Routine>
+        </Routines>
+      </Program>
+      <Program Name="ProcessSimulation" MainRoutineName="MainFBD">
+        <Description><![CDATA[Authored detached FBD context]]></Description>
+        <Tags>
+          <Tag Name="FinalOutput" TagType="Base" DataType="REAL" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="REAL" Value="0" />
+            </Data>
+          </Tag>
+          <Tag Name="FlowInput" TagType="Base" DataType="REAL" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="REAL" Value="0" />
+            </Data>
+          </Tag>
+          <Tag Name="LimitBlock" TagType="Base" DataType="HL_LIMIT" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <Structure DataType="HL_LIMIT">
+                <DataValueMember Name="EnableIn" DataType="BOOL" Value="1" />
+                <DataValueMember Name="In" DataType="REAL" Value="0" />
+                <DataValueMember Name="HighLimit" DataType="REAL" Value="0" />
+                <DataValueMember Name="LowLimit" DataType="REAL" Value="0" />
+                <DataValueMember Name="EnableOut" DataType="BOOL" Value="0" />
+                <DataValueMember Name="Out" DataType="REAL" Value="0" />
+                <DataValueMember Name="HighAlarm" DataType="BOOL" Value="0" />
+                <DataValueMember Name="LowAlarm" DataType="BOOL" Value="0" />
+              </Structure>
+            </Data>
+          </Tag>
+          <Tag Name="SharedBlock" TagType="Base" DataType="FBD_MATH" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <Structure DataType="FBD_MATH">
+                <DataValueMember Name="EnableIn" DataType="BOOL" Value="1" />
+                <DataValueMember Name="SourceA" DataType="REAL" Value="0" />
+                <DataValueMember Name="SourceB" DataType="REAL" Value="0" />
+                <DataValueMember Name="EnableOut" DataType="BOOL" Value="0" />
+                <DataValueMember Name="Dest" DataType="REAL" Value="0" />
+              </Structure>
+            </Data>
+          </Tag>
+        </Tags>
+        <Routines>
+          <Routine Name="MainFBD" Type="FBD">
+            <Description><![CDATA[Authored compact FBD topology]]></Description>
+            <FBDContent SheetSize="Tabloid - 11 x 17 in" SheetOrientation="Landscape">
+              <Sheet Number="1">
+                <Description>Authored context and scoped operands</Description>
+                <IRef ID="0" X="80" Y="100" Operand="FlowInput" HideDesc="false" />
+                <Block Type="ADD" ID="2" X="300" Y="100" Operand="SharedBlock" VisiblePins="SourceA SourceB Dest" HideDesc="false" />
+                <Block Type="HLL" ID="4" X="520" Y="100" Operand="LimitBlock" VisiblePins="In Out HighAlarm LowAlarm" HideDesc="false" />
+                <Function Type="ADD" ID="6" X="300" Y="380" />
+                <ORef ID="9" X="800" Y="100" Operand="FinalOutput" HideDesc="false" />
+                <Wire FromID="0" ToID="2" ToParam="SourceA" />
+                <Wire FromID="2" FromParam="Dest" ToID="4" ToParam="In" />
+                <Wire FromID="4" FromParam="Out" ToID="9" />
+              </Sheet>
+            </FBDContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks />
+  </Controller>
+</RSLogix5000Content>
