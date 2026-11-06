@@ -1,8 +1,8 @@
-import { L5X_SOURCE_ATTRIBUTES } from '../../../../l5x/l5x-types';
+import { L5X_SOURCE_ATTRIBUTES, readSourceAttributes } from '../../../../l5x/l5x-types';
 import type { OrderedXmlNode, XmlNode } from '../../../../l5x/read-xml';
 import type { PreviewSnapshot } from '../../../inventory';
 import type { PreviewLayoutEntry } from '../../layout';
-import { projectInlineValues, readRootAttributes } from '../read-root-attributes';
+import { readRootAttributes } from '../read-root-attributes';
 import { restoreStructuredText } from './structured-text';
 import {
   findXmlChild, readXmlCollection,
@@ -43,9 +43,12 @@ function restoreRllNumbers(snapshot: PreviewSnapshot, root: XmlFileRoot, state: 
       if (origin.sourceElement.attributes.xmlns ?? namespace) continue;
       const restoredNumber = String(number++);
       const grouped = isObject(original) ? original : original === '' ? {} : { '#text': original };
-      // Empty/text leaves acquire an object to carry Number. Capture their
-      // original attributes just as the decoder already did for object leaves.
-      if (!isObject(original)) Object.defineProperty(grouped, L5X_SOURCE_ATTRIBUTES, { value: origin.sourceElement.attributes });
+      // Empty/text leaves acquire an object to carry Number. Both views use
+      // native logical attributes; the origin keeps the physical declaration.
+      const nativeAttributes = { Number: restoredNumber, ...Object.fromEntries(
+        Object.entries(readSourceAttributes(rung[':@'])).filter(([key]) => key !== 'Number')) };
+      if (!isObject(original)) Object.defineProperty(grouped, L5X_SOURCE_ATTRIBUTES, { value: nativeAttributes });
+      else Object.assign(readSourceAttributes(grouped), nativeAttributes);
       const attributes = Object.entries(grouped).filter(([key]) => key.startsWith('@_') && key !== '@_Number');
       for (const key of Object.keys(grouped)) if (key.startsWith('@_')) delete grouped[key];
       grouped['@_Number'] = restoredNumber;
@@ -54,6 +57,7 @@ function restoreRllNumbers(snapshot: PreviewSnapshot, root: XmlFileRoot, state: 
       else groupedBody.Rung = grouped;
       rung[':@'] = { '@_Number': restoredNumber, ...Object.fromEntries(
         Object.entries((rung[':@'] ?? {}) as XmlNode).filter(([key]) => key !== '@_Number')) };
+      Object.defineProperty(rung[':@'], L5X_SOURCE_ATTRIBUTES, { value: nativeAttributes });
       state.origins.set(rung, Object.freeze({ ...origin, derivedAttributes: Object.freeze(['Number']) }));
     }
   }
@@ -65,7 +69,7 @@ export function readRoutines(snapshot: PreviewSnapshot, owner: PreviewRoutineOwn
   const sidecars = owner.entries.filter(entry => entry.role === 'structured-text' && entry.owner?.directory === owner.directory);
   if (!entries.length && !sidecars.length) return;
   const parent = findXmlChild(owner.attachment, 'Routines');
-  readXmlCollection(snapshot, entries, parent, state, roots => {
+  readXmlCollection(snapshot, entries, parent, state, 5, roots => {
     const accepted = roots.filter(root => {
       snapshot.operation.check(root.path);
       // XElement.Load/save also changes the existing parser's supported Name view.
@@ -75,7 +79,6 @@ export function readRoutines(snapshot: PreviewSnapshot, owner: PreviewRoutineOwn
           message: 'The routine metadata attributes cannot be interpreted safely.' });
         return false;
       }
-      projectInlineValues(root, snapshot, 5);
       restoreRllNumbers(snapshot, root, state);
       return true;
     });

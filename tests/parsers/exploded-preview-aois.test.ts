@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { openExplodedPreview, parseDocumentString, type ParseResult, type PlcDocument } from '../../src';
+import { openedPreviewStates } from '../../src/parsers/exploded-preview/open-exploded-preview';
 
 const root = 'RSLogix5000Content', skeleton = `${root}/${root}.xml`, optionsPath = `${root}/export-options.yaml`;
 const options = 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n';
@@ -90,9 +91,17 @@ describe('public exploded AOI owner assembly', () => {
     expect(actual.resources.map(resource => resource.data)).toEqual(expected.resources.map(resource => resource.data));
     expect(revision.parseResult.status).toBe(native.status);
     expect(revision.parseResult.warnings?.map(item => item.code)).toEqual(native.warnings?.map(item => item.code));
-    const preserved = actual.sourceElements!.find(header => header.name === element && header.attributes[attribute] === physical)!;
+    // Native load/save canonicalizes logical headers too; original spellings
+    // belong to the retained file and its physical origins.
+    expect(comparable(revision.parseResult)).toEqual(comparable(native));
+    const state = openedPreviewStates.get(revision)!;
+    const preserved = state.assembly!.files.get(path)!.sourceElements.find(header => header.name === element && header.attributes[attribute] === physical)!;
     expect(preserved).toBeDefined();
-    expect(revision.resolveSource(preserved.sourcePath)[0]).toMatchObject({ filePath: path });
+    const [logicalPath, origin] = [...state.origins!].find(([, item]) => !('kind' in item) && item.path === path && item.sourceElement === preserved)!;
+    expect('kind' in origin ? undefined : origin.sourceElement.attributes[attribute]).toBe(physical);
+    expect(revision.resolveSource(logicalPath)[0]).toMatchObject({ filePath: path, sourcePath: preserved.sourcePath });
+    const ordered = [...state.assembly!.origins].find(([, item]) => item.sourceElement === preserved)![0];
+    expect((ordered[':@'] as Record<string, unknown>)[`@_${attribute}`]).toBe(physical);
     expect(revision.readRaw(path)).toEqual(encode(files[path]));
   });
 

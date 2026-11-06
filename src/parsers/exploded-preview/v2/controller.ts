@@ -37,7 +37,7 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
         state.diagnostics.push({ code: 'MISSING_PREVIEW_SKELETON', path: `${V2_LAYOUT.root}/${V2_LAYOUT.root}.xml`,
           message: 'The v2 preview requires its controller skeleton.' });
       } else {
-        const file = readXmlFile(snapshot, skeleton.path, state);
+        const file = readXmlFile(snapshot, skeleton.path, state, 0);
         decoded = file?.decoded;
         const root = file?.name === V2_LAYOUT.root
           ? findXmlAttachment({ grouped: file.decoded.xml, ordered: file.decoded.ordered }, V2_LAYOUT.root, { materializeEmpty: false }) : undefined;
@@ -50,7 +50,7 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
         if (!entries.length) continue;
         const parent = findXmlChild(controller, name);
         if (name === 'Modules') readModules(snapshot, entries, parent, state);
-        else readXmlCollection(snapshot, entries, parent, state);
+        else readXmlCollection(snapshot, entries, parent, state, 3);
       }
       if (layout.entries.some(entry => entry.owner?.kind === 'program')) {
         programs = readOwners(snapshot, layout.entries, findXmlChild(controller, 'Programs'), state, 'program');

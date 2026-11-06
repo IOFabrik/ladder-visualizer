@@ -69,6 +69,12 @@ CDATA segments: defaults are 2,048 files including the manifest, 10 MiB of sourc
 100,000 nodes and depth 64. Limits can be configured without treating an abort as
 an empty project.
 
+Assembly applies the producer’s XML load/save value rules to normalized fields,
+preserved subtrees and logical `sourceElements` headers. Character references are
+interpreted once and literal attribute whitespace is normalized. Physical origins
+and `readRaw` still identify the original files and spellings; captured
+`encodedData` payloads and wrapper attributes also remain physical evidence.
+
 [ST origins](#structured-text-boundary) identify the physical sidecar's one-based
 line and exact edit variant; normalized line numbers restart at zero per body.
 Resolve `stContent.N.text` for that line, and the whole routine for its XML
