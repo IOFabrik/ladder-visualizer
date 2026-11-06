@@ -225,6 +225,39 @@ locations and metadata files produce empty lookup results. IDs and logical paths
 belong to the opened revision; opening another revision leaves its existing raw
 bytes and lookups intact.
 
+Compare an explicit pair of opened revisions synchronously, including revisions
+with different source ACD digests:
+
+```ts
+import { compareExplodedPreviews, type ExplodedPreviewRevision } from 'ladder-visualizer';
+
+function comparePair(previous: ExplodedPreviewRevision, current: ExplodedPreviewRevision) {
+  const comparison = compareExplodedPreviews(previous, current);
+  const affected = comparison.affectedRoutines[0];
+  const selection = affected?.current ?? affected?.previous;
+  const revision = affected?.current ? comparison.current : comparison.previous;
+  const origin = selection && revision.resolveSource(selection.routine.sourcePath)[0];
+  const original = origin && revision.readRaw(origin.filePath);
+  return { comparison, original };
+}
+```
+
+`typed` and `coverage` describe supported normalized changes. `projectFiles`
+compares original bytes independently, while `metadataFiles` contains
+`manifest.json`, `export-options.yaml` and `.gitattributes` changes. BOMs, line
+endings and packaging edits can change bytes with zero typed changes.
+`source.fidelity` is `bytes`; unavailable
+inventory evidence is explicit in `unavailable` and side-tagged `diagnostics`.
+Physical path matching across revisions is case-sensitive.
+
+`affectedRoutines` retains each RoutineDiff and its original program/AOI owner and
+routine resources on the available sides, in diff traversal order. Resolve its
+`routine.sourcePath` through that same revision to open the original XML. Failed
+opens remain unavailable for typed comparison; their readable originals and the
+healthy revision remain accessible. Comparison never reparses either side, and
+`coverage.complete` remains false: these results do not certify whole-project
+equivalence or Studio importability.
+
 ## L5X input safety
 
 L5X parsing rejects XML `DOCTYPE` declarations and custom entities. Built-in
