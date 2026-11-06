@@ -15,6 +15,9 @@
 // Core diff function
 export { diffControllers } from './diffControllers';
 export { diffDocuments } from './diffDocuments';
+export { compareExplodedPreviews } from './compareExplodedPreviews';
+export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide } from './compareExplodedPreviews';
+export type { PreviewFileChange, PreviewFilePair, PreviewFileEvidence, PreviewFileDiagnostic } from './diffPreviewFiles';
 export type {
   DocumentRevisionInput,
   DocumentRevision,
