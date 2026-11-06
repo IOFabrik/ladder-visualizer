@@ -5,7 +5,7 @@ license. They contain no private sample, SDK export or ACD content. They exercis
 the native XML load/save value semantics of exploded preview assembly, without
 claiming Studio importability or runtime logic correctness.
 
-`cases.json` contains eleven independent cases. Each has an `id` and two flat
+`cases.json` contains twelve independent cases. Each has an `id` and two flat
 path-to-UTF-8-text maps, `files` and `literalFiles`. The maps differ only in XML
 spellings that the pinned native producer treats equivalently. Both contain the
 v2 export options, controller skeleton and detached definitions needed for the
@@ -25,6 +25,7 @@ they do not require .NET, native producer assemblies or private checkouts.
 | `inherited-space-preserve` | Controller/program `xml:space="preserve"` inherited across detached file boundaries, with comment-only and empty-CDATA default data |
 | `opaque-wrapper-values` | AOI/routine EncodedData wrapper and descendant attributes, ordinary payload references, unchanged numeric-looking CDATA payload |
 | `supported-configuration-values` | Axis, CoordinateSystem, MotionGroup and Message parameter maps, including outside spaces and XML attribute whitespace |
+| `xml-whitespace-boundaries` | Literal/numeric NBSP and U+2003, comment boundaries, ordinary XML space/tab/LF/CR, interior CR and retained CDATA in scalar/default/structured data |
 
 The 68 `physicalAttributes` declarations name the original `filePath`, physical
 SAX `sourcePath`, final `logicalPath`, attribute and physical decoded value. Their
@@ -46,7 +47,7 @@ The goldens were generated using actual `L5xImploder.Implode`, loaded v2 options
 `L5xDefaultConfig.DefaultConfig` and `PersistenceServiceFactory.Create`. The
 generator materializes the two maps in independent temporary directories, invokes
 the producer for each, requires byte-identical outputs and saves one golden per
-case. `oracles/native-results.json` records all 22 actual output hashes. An
+case. `oracles/native-results.json` records all 24 actual output hashes. An
 independent XML occurrence-path check verified that all declared logical paths
 exist in those goldens.
 
@@ -58,8 +59,8 @@ No compiled producer code is redistributed.
 
 Input and result hashes:
 
-- `cases.json`: `08d2a7e757897e06123c89b49713d63b8254daf9b7d22c5cb90b6ec6e80418f7`
-- `oracles/native-results.json`: `320bf89b0943df6341febcf37bbb3e112efc6873f45f2515d507f9d5616b4eae`
+- `cases.json`: `4168638719c40f7799e65c44d53cb145f6b1728a217a27cbcfeb0759fab92d76`
+- `oracles/native-results.json`: `b8214dcd6c4525c9c1d2723f84aff099a17308a5cf967d63e34f7a5fd14ec02e`
 
 | Golden | SHA-256 |
 | --- | --- |
@@ -74,6 +75,21 @@ Input and result hashes:
 | `inherited-space-preserve.L5X` | `fb123faf89422fe951a1d836935219c449a138103af76d25ae54355be32595fe` |
 | `opaque-wrapper-values.L5X` | `97f1c8fc9ef67f3732fd7220ba0fdd7aca1fca91a8dd18ea4f5b241156943aab` |
 | `supported-configuration-values.L5X` | `b8f1e37a4be1cad1a02282fb9b062a5f3cefa84cdb7ec93eec4e49827b0aa2ce` |
+| `xml-whitespace-boundaries.L5X` | `bdef11737440424b16cf07339e26d0cfb7542e4300188320ce26acdbc794dfc7` |
+
+The whitespace ensemble distinguishes XML whitespace (space, tab, LF and CR)
+from other Unicode whitespace. Native output keeps NBSP and U+2003 as meaningful
+scalar text while removing ordinary XML-whitespace-only text. Its controller
+`UnicodeLiteralNbsp`, `UnicodeNumericNbsp` and `CdataNbsp` values contain one NBSP;
+`UnicodeEmSpace` contains U+2003. `UnicodeCommentNbsp` contains LF, twelve spaces
+and NBSP because native serialization indents before its comment. `XmlSpace`,
+`XmlTab`, `XmlLf` and `XmlCr` have no scalar value. `XmlCommentTab` contains LF,
+twelve spaces, LF and ten spaces, reflecting native comment-only formatting.
+`XmlInteriorCr` becomes `A\nB`, and `CdataWhitespace` retains ` \t\n\n `.
+Program `P` parameter `Param` default data contains LF, sixteen spaces and NBSP;
+local `Loc` default data contains U+2003. Program Tag `Ptag` has structure members
+`Input` (NBSP), `XmlSpace` (absent value) and `Cdata` (` \t\n `). These are native
+output observations, not trimming rules applied by the fixture comparator.
 
 To regenerate, set `fixture_dir` to this absolute directory and
 `vendor_assembly_dir` to the directory containing the pinned DLL and its
@@ -88,6 +104,6 @@ dotnet run --project "$fixture_dir/Generate.csproj" \
   -p:BaseOutputPath="$generation_dir/bin/" -- "$fixture_dir"
 ```
 
-Expected output: `Generated 22 native sides; 11 equivalent pairs have identical native bytes.`
+Expected output: `Generated 24 native sides; 12 equivalent pairs have identical native bytes.`
 Review exact regenerated XML and hashes. The generator removes only its own
 temporary physical input directories.

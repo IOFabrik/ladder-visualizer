@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { compareExplodedPreviews, openExplodedPreview, parseDocumentString } from '../../src';
 import { openedPreviewStates } from '../../src/parsers/exploded-preview/open-exploded-preview';
 import { readXml } from '../../src/parsers/l5x/read-xml';
@@ -63,6 +63,7 @@ describe('native XML values across every preview attachment route', () => {
       expect(revision.parseResult.data!.encodedData).toContainEqual(expect.objectContaining({ sourcePath: opaque.logicalPath, payload: opaque.payload, attributes: opaque.attributes }));
     }
     for (const [path, text] of Object.entries(row.files)) expect(revision.readRaw(path)).toEqual(encode(text));
+    for (const [path, text] of Object.entries(row.literalFiles)) expect(literal.readRaw(path)).toEqual(encode(text));
     // XML spellings alone cannot fabricate a typed change. Physical byte groups
     // are intentionally independent and include the regenerated manifest.
     const comparison = compareExplodedPreviews(revision, literal);
@@ -70,6 +71,50 @@ describe('native XML values across every preview attachment route', () => {
     expect(comparison.typed!.summary.totalChanges).toBe(0);
     expect(comparison.typed!.controllerInfo.changes).toEqual([]);
     expect(comparison.affectedRoutines).toEqual([]);
+  });
+
+  describe('XML whitespace in decorated atomic text', () => {
+    let revision: Awaited<ReturnType<typeof openExplodedPreview>>;
+    beforeAll(async () => {
+      revision = await openExplodedPreview(source(cases.find(row => row.id === 'xml-whitespace-boundaries')!.files));
+      expect(revision.diagnostics).toEqual([]);
+    });
+
+    it.each([
+      ['UnicodeLiteralNbsp', '\u00a0'],
+      ['UnicodeNumericNbsp', '\u00a0'],
+      ['UnicodeCommentNbsp', '\n            \u00a0'],
+      ['UnicodeEmSpace', '\u2003'],
+      ['XmlSpace', undefined],
+      ['XmlTab', undefined],
+      ['XmlLf', undefined],
+      ['XmlCr', undefined],
+      ['XmlCommentTab', '\n            \n          '],
+      ['XmlInteriorCr', 'A\nB'],
+      ['CdataNbsp', '\u00a0'],
+      ['CdataWhitespace', ' \t\n\n '],
+    ])('retains actual native scalar text for %s', (name, value) => {
+      const tag = revision.parseResult.data!.resources.find(row => row.kind === 'tag' && row.data.name === name)!;
+      if (tag.kind !== 'tag') throw new Error('Missing scalar Tag');
+      const atomic = tag.data.data![0].values[0];
+      expect(atomic.kind).toBe('atomic');
+      if (value === undefined) expect(atomic).not.toHaveProperty('value');
+      else expect(atomic).toHaveProperty('value', value);
+      expect(revision.resolveSource(tag.id)[0]).toMatchObject({ filePath: `RSLogix5000Content/Tags/${name}.xml`, sourcePath: '/Tag', derived: false });
+    });
+
+    it('uses the same XML whitespace rule in parameter/local defaults and structure members', () => {
+      const program = revision.parseResult.data!.resources.find(row => row.kind === 'program' && row.data.name === 'P')!;
+      if (program.kind !== 'program') throw new Error('Missing Program');
+      expect(program.data.parameters.find(row => row.name === 'Param')!.defaultData!.values[0]).toHaveProperty('value', '\n                \u00a0');
+      expect(program.data.localTags.find(row => row.name === 'Loc')!.defaultData![0].values[0]).toHaveProperty('value', '\u2003');
+      const tag = program.data.tags.find(row => row.name === 'Ptag')!;
+      const structure = tag.data![0].values[0];
+      if (structure.kind !== 'structure') throw new Error('Missing structure');
+      expect(structure.members.find(row => row.name === 'Input')).toHaveProperty('value', '\u00a0');
+      expect(structure.members.find(row => row.name === 'XmlSpace')).not.toHaveProperty('value');
+      expect(structure.members.find(row => row.name === 'Cdata')).toHaveProperty('value', ' \t\n ');
+    });
   });
 
   it('leaves the established single-file decoder spelling contract unchanged', () => {

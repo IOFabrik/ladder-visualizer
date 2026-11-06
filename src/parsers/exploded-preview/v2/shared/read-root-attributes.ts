@@ -66,8 +66,8 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
   const flushRaw = (target: Target | undefined) => {
     if (!target?.atomic) return;
     const text = target.rawText.join('').replace(/\r\n?/g, '\n');
-    // Native Load drops ordinary whitespace-only nodes, except xml:space.
-    if (text && (target.preserveSpace || text.trim())) { target.raw.push(text); target.mixed = true; }
+    // Native Load drops only XML whitespace (space/tab/CR/LF), except xml:space.
+    if (text && (target.preserveSpace || /[^ \t\r\n]/.test(text))) { target.raw.push(text); target.mixed = true; }
     target.rawText = [];
   };
   const indent = (target: Target, depth: number) => {

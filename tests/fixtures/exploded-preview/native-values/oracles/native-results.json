@@ -110,6 +110,16 @@
       "id": "supported-configuration-values",
       "side": "literalFiles",
       "sha256": "b8f1e37a4be1cad1a02282fb9b062a5f3cefa84cdb7ec93eec4e49827b0aa2ce"
+    },
+    {
+      "id": "xml-whitespace-boundaries",
+      "side": "files",
+      "sha256": "bdef11737440424b16cf07339e26d0cfb7542e4300188320ce26acdbc794dfc7"
+    },
+    {
+      "id": "xml-whitespace-boundaries",
+      "side": "literalFiles",
+      "sha256": "bdef11737440424b16cf07339e26d0cfb7542e4300188320ce26acdbc794dfc7"
     }
   ]
 }
