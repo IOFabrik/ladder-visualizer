@@ -1,0 +1,75 @@
+[
+  {
+    "id": "exact-case-spaces",
+    "files": {
+      "a-case-mismatch": "<Module Name=\"CaseChild\" ParentModule=\"root\" />",
+      "z-space-root": "<Module Name=\" Root \" ParentModule=\" Root \" />",
+      "b-space-match": "<Module Name=\"SpaceChild\" ParentModule=\" Root \" />",
+      "c-space-mismatch": "<Module Name=\"NearChild\" ParentModule=\"Root \" />",
+      "y-root": "<Module Name=\"Root\" ParentModule=\"Root\" />"
+    }
+  },
+  {
+    "id": "literal-tab-versus-space",
+    "files": {
+      "z-root": "<Module Name=\"Root\tPart\" ParentModule=\"Root\tPart\" />",
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root Part\" />"
+    }
+  },
+  {
+    "id": "literal-crlf-versus-space",
+    "files": {
+      "z-root": "<Module Name=\"Root\r\nPart\" ParentModule=\"Root\r\nPart\" />",
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root Part\" />"
+    }
+  },
+  {
+    "id": "numeric-tab-reference-match",
+    "files": {
+      "z-root": "<Module Name=\"Root&#x9;Part\" ParentModule=\"Root&#x9;Part\" />",
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root&#9;Part\" />"
+    }
+  },
+  {
+    "id": "numeric-lf-versus-literal-lf",
+    "files": {
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root\nPart\" />",
+      "z-root": "<Module Name=\"Root&#10;Part\" ParentModule=\"Root&#10;Part\" />"
+    }
+  },
+  {
+    "id": "escaped-numeric-tab-reference",
+    "files": {
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root&#9;Part\" />",
+      "z-root": "<Module Name=\"Root&amp;#9;Part\" ParentModule=\"Root&amp;#9;Part\" />"
+    }
+  },
+  {
+    "id": "escaped-numeric-letter-reference",
+    "files": {
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root&#x41;Part\" />",
+      "z-root": "<Module Name=\"Root&amp;#x41;Part\" ParentModule=\"Root&amp;#x41;Part\" />"
+    }
+  },
+  {
+    "id": "numeric-cr-reference-match",
+    "files": {
+      "z-root": "<Module Name=\"Root&#xD;Part\" ParentModule=\"Root&#xD;Part\" />",
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root&#13;Part\" />"
+    }
+  },
+  {
+    "id": "numeric-letter-versus-literal",
+    "files": {
+      "z-root": "<Module Name=\"R&#x6f;ot\" ParentModule=\"R&#111;ot\" />",
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root\" />"
+    }
+  },
+  {
+    "id": "predefined-versus-numeric-amp",
+    "files": {
+      "z-root": "<Module Name=\"Root&amp;Part\" ParentModule=\"Root&#x26;Part\" />",
+      "a-child": "<Module Name=\"Child\" ParentModule=\"Root&#38;Part\" />"
+    }
+  }
+]

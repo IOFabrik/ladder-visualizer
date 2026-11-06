@@ -2,6 +2,7 @@ import type { DecodedXml, OrderedXmlNode } from '../../l5x/read-xml';
 import type { PreviewDiagnostic, PreviewSnapshot } from '../inventory';
 import { PreviewOperationError } from '../operation';
 import { V2_LAYOUT, type PreviewLayout } from './layout';
+import { readModules } from './modules';
 import {
   findXmlAttachment, readXmlCollection, readXmlFile,
   type XmlAssemblyState, type XmlAttachment, type XmlFileOrigin,
@@ -37,9 +38,11 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
         if (file && !controller) state.diagnostics.push({ code: 'INVALID_PREVIEW_SKELETON', path: skeleton.path,
           message: 'The skeleton requires one RSLogix5000Content/Controller attachment path.' });
       }
-      for (const name of ['DataTypes', 'AlarmDefinitions', 'Tags', 'Tasks', 'Trends', 'DataLogs'] as const) {
+      for (const name of ['DataTypes', 'Modules', 'AlarmDefinitions', 'Tags', 'Tasks', 'Trends', 'DataLogs'] as const) {
         const entries = layout.entries.filter(entry => entry.role === 'collection' && entry.collection === name && !entry.owner);
-        readXmlCollection(snapshot, entries, findXmlAttachment(controller, name), state);
+        const parent = findXmlAttachment(controller, name);
+        if (name === 'Modules') readModules(snapshot, entries, parent, state);
+        else readXmlCollection(snapshot, entries, parent, state);
       }
       snapshot.operation.check();
     }
