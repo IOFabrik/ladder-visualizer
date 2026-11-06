@@ -1,0 +1,137 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetType="Routine" TargetName="Logic" TargetCount="1" ContainsContext="true">
+  <Controller Name="NativeValues" ProcessorType="1756-L73">
+    <Description>Controller literal</Description>
+    <DataTypes>
+      <DataType Name="NativeType" Family="NoFamily" Class="User">
+        <Description>Type literal</Description>
+        <Members>
+          <Member Name="Input" DataType="DINT" Dimension="0" Radix="Decimal" Hidden="false" ExternalAccess="Read/Write" />
+        </Members>
+      </DataType>
+    </DataTypes>
+    <Modules>
+      <Module Name="Local" CatalogNumber="1756-L73" ParentModule="Local" ParentModPortId="1">
+        <Ports>
+          <Port Id="1" Address="0" Type="ICP" Upstream="false" />
+        </Ports>
+        <Vendor Marker="A B C">Text 7</Vendor>
+      </Module>
+    </Modules>
+    <AddOnInstructionDefinitions>
+      <AddOnInstructionDefinition Name="InlineAoi">
+        <Parameters>
+          <Parameter Name="Input" TagType="Base" DataType="DINT" Usage="Input" Required="true" Visible="true">
+            <DefaultData Format="Decorated">
+              <DataValue DataType="DINT" Value="7" />
+            </DefaultData>
+          </Parameter>
+        </Parameters>
+        <LocalTags>
+          <LocalTag Name="AoiLocal" DataType="DINT" Radix="Decimal">
+            <DefaultData Format="Decorated">
+              <DataValue DataType="DINT" Value="7" />
+            </DefaultData>
+          </LocalTag>
+        </LocalTags>
+        <Routines />
+      </AddOnInstructionDefinition>
+      <AddOnInstructionDefinition Name="OpaqueOwner">
+        <Parameters />
+        <LocalTags />
+        <Routines>
+          <EncodedData Use="Target" Name="Protected" EncodedType="Routine" EncryptionConfig="7">
+            <Config Value="7" Marker="A B" />7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData>
+        </Routines>
+      </AddOnInstructionDefinition>
+    </AddOnInstructionDefinitions>
+    <Tags>
+      <Tag Name="InlineC" TagType="Base" DataType="DINT">
+        <Data Format="Decorated">
+          <DataValue DataType="DINT" Radix="Decimal" Value="7" />
+        </Data>
+      </Tag>
+      <Tag Name="Ctag" TagType="Base" DataType="BOOL">
+        <Description>Controller tag literal</Description>
+        <Data Format="Decorated">
+          <DataValue DataType="BOOL" Radix="Decimal" Value="1" />
+        </Data>
+        <Vendor Marker="A B C">Text 7</Vendor>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="InlineP">
+        <Tags />
+        <Routines />
+      </Program>
+      <Program Name="P" MainRoutineName="Logic">
+        <Description>Program literal</Description>
+        <Parameters>
+          <Parameter Name="Param" TagType="Base" DataType="DINT" Usage="Input">
+            <DefaultData Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="7" />
+            </DefaultData>
+          </Parameter>
+        </Parameters>
+        <LocalTags>
+          <LocalTag Name="Loc" DataType="DINT" Radix="Decimal">
+            <DefaultData Format="Decorated">
+              <DataValue DataType="DINT" Value="7" />
+            </DefaultData>
+          </LocalTag>
+        </LocalTags>
+        <Tags>
+          <Tag Name="InlinePTag" TagType="Base" DataType="DINT">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="7" />
+            </Data>
+          </Tag>
+          <Tag Name="Ptag" TagType="Base" DataType="NativeType">
+            <Data Format="Decorated">
+              <Structure DataType="NativeType">
+                <DataValueMember Name="Input" DataType="DINT" Radix="Decimal" Value="7" />
+              </Structure>
+            </Data>
+          </Tag>
+        </Tags>
+        <Routines>
+          <Routine Name="Logic" Type="RLL">
+            <RLLContent>
+              <Rung Number="0" Type="N">
+                <Text>XIC(Ctag)OTE(Ptag.Input);</Text>
+              </Rung>
+            </RLLContent>
+            <EncodedData Name="Protected" EncodedType="Routine" EncryptionConfig="7">
+              <Config Value="7" Marker="A B" />7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks>
+      <Task Name="MainTask" Type="CONTINUOUS" Priority="10" Watchdog="500">
+        <ScheduledPrograms>
+          <ScheduledProgram Name="P" />
+        </ScheduledPrograms>
+        <Vendor Marker="A B C" />
+      </Task>
+    </Tasks>
+    <Trends>
+      <Trend Name="Trace">
+        <Pens>
+          <Pen Name="Pen" Tag="Ctag" Color="7" />
+        </Pens>
+        <Description>Trend literal</Description>
+      </Trend>
+    </Trends>
+    <AlarmDefinitions>
+      <AlarmDefinition Name="Alarm">
+        <Vendor Code="7">Alarm 7</Vendor>
+      </AlarmDefinition>
+    </AlarmDefinitions>
+    <DataLogs>
+      <DataLog Name="Log">
+        <Vendor Code="7">Log 7</Vendor>
+      </DataLog>
+    </DataLogs>
+  </Controller>
+</RSLogix5000Content>

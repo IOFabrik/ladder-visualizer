@@ -960,5 +960,521 @@
       "RSLogix5000Content/Tags/CdataWhitespace.xml": "<Tag Name=\"CdataWhitespace\" TagType=\"Base\" DataType=\"STRING\"><Data Format=\"Decorated\"><DataValue DataType=\"STRING\"><![CDATA[ \t\n\r ]]></DataValue></Data></Tag>"
     },
     "physicalAttributes": []
+  },
+  {
+    "id": "opaque-identity-values",
+    "files": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Controller\" TargetName=\"NativeValues\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Pro&#116;ected\" EncodedType=\"Ro&#117;tine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><EncodedData Name=\"Pro&#116;ected\" EncodedType=\"Ro&#117;tine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routines></AddOnInstructionDefinition>"
+    },
+    "literalFiles": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Controller\" TargetName=\"NativeValues\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><EncodedData Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routines></AddOnInstructionDefinition>"
+    },
+    "physicalAttributes": [
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "EncodedType",
+        "value": "Ro&#117;tine"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncodedType",
+        "value": "Ro&#117;tine"
+      }
+    ],
+    "physicalOpaque": [
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Ro&#117;tine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Ro&#117;tine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      }
+    ]
+  },
+  {
+    "id": "decoded-opaque-identity",
+    "files": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Controller\" TargetName=\"NativeValues\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Pro&#116;ected\" EncodedType=\"Ro&#117;tine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><Routine Name=\"Protected\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine></Routines></AddOnInstructionDefinition>"
+    },
+    "literalFiles": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Controller\" TargetName=\"NativeValues\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><Routine Name=\"Protected\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine></Routines></AddOnInstructionDefinition>"
+    },
+    "physicalAttributes": [
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncodedType",
+        "value": "Ro&#117;tine"
+      }
+    ],
+    "physicalOpaque": [
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Ro&#117;tine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      }
+    ]
+  },
+  {
+    "id": "opaque-target-name-use",
+    "files": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Routine\" TargetName=\"Logic\" TargetCount=\"1\" ContainsContext=\"true\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Pro&#116;ected\" EncodedType=\"Routine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><EncodedData Use=\"Tar&#103;et\" Name=\"Pro&#116;ected\" EncodedType=\"Routine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routines></AddOnInstructionDefinition>"
+    },
+    "literalFiles": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Routine\" TargetName=\"Logic\" TargetCount=\"1\" ContainsContext=\"true\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><EncodedData Use=\"Target\" Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routines></AddOnInstructionDefinition>"
+    },
+    "physicalAttributes": [
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "Use",
+        "value": "Tar&#103;et"
+      }
+    ],
+    "physicalOpaque": [
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Use": "Tar&#103;et",
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Use": "Target",
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      }
+    ]
+  },
+  {
+    "id": "opaque-target-name-type-use",
+    "files": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Routine\" TargetName=\"Protected\" TargetCount=\"1\" ContainsContext=\"true\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Pro&#116;ected\" EncodedType=\"Ro&#117;tine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><EncodedData Use=\"Tar&#103;et\" Name=\"Pro&#116;ected\" EncodedType=\"Ro&#117;tine\" EncryptionConfig=\"&#55;\"><Config Value=\"&#55;\" Marker=\"A\tB\"/>&#55;<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routines></AddOnInstructionDefinition>"
+    },
+    "literalFiles": {
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/RSLogix5000Content.xml": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetType=\"Routine\" TargetName=\"Protected\" TargetCount=\"1\" ContainsContext=\"true\"><Controller Name=\"NativeValues\" ProcessorType=\"1756-L73\"><Description>Controller literal</Description><DataTypes/><Modules/><AddOnInstructionDefinitions><AddOnInstructionDefinition Name=\"InlineAoi\"><Parameters><Parameter Name=\"Input\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\" Required=\"true\" Visible=\"true\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"AoiLocal\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Tags><Tag Name=\"InlineC\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Programs><Program Name=\"InlineP\"><Tags/><Routines/></Program></Programs><Tasks/><Trends/><AlarmDefinitions/><DataLogs/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/Tags/Ctag.xml": "<Tag Name=\"Ctag\" TagType=\"Base\" DataType=\"BOOL\"><Description>Controller tag literal</Description><Data Format=\"Decorated\"><DataValue DataType=\"BOOL\" Radix=\"Decimal\" Value=\"1\"/></Data><Vendor Marker=\"A B C\">Text 7</Vendor></Tag>",
+      "RSLogix5000Content/DataTypes/NativeType.xml": "<DataType Name=\"NativeType\" Family=\"NoFamily\" Class=\"User\"><Description>Type literal</Description><Members><Member Name=\"Input\" DataType=\"DINT\" Dimension=\"0\" Radix=\"Decimal\" Hidden=\"false\" ExternalAccess=\"Read/Write\"/></Members></DataType>",
+      "RSLogix5000Content/Modules/Local.xml": "<Module Name=\"Local\" CatalogNumber=\"1756-L73\" ParentModule=\"Local\" ParentModPortId=\"1\"><Ports><Port Id=\"1\" Address=\"0\" Type=\"ICP\" Upstream=\"false\"/></Ports><Vendor Marker=\"A B C\">Text 7</Vendor></Module>",
+      "RSLogix5000Content/Tasks/MainTask.xml": "<Task Name=\"MainTask\" Type=\"CONTINUOUS\" Priority=\"10\" Watchdog=\"500\"><ScheduledPrograms><ScheduledProgram Name=\"P\"/></ScheduledPrograms><Vendor Marker=\"A B C\"/></Task>",
+      "RSLogix5000Content/Trends/Trace.xml": "<Trend Name=\"Trace\"><Pens><Pen Name=\"Pen\" Tag=\"Ctag\" Color=\"7\"/></Pens><Description>Trend literal</Description></Trend>",
+      "RSLogix5000Content/AlarmDefinitions/Alarm.xml": "<AlarmDefinition Name=\"Alarm\"><Vendor Code=\"7\">Alarm 7</Vendor></AlarmDefinition>",
+      "RSLogix5000Content/DataLogs/Log.xml": "<DataLog Name=\"Log\"><Vendor Code=\"7\">Log 7</Vendor></DataLog>",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description>Program literal</Description><Parameters><Parameter Name=\"Param\" TagType=\"Base\" DataType=\"DINT\" Usage=\"Input\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></DefaultData></Parameter></Parameters><LocalTags><LocalTag Name=\"Loc\" DataType=\"DINT\" Radix=\"Decimal\"><DefaultData Format=\"Decorated\"><DataValue DataType=\"DINT\" Value=\"7\"/></DefaultData></LocalTag></LocalTags><Tags><Tag Name=\"InlinePTag\" TagType=\"Base\" DataType=\"DINT\"><Data Format=\"Decorated\"><DataValue DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Data></Tag></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Tags/Ptag.xml": "<Tag Name=\"Ptag\" TagType=\"Base\" DataType=\"NativeType\"><Data Format=\"Decorated\"><Structure DataType=\"NativeType\"><DataValueMember Name=\"Input\" DataType=\"DINT\" Radix=\"Decimal\" Value=\"7\"/></Structure></Data></Tag>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text>XIC(Ctag)OTE(Ptag.Input);</Text></Rung></RLLContent><EncodedData Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml": "<AddOnInstructionDefinition Name=\"OpaqueOwner\"><Parameters/><LocalTags/><Routines><EncodedData Use=\"Target\" Name=\"Protected\" EncodedType=\"Routine\" EncryptionConfig=\"7\"><Config Value=\"7\" Marker=\"A B\"/>7<![CDATA[ &#55; &amp; <Tag/> ]]></EncodedData></Routines></AddOnInstructionDefinition>"
+    },
+    "physicalAttributes": [
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "Name",
+        "value": "Pro&#116;ected"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncryptionConfig",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Value",
+        "value": "&#55;"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]/Config[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]/Config[1]",
+        "attribute": "Marker",
+        "value": "A\tB"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "EncodedType",
+        "value": "Ro&#117;tine"
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "attribute": "EncodedType",
+        "value": "Ro&#117;tine"
+      },
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "attribute": "Use",
+        "value": "Tar&#103;et"
+      }
+    ],
+    "physicalOpaque": [
+      {
+        "filePath": "RSLogix5000Content/AddOnInstructionDefinitions/Protected/Protected.xml",
+        "sourcePath": "/AddOnInstructionDefinition/Routines[1]/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Use": "Tar&#103;et",
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Ro&#117;tine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Use": "Target",
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      },
+      {
+        "filePath": "RSLogix5000Content/Programs/P/Routines/Logic.xml",
+        "sourcePath": "/Routine/EncodedData[1]",
+        "logicalPath": "/RSLogix5000Content/Controller[1]/Programs[1]/Program[2]/Routines[1]/Routine[1]/EncodedData[1]",
+        "payload": "&#55; &#55; &amp; <Tag/> ",
+        "literalPayload": "7 &#55; &amp; <Tag/> ",
+        "attributes": {
+          "Name": "Pro&#116;ected",
+          "EncodedType": "Ro&#117;tine",
+          "EncryptionConfig": "&#55;"
+        },
+        "literalAttributes": {
+          "Name": "Protected",
+          "EncodedType": "Routine",
+          "EncryptionConfig": "7"
+        }
+      }
+    ]
   }
 ]

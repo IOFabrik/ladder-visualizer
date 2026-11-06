@@ -67,9 +67,15 @@ describe('native XML values across every preview attachment route', () => {
     // XML spellings alone cannot fabricate a typed change. Physical byte groups
     // are intentionally independent and include the regenerated manifest.
     const comparison = compareExplodedPreviews(revision, literal);
-    expect(comparison.coverage.typed).toBe('available');
-    expect(comparison.typed!.summary.totalChanges).toBe(0);
-    expect(comparison.typed!.controllerInfo.changes).toEqual([]);
+    const opaqueTarget = oracle.data!.targetIds.some(id => oracle.data!.encodedData.some(item => item.sourcePath === id));
+    expect(comparison.coverage.typed).toBe(opaqueTarget ? 'unavailable' : 'available');
+    if (opaqueTarget) {
+      expect(comparison.typed).toBeUndefined();
+      expect(comparison.coverage.limits).toContainEqual(expect.objectContaining({ code: 'OPAQUE_EXPORT_TARGET' }));
+    } else {
+      expect(comparison.typed!.summary.totalChanges).toBe(0);
+      expect(comparison.typed!.controllerInfo.changes).toEqual([]);
+    }
     expect(comparison.affectedRoutines).toEqual([]);
   });
 

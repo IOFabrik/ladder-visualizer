@@ -74,6 +74,7 @@ preserved subtrees and logical `sourceElements` headers. Character references ar
 interpreted once and literal attribute whitespace is normalized. Physical origins
 and `readRaw` still identify the original files and spellings; captured
 `encodedData` payloads and wrapper attributes also remain physical evidence.
+Target selection uses logical `Name`, `EncodedType` and `Use` values.
 
 [ST origins](#structured-text-boundary) identify the physical sidecar's one-based
 line and exact edit variant; normalized line numbers restart at zero per body.

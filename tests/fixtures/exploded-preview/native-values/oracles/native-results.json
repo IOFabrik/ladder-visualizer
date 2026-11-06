@@ -120,6 +120,46 @@
       "id": "xml-whitespace-boundaries",
       "side": "literalFiles",
       "sha256": "bdef11737440424b16cf07339e26d0cfb7542e4300188320ce26acdbc794dfc7"
+    },
+    {
+      "id": "opaque-identity-values",
+      "side": "files",
+      "sha256": "97f1c8fc9ef67f3732fd7220ba0fdd7aca1fca91a8dd18ea4f5b241156943aab"
+    },
+    {
+      "id": "opaque-identity-values",
+      "side": "literalFiles",
+      "sha256": "97f1c8fc9ef67f3732fd7220ba0fdd7aca1fca91a8dd18ea4f5b241156943aab"
+    },
+    {
+      "id": "decoded-opaque-identity",
+      "side": "files",
+      "sha256": "9a40e0a773e4858803c0555ea4d6f015018fc918ae438bcd12ab8090c3f81678"
+    },
+    {
+      "id": "decoded-opaque-identity",
+      "side": "literalFiles",
+      "sha256": "9a40e0a773e4858803c0555ea4d6f015018fc918ae438bcd12ab8090c3f81678"
+    },
+    {
+      "id": "opaque-target-name-use",
+      "side": "files",
+      "sha256": "d2bdd748e79a48808d80f32ac10475ee18da9c81657576ade8c5e20af84bc2a1"
+    },
+    {
+      "id": "opaque-target-name-use",
+      "side": "literalFiles",
+      "sha256": "d2bdd748e79a48808d80f32ac10475ee18da9c81657576ade8c5e20af84bc2a1"
+    },
+    {
+      "id": "opaque-target-name-type-use",
+      "side": "files",
+      "sha256": "43e0fc520aa517c6b6551d4879d8482d304ab5b6fd4653a7ded5bf26fb4623cd"
+    },
+    {
+      "id": "opaque-target-name-type-use",
+      "side": "literalFiles",
+      "sha256": "43e0fc520aa517c6b6551d4879d8482d304ab5b6fd4653a7ded5bf26fb4623cd"
     }
   ]
 }
