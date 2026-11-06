@@ -1,6 +1,7 @@
 import type { PreviewSnapshot } from '../../inventory';
 import type { PreviewLayoutEntry } from '../layout';
 import { readRootAttributes } from '../shared/read-root-attributes';
+import { readRoutines } from '../shared/routines/read-routines';
 import {
   compareProducerNames, findXmlAttachment, readXmlCollection,
   type XmlAssemblyState, type XmlAttachment, type XmlFileRoot,
@@ -11,7 +12,7 @@ export interface PreviewProgramOwner {
   readonly directory: string;
   readonly descriptor: XmlFileRoot;
   readonly attachment?: XmlAttachment;
-  /** Owned child routes remain available to later routine/ST readers. */
+  /** Owned child routes remain available to shared XML and later ST readers. */
   readonly entries: readonly PreviewLayoutEntry[];
 }
 
@@ -99,7 +100,9 @@ export function readPrograms(
       descriptor.grouped = descriptor.decoded.xml[descriptor.name];
       const tags = group.children.filter(entry => entry.role === 'collection' && entry.collection === 'Tags');
       readXmlCollection(snapshot, tags, findXmlAttachment(attachment, 'Tags'), state);
-      owners.push({ directory: group.directory, descriptor, ...(attachment ? { attachment } : {}), entries: group.children });
+      const owner = { directory: group.directory, descriptor, ...(attachment ? { attachment } : {}), entries: group.children };
+      readRoutines(snapshot, owner, state);
+      owners.push(owner);
       attachedRoots.push(descriptor);
     }
     return attachedRoots;

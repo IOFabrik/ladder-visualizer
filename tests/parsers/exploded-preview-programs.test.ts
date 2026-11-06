@@ -89,19 +89,19 @@ describe('program descriptors and explicitly owned tag collections', () => {
     expect(first.result.decoded!.ordered).toEqual(reversed.result.decoded!.ordered);
   });
 
-  it('preserves intentionally empty versus omitted Tags and defers owned routine/ST bytes without decoding', async () => {
+  it('preserves intentionally empty versus omitted Tags while consuming owned routine XML and deferring ST', async () => {
     const routine = `${directory('Empty')}/Routines/Logic.xml`, sidecar = `${directory('Empty')}/Routines/Logic.Pending.st`;
     const { result } = await open({
       [descriptor('Empty')]: '<Program Name="Empty"><Tags/><Routines/></Program>',
       [descriptor('Omitted')]: '<Program Name="Omitted"/>',
-      [routine]: '<intentionally unfinished', [sidecar]: '',
+      [routine]: '<Routine Name="Logic" Type="ST"><STContent OnlineEditType="Pending"/></Routine>', [sidecar]: '',
     });
     expect(result.available).toBe(true);
     expect(result.programs).toHaveLength(2);
     expect(array((result.programs[0].attachment!.grouped.Tags as XmlNode)?.Tag)).toEqual([]);
     expect(result.programs[1].attachment!.grouped.Tags).toBeUndefined();
     expect(result.programs[0].entries.map(entry => entry.path)).toEqual([sidecar, routine].sort());
-    expect(result.files.has(routine)).toBe(false);
+    expect(result.files.has(routine)).toBe(true);
     expect(result.files.has(sidecar)).toBe(false);
   });
 

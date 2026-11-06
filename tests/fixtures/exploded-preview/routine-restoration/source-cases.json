@@ -1,0 +1,205 @@
+[
+  {
+    "id": "direct-bodies-and-nested-controls",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"direct\" Name=\"Logic\" Type=\"RLL\"><Description><![CDATA[Preserve descriptor description]]></Description><RLLContent Body=\"first\">before<!--body-comment--><Rung Type=\"N\" Number=\"77\" Marker=\"first\"><Comment><![CDATA[first comment]]></Comment><Text><![CDATA[XIC(A)OTE(B);]]></Text></Rung><Other Keep=\"yes\"/><Rung/><Rung>primitive rung text</Rung>tail<Wrapper><Rung Number=\"99\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></Wrapper></RLLContent><RLLContent Body=\"second\"><Rung Type=\"N\" Number=\"-4\" Marker=\"second\"><Comment>second comment</Comment><Text><![CDATA[NOP();]]></Text></Rung><Nested><RLLContent><Rung Number=\"88\"/></RLLContent></Nested></RLLContent><OtherContainer><RLLContent><Rung Number=\"66\"/></RLLContent></OtherContainer></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "no-body",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"NoBody\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/NoBody.xml",
+        "xml": "<Routine OracleId=\"no-body\" Name=\"NoBody\" Type=\"RLL\"><Description>body omitted</Description></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "empty-body",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"EmptyBody\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/EmptyBody.xml",
+        "xml": "<Routine OracleId=\"empty-body\" Name=\"EmptyBody\" Type=\"RLL\"><RLLContent Marker=\"empty\"/></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "wildcard-routine-root",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Unknown\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Future.xml",
+        "xml": "<FutureRoutine OracleId=\"wildcard\" Extra=\"preserve\"><Payload>opaque</Payload><RLLContent Keep=\"body\"><Rung Type=\"N\" Number=\"91\"><Text><![CDATA[NOP();]]></Text></Rung><Rung Keep=\"empty\"/></RLLContent></FutureRoutine>"
+      }
+    ]
+  },
+  {
+    "id": "inline-versus-detached",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Inline\"><Tags/><Routines><Routine OracleId=\"inline\" Name=\"Inline\" Type=\"RLL\"><RLLContent><Rung Type=\"N\" Number=\"42\"><Comment>inline stays forty-two</Comment><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine></Routines></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Detached.xml",
+        "xml": "<Routine OracleId=\"detached\" Name=\"Detached\" Type=\"RLL\"><RLLContent><Rung Type=\"N\" Number=\"75\"><Comment>detached becomes zero</Comment><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "program-aoi-same-logic",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"program-logic\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Comment>program owner</Comment><Text><![CDATA[XIC(ProgramFlag)OTE(ProgramOut);]]></Text></Rung></RLLContent></Routine>"
+      },
+      {
+        "path": "AddOnInstructionDefinitions/AoiPhysical/AoiPhysical.xml",
+        "xml": "<AddOnInstructionDefinition Name=\"SemanticAOI\" Revision=\"1.0\" Vendor=\"Authored\" ExecutePrescan=\"false\" ExecutePostscan=\"false\" ExecuteEnableInFalse=\"false\"><Parameters/><LocalTags/><Routines/></AddOnInstructionDefinition>"
+      },
+      {
+        "path": "AddOnInstructionDefinitions/AoiPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"aoi-logic\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Comment>AOI owner</Comment><Text><![CDATA[XIC(AoiFlag)OTE(AoiOut);]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-numeric-letter-name",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L&#111;gic\" Type=\"RLL\"><Description>name projection</Description><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-escaped-reference-name",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"L&amp;#111;gic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L&amp;#111;gic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-numeric-tab-name",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"L&#x9;gic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L&#9;gic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-numeric-space-name",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"&#32;Logic&#x20;\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-literal-tab-name",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"L gic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L\tgic\" Type=\"RLL\"><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "root-default-namespace",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine xmlns=\"urn:vendor\" OracleId=\"namespaced-root\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Number=\"71\"/></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "body-default-namespace",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"namespaced-body\" Name=\"Logic\" Type=\"RLL\"><RLLContent xmlns=\"urn:vendor\"><Rung Number=\"72\"/></RLLContent><RLLContent><Rung Number=\"73\"/></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "rung-default-namespace",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"namespaced-rung\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung xmlns=\"urn:vendor\" Number=\"74\"/><Rung Number=\"75\"/><Rung xmlns=\"urn:other\" Number=\"76\"/><Rung Number=\"77\"/></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "reset-default-namespace",
+    "files": [
+      {
+        "path": "Programs/ProgramPhysical/ProgramPhysical.xml",
+        "xml": "<Program Name=\"SemanticProgram\" MainRoutineName=\"Logic\"><Tags/><Routines/></Program>"
+      },
+      {
+        "path": "Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine xmlns=\"urn:vendor\" OracleId=\"reset-namespace\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Number=\"78\"/></RLLContent><RLLContent xmlns=\"\"><Rung Number=\"79\"/></RLLContent></Routine>"
+      }
+    ]
+  }
+]
