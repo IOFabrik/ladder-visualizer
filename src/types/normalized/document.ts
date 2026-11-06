@@ -4,6 +4,7 @@ import type { NormalizedRoutine } from './routine';
 import type { NormalizedRung } from './rung';
 import type { NormalizedTag } from './tag';
 import type { NormalizedDataType } from './data-type';
+import type { RungSourceSpan } from '../instructions';
 
 export type PlcResourceRole = 'target' | 'context' | 'reference';
 export type PlcExportTarget =
@@ -52,6 +53,34 @@ export interface PlcSourceMapping {
   resourceId?: string;
   /** Dot-separated field path on resource.data or document.source. */
   field: string;
+}
+
+/** An exact logical element/leaf, or a normalized field in this document. */
+export type PlcSourceQuery = string | {
+  /** Omitted only for a field on document.source. */
+  resourceId?: string;
+  field: string;
+  /** Optional instruction/branch range in a rung's raw text, never XML-file offsets. */
+  textSpan?: RungSourceSpan;
+};
+export interface PlcSourceOrigin {
+  readonly filePath: string;
+  /** Existing XML element in the original physical file. */
+  readonly sourcePath: string;
+  readonly logicalPath: string;
+  /** Relative leaf such as /@Name or /#cdata; a derived attribute can be absent physically. */
+  readonly memberPath?: string;
+  readonly resourceId?: string;
+  readonly field?: string;
+  readonly derived: boolean;
+  /** Half-open UTF-16 offsets into the owning rung.raw, not the XML file. */
+  readonly textSpan?: Readonly<RungSourceSpan>;
+}
+export interface PlcSourceLookup {
+  /** Multiple recorded bindings remain multiple origins. Unknown/unavailable queries return []. */
+  resolveSource(query: PlcSourceQuery): readonly PlcSourceOrigin[];
+  /** All nearest owning resource wrappers in document order, including repeated physical occurrences. */
+  ownersOf(filePath: string): readonly PlcResource[];
 }
 
 /** An exported XML element's own attributes, before typed normalization. */

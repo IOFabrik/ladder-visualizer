@@ -198,6 +198,33 @@ pair. Entries requiring AOI owner or detached structured-text reconstruction
 report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
 
+Use `revision.resolveSource(logicalPath)` for an element or source leaf, or pass
+`{ resourceId, field }` for an exact normalized field binding. An omitted resource
+ID refers only to `document.source`. Results retain every recorded binding rather
+than choosing one when a field has multiple sources:
+
+```ts
+const rung = revision.parseResult.data?.resources.find(item => item.kind === 'rung');
+if (rung?.kind === 'rung') {
+  const contact = rung.data.instructions[0];
+  const origins = revision.resolveSource({
+    resourceId: rung.id, field: 'raw', textSpan: contact?.sourceSpan,
+  });
+  const originalFile = origins[0] && revision.readRaw(origins[0].filePath);
+}
+```
+
+Each origin gives its file, existing physical XML element `sourcePath`, precise
+`logicalPath` and optional relative `memberPath`. A restored rung Number has
+`derived: true` and points to its original rung even when Number was absent there.
+An optional `textSpan` is a half-open UTF-16 range in that rung's `raw` text; it is
+not an XML-file offset. `revision.ownersOf(filePath)` returns all owning resource
+wrappers in document order, including multiple occurrences backed by one file.
+Task fields resolve through their controller owner. Unknown or unavailable
+locations and metadata files produce empty lookup results. IDs and logical paths
+belong to the opened revision; opening another revision leaves its existing raw
+bytes and lookups intact.
+
 ## L5X input safety
 
 L5X parsing rejects XML `DOCTYPE` declarations and custom entities. Built-in

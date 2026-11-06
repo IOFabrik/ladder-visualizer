@@ -1,4 +1,4 @@
-import type { PlcDocument } from '../../types/normalized';
+import type { PlcDocument, PlcSourceLookup } from '../../types/normalized';
 import { buildDocument } from '../l5x/build-document';
 import { createFailureResult, type ParseResult } from '../parser-interface';
 import { createParseError } from '../parse-error';
@@ -11,9 +11,10 @@ import { rebasePreviewSource } from './rebase-source';
 import { readController, type PreviewController } from './v2/controller';
 import { classifyPreviewLayout, type PreviewLayout } from './v2/layout';
 import type { XmlFileOrigin } from './v2/shared/read-xml-collection';
+import { createPreviewSourceLookup, emptySourceLookup } from './source-lookup';
 
 export type OpenExplodedPreviewOptions = PreviewOperationOptions;
-export interface ExplodedPreviewRevision {
+export interface ExplodedPreviewRevision extends PlcSourceLookup {
   readonly format: 'exploded-preview';
   readonly parseResult: ParseResult<PlcDocument>;
   readonly integrity: PreviewIntegrity;
@@ -42,6 +43,7 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
     let parseResult: ParseResult<PlcDocument> | undefined;
     let assembly: PreviewController | undefined;
     let origins: ReadonlyMap<string, XmlFileOrigin> | undefined;
+    let lookup = emptySourceLookup;
     try {
       operation.check();
       if (integrity.status === 'valid' && layout.available) {
@@ -70,6 +72,7 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
             const logical = rebasePreviewSource(snapshot, assembly);
             origins = logical.origins;
             parseResult = buildDocument(logical.decoded, operation.options);
+            if (parseResult.success && parseResult.data) lookup = createPreviewSourceLookup(parseResult.data, origins, snapshot);
           }
         }
       }
@@ -91,7 +94,8 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
     if (issues.length || !parseResult) parseResult = createFailureResult(issues.map(issue =>
       createParseError(issue.message, { code: issue.code, location: { path: issue.path } })));
     parseResult = { ...parseResult, parseTimeMs: performance.now() - started };
-    const revision = Object.freeze({ format: 'exploded-preview' as const, parseResult, integrity, layout, entries: snapshot.entries, diagnostics: issues, readRaw: snapshot.readRaw });
+    const revision = Object.freeze({ format: 'exploded-preview' as const, parseResult, integrity, layout, entries: snapshot.entries, diagnostics: issues,
+      readRaw: snapshot.readRaw, ...(parseResult.success ? lookup : emptySourceLookup) });
     openedPreviewStates.set(revision, { snapshot, ...(assembly ? { assembly } : {}), ...(origins ? { origins } : {}) });
     return revision;
   } finally { operation.dispose(); }
