@@ -19,7 +19,7 @@ export interface PreviewController {
   readonly diagnostics: readonly PreviewDiagnostic[];
 }
 
-/** Assemble only the skeleton and simple controller families; normalize after later readers. */
+/** Assemble controller families and program XML; normalize only after all readers. */
 export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout): PreviewController {
   const state: XmlAssemblyState = { files: new Map(), origins: new Map(), diagnostics: [...snapshot.diagnostics, ...layout.diagnostics] };
   let decoded: DecodedXml | undefined;

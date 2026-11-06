@@ -5,12 +5,17 @@ import type { PreviewDiagnostic, PreviewSnapshot } from '../../inventory';
 import { PreviewOperationError } from '../../operation';
 
 export interface XmlAttachment { grouped: XmlNode; ordered: OrderedXmlNode[] }
-export interface XmlFileOrigin { readonly path: string; readonly sourceElement: PlcSourceElement }
+export interface XmlFileOrigin {
+  readonly path: string;
+  readonly sourceElement: PlcSourceElement;
+  /** Logical attributes restored by the producer; sourceElement remains physical. */
+  readonly derivedAttributes?: readonly string[];
+}
 export interface XmlFileRoot {
   path: string; decoded: DecodedXml; name: string; grouped: unknown; ordered: OrderedXmlNode;
 }
 export interface XmlAssemblyState {
-  /** Successfully decoded physical files; local evidence/content remains available for final assembly. */
+  /** Decoded files retain physical content/sourceElements alongside the assembly trees. */
   files: Map<string, DecodedXml>;
   /** Ordered identity also covers empty/text-only grouped leaves, which have no object identity. */
   origins: Map<OrderedXmlNode, XmlFileOrigin>;
@@ -62,17 +67,25 @@ const xmlDeclaration = new RegExp(`^<\\?xml${xmlSpace}+version${xmlEquals}(?:"1\
   + `(?:${xmlSpace}+encoding${xmlEquals}(?:"[A-Za-z][A-Za-z0-9._-]*"|'[A-Za-z][A-Za-z0-9._-]*'))?`
   + `(?:${xmlSpace}+standalone${xmlEquals}(?:"(?:yes|no)"|'(?:yes|no)'))?${xmlSpace}*\\?>`);
 
-/** An existing, unique XML wrapper is required; only an empty primitive can become a parent. */
-export function findXmlAttachment(parent: XmlAttachment | undefined, name: string): XmlAttachment | undefined {
+/** Only eligible wrappers participate in uniqueness; grouped occurrence indices stay physical. */
+export function findXmlAttachment(
+  parent: XmlAttachment | undefined, name: string, eligible?: (node: OrderedXmlNode) => boolean,
+): XmlAttachment | undefined {
   if (!parent) return undefined;
-  const matches = parent.ordered.filter(node => orderedElement(node)?.[0] === name);
+  const matches = parent.ordered.filter(node => orderedElement(node)?.[0] === name)
+    .map((node, index) => ({ node, index })).filter(({ node }) => !eligible || eligible(node));
   if (matches.length !== 1) return undefined;
-  const value = parent.grouped[name];
+  const siblings = parent.grouped[name], { node, index } = matches[0];
+  const value = eligible && Array.isArray(siblings) ? siblings[index] : siblings;
   if (value !== '' && !isObject(value)) return undefined;
   if (isObject(value) && (typeof value['#text'] === 'string' && value['#text'].trim()
     || typeof value['#cdata'] === 'string' && value['#cdata'].trim())) return undefined;
-  const grouped = value === '' ? (parent.grouped[name] = {}) as XmlNode : value;
-  return { grouped, ordered: orderedElement(matches[0])![1] };
+  const grouped = value === '' ? {} : value;
+  if (value === '') {
+    if (Array.isArray(siblings)) siblings[index] = grouped;
+    else parent.grouped[name] = grouped;
+  }
+  return { grouped, ordered: orderedElement(node)![1] };
 }
 
 /** Decode once, retain physical evidence, and choose the element after any XML declaration/PI. */

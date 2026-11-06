@@ -1,0 +1,141 @@
+[
+  {
+    "id": "direct-bodies-and-nested-controls",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"direct\" Name=\"Logic\" Type=\"RLL\"><Description><![CDATA[Preserve descriptor description]]></Description><RLLContent Body=\"first\">before<!--body-comment--><Rung Number=\"0\" Type=\"N\" Marker=\"first\"><Comment><![CDATA[first comment]]></Comment><Text><![CDATA[XIC(A)OTE(B);]]></Text></Rung><Other Keep=\"yes\" /><Rung Number=\"1\" /><Rung Number=\"2\">primitive rung text</Rung>tail<Wrapper><Rung Number=\"99\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></Wrapper></RLLContent><RLLContent Body=\"second\"><Rung Number=\"0\" Type=\"N\" Marker=\"second\"><Comment>second comment</Comment><Text><![CDATA[NOP();]]></Text></Rung><Nested><RLLContent><Rung Number=\"88\" /></RLLContent></Nested></RLLContent><OtherContainer><RLLContent><Rung Number=\"66\" /></RLLContent></OtherContainer></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "no-body",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/NoBody.xml",
+        "xml": "<Routine OracleId=\"no-body\" Name=\"NoBody\" Type=\"RLL\"><Description>body omitted</Description></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "empty-body",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/EmptyBody.xml",
+        "xml": "<Routine OracleId=\"empty-body\" Name=\"EmptyBody\" Type=\"RLL\"><RLLContent Marker=\"empty\" /></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "wildcard-routine-root",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Future.xml",
+        "xml": "<FutureRoutine OracleId=\"wildcard\" Extra=\"preserve\"><Payload>opaque</Payload><RLLContent Keep=\"body\"><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung><Rung Number=\"1\" Keep=\"empty\" /></RLLContent></FutureRoutine>"
+      }
+    ]
+  },
+  {
+    "id": "inline-versus-detached",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Detached.xml",
+        "xml": "<Routine OracleId=\"detached\" Name=\"Detached\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Comment>detached becomes zero</Comment><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "program-aoi-same-logic",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"program-logic\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Comment>program owner</Comment><Text><![CDATA[XIC(ProgramFlag)OTE(ProgramOut);]]></Text></Rung></RLLContent></Routine>"
+      },
+      {
+        "path": "RSLogix5000Content/AddOnInstructionDefinitions/AoiPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"aoi-logic\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Comment>AOI owner</Comment><Text><![CDATA[XIC(AoiFlag)OTE(AoiOut);]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-numeric-letter-name",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"Logic\" Type=\"RLL\"><Description>name projection</Description><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-escaped-reference-name",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L&amp;#111;gic\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-numeric-tab-name",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L&#x9;gic\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-numeric-space-name",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\" Logic \" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "routine-literal-tab-name",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"name\" Name=\"L gic\" Type=\"RLL\"><RLLContent><Rung Number=\"0\" Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "root-default-namespace",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine xmlns=\"urn:vendor\" OracleId=\"namespaced-root\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Number=\"71\" /></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "body-default-namespace",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"namespaced-body\" Name=\"Logic\" Type=\"RLL\"><RLLContent xmlns=\"urn:vendor\"><Rung Number=\"72\" /></RLLContent><RLLContent><Rung Number=\"0\" /></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "rung-default-namespace",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine OracleId=\"namespaced-rung\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung xmlns=\"urn:vendor\" Number=\"74\" /><Rung Number=\"0\" /><Rung xmlns=\"urn:other\" Number=\"76\" /><Rung Number=\"1\" /></RLLContent></Routine>"
+      }
+    ]
+  },
+  {
+    "id": "reset-default-namespace",
+    "routines": [
+      {
+        "path": "RSLogix5000Content/Programs/ProgramPhysical/Routines/Logic.xml",
+        "xml": "<Routine xmlns=\"urn:vendor\" OracleId=\"reset-namespace\" Name=\"Logic\" Type=\"RLL\"><RLLContent><Rung Number=\"78\" /></RLLContent><RLLContent xmlns=\"\"><Rung Number=\"0\" /></RLLContent></Routine>"
+      }
+    ]
+  }
+]

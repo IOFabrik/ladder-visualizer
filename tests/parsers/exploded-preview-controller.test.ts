@@ -38,7 +38,7 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
     expect(array((controller.DataTypes as XmlNode).DataType)).toHaveLength(1);
     expect(array((controller.Tasks as XmlNode).Task)[0]).toMatchObject({ '@_Name': 'MainTask',
       ScheduledPrograms: { ScheduledProgram: { '@_Name': 'MainProgram' } } });
-    expect([...result.files.keys()]).not.toContain(`${root}/Programs/MainProgram/Routines/Test_DOW.xml`);
+    expect([...result.files.keys()]).toContain(`${root}/Programs/MainProgram/Routines/Test_DOW.xml`);
     expect(snapshot.readRaw(skeletonPath)).toEqual(new Uint8Array(readFileSync(new URL(skeletonPath, fixture))));
   });
 
