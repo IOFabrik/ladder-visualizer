@@ -38,6 +38,7 @@ import type {
 import { TabBar, TabData } from './TabBar';
 import { useTabs } from './useTabs';
 import { previewFolderSource } from './preview-folder';
+import { PreviewComparisonPanel } from './PreviewComparisonPanel';
 
 // Import the sanitized example as source text so the demo exercises the same
 // public L5X parsing path as uploaded files.
@@ -647,19 +648,24 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [showComparison, setShowComparison] = useState(false);
   const load = useRef<{ generation: number; abort?: AbortController }>({ generation: 0 });
   const { tabs, activeTabId, openTab, closeTab, selectTab, closeAllTabs } = useTabs();
 
   const isCurrent = useCallback((job: LoadJob) => load.current.generation === job.generation && !job.abort.signal.aborted, []);
+  const cancelBrowse = useCallback(() => {
+    const previous = load.current, generation = previous.generation + 1;
+    load.current = { generation }; previous.abort?.abort();
+    return generation;
+  }, []);
   const beginLoad = useCallback((): LoadJob => {
-    const previous = load.current;
-    const job = { generation: previous.generation + 1, abort: new AbortController() };
+    const job = { generation: cancelBrowse(), abort: new AbortController() };
     load.current = job;
-    previous.abort?.abort();
+    setShowComparison(false);
     setIsLoading(true); setError(null); closeAllTabs();
     setController(null); setDocument(null); setPreviewRevision(null); setInstructionContext(undefined); setSelectedRung(null);
     return job;
-  }, [closeAllTabs]);
+  }, [closeAllTabs, cancelBrowse]);
   const publish = useCallback((job: LoadJob, result: ParseResult<PlcDocument | NormalizedController>, name: string | null, revision: ExplodedPreviewRevision | null = null) => {
     if (!isCurrent(job)) return;
     if (!result.success || !result.data) throw new Error(result.errors?.map(issue => issue.message).join(', ') || 'Failed to open project');
@@ -707,12 +713,8 @@ export default function App() {
 
   useEffect(() => {
     handleLoadDemo();
-    return () => {
-      const previous = load.current;
-      load.current = { generation: previous.generation + 1 };
-      previous.abort?.abort();
-    };
-  }, [handleLoadDemo]);
+    return () => { cancelBrowse(); };
+  }, [handleLoadDemo, cancelBrowse]);
 
   // Get active tab data for navigator highlight
   const activeTabData = useMemo(() => {
@@ -938,13 +940,12 @@ export default function App() {
       <header style={styles.header}>
         <div style={styles.headerLeft}>
           <h1 style={styles.title}>Ladder Logic Visualizer</h1>
-          {fileName ? (
-            <span style={styles.fileName}>{isLoading ? 'Loading project...' : fileName}</span>
-          ) : (
-            <span style={styles.fileName}>Demo Data</span>
-          )}
+          <span style={styles.fileName}>{showComparison ? 'Preview comparison' : isLoading ? 'Loading project...' : fileName ?? 'Demo Data'}</span>
         </div>
         <div style={styles.headerRight}>
+          <button style={styles.headerButton} disabled={showComparison} onClick={() => {
+            cancelBrowse(); closeAllTabs(); setError(null); setIsLoading(false); setShowComparison(true);
+          }}>Compare preview folders</button>
           <button style={styles.headerButton} onClick={handleLoadDemo}>
             Load Demo
           </button>
@@ -968,7 +969,7 @@ export default function App() {
       </header>
 
       {/* Controls stay available while an older asynchronous load is pending. */}
-      {error ? <div style={{ ...styles.errorContainer, flex: 1, height: 'auto' }}>
+      {showComparison ? <PreviewComparisonPanel /> : error ? <div style={{ ...styles.errorContainer, flex: 1, height: 'auto' }}>
         <h1 style={styles.errorTitle}>Error Loading Controller Data</h1>
         <p style={styles.errorMessage}>{error}</p>
       </div> : !controller || isLoading ? <div role="status" aria-label="Loading project" style={{ ...styles.loadingContainer, flex: 1, height: 'auto' }}>
