@@ -1,0 +1,1005 @@
+{
+  "sampleCommit": "a91dbe8f69107fe4e4e2cff5febca812312a33c1",
+  "producerCommit": "923a9675a53637515c8a5088ff7eed41a9b3eb82",
+  "baselineLibraryCommit": "1bc9ae35899a2da3d29e275bb3cb1e92cb94f67e",
+  "projects": [
+    {
+      "project": "Add_On_Instructions_Samples.preview",
+      "manifestSha256": "d172fdfcbd3e934b0e701d6c254c57b802cb4aa4b8d2cc4a5a9befdf2e98eb7d",
+      "entries": 130,
+      "bytes": 438345,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 3,
+        "module": 1,
+        "aoi": 26,
+        "routine": 39,
+        "rung": 80,
+        "tag": 44,
+        "program": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Articulated_DependentJ1J2J3J6_Sample.preview",
+      "manifestSha256": "4d2b6261efba49f0a9c728f18e34fb62ea345cf7c8cfcedab368388d6e1a3fac",
+      "entries": 83,
+      "bytes": 340531,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 66,
+        "program": 1,
+        "routine": 4,
+        "rung": 22
+      },
+      "status": "partial"
+    },
+    {
+      "project": "CFM_GenericProfileExample.preview",
+      "manifestSha256": "c63eb9bea75ff25d58d4c93c01065cee605e156cc67fce9d3041ede564fdb0b9",
+      "entries": 22,
+      "bytes": 66327,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 10,
+        "module": 2,
+        "tag": 4,
+        "program": 1,
+        "routine": 1,
+        "rung": 2
+      },
+      "status": "partial"
+    },
+    {
+      "project": "CF_Read_Write.preview",
+      "manifestSha256": "72a53b2fadac738e4a563fedc0e4f90d7821d03d1ec9487af7da61be7f5fa302",
+      "entries": 137,
+      "bytes": 922703,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 9,
+        "module": 1,
+        "tag": 102,
+        "program": 1,
+        "routine": 20,
+        "rung": 163
+      },
+      "status": "partial"
+    },
+    {
+      "project": "CF_Read_Write_Example.preview",
+      "manifestSha256": "a014d349a573a4d718f9d0928f75b53c691bc654c263773a76f3e1213771e7d8",
+      "entries": 155,
+      "bytes": 1898493,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 10,
+        "module": 1,
+        "tag": 118,
+        "program": 1,
+        "routine": 21,
+        "rung": 169
+      },
+      "status": "partial"
+    },
+    {
+      "project": "CNET_messaging.preview",
+      "manifestSha256": "6659bc218b5c14c496f09053643728b5119e54d8a86ca5d23b1be8a1a3e7ffeb",
+      "entries": 15,
+      "bytes": 9669,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 5,
+        "tag": 4,
+        "program": 1,
+        "routine": 1,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "CPU_Chassis_Info_MSG.preview",
+      "manifestSha256": "d5ec15258d0d535ce77f6e13ff4dc1a4b1693e313aa1a8643f50bd3d8a015026",
+      "entries": 16,
+      "bytes": 13525,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 1,
+        "tag": 6,
+        "program": 1,
+        "routine": 2,
+        "rung": 4
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Cam_Recovery_MCSV.preview",
+      "manifestSha256": "b1ef1719e1f24edf3e91d708e00750decdb9cab535361f78b3e8ef7049761945",
+      "entries": 261,
+      "bytes": 225469,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 19,
+        "module": 2,
+        "tag": 231,
+        "program": 1,
+        "routine": 5,
+        "rung": 47
+      },
+      "status": "partial"
+    },
+    {
+      "project": "CompactLogix_IO_Example.preview",
+      "manifestSha256": "83865880298aabfc57ba40a741d475a3313e54c5ee11f39a3c4a54d3cdff3a2b",
+      "entries": 10,
+      "bytes": 43332,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 4,
+        "program": 1,
+        "routine": 1,
+        "rung": 1
+      },
+      "status": "partial"
+    },
+    {
+      "project": "ControllerLogServices.preview",
+      "manifestSha256": "267a33f6c4714dd58bfdbcca22b1af390eb181288a4116db305d028204ca8d86",
+      "entries": 71,
+      "bytes": 57387,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 2,
+        "tag": 58,
+        "program": 1,
+        "routine": 5,
+        "rung": 59
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Coord_Motion_Blend_Circle_Diamond_Square.preview",
+      "manifestSha256": "3a23047b98a82454bed9bda7b7695fb10d8588b7c3bb59b47caca1f81419d922",
+      "entries": 66,
+      "bytes": 141502,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 1,
+        "tag": 55,
+        "program": 1,
+        "routine": 3,
+        "rung": 21
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Coord_Motion_Drill_Cycle_Infeed_Blend.preview",
+      "manifestSha256": "538c8c10f9ce2daf80f81961e405cd7791e1bbd931b91b4617f001ab2c373669",
+      "entries": 103,
+      "bytes": 99707,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 2,
+        "tag": 81,
+        "program": 3,
+        "routine": 10,
+        "rung": 72
+      },
+      "status": "partial"
+    },
+    {
+      "project": "DHplus_messaging.preview",
+      "manifestSha256": "175c5da552ff92d9f2e0ec2ba4cfbefe7c1f3643a53bbc23972aa5c354e44dbf",
+      "entries": 12,
+      "bytes": 9253,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 2,
+        "tag": 4,
+        "program": 1,
+        "routine": 1,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "DayOfWeek.preview",
+      "manifestSha256": "f25f58801076a9ae8b5dd1f2a30c57429ceb50dfadf50c96886cb1609c6581e4",
+      "entries": 35,
+      "bytes": 26341,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 1,
+        "tag": 25,
+        "program": 1,
+        "routine": 2,
+        "rung": 16
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Delta_4_axis_PICK_PLACE_with_Orient.preview",
+      "manifestSha256": "b6885b6f1fcb81f722fb554ef5ca98da98a4999f27ec34ef536820d61b9429cb",
+      "entries": 109,
+      "bytes": 140177,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "aoi": 1,
+        "routine": 6,
+        "tag": 89,
+        "program": 2,
+        "rung": 14
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Delta_4_axis_TurnsCounter_Example.preview",
+      "manifestSha256": "23ea15cb094a10b898841b53dac9a3eda151513793e6f7af5bc8b0c970ca62fa",
+      "entries": 129,
+      "bytes": 164093,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "aoi": 1,
+        "routine": 7,
+        "tag": 108,
+        "program": 2,
+        "rung": 20
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Equipment_Phase_Sequencer.preview",
+      "manifestSha256": "0ee217ee603f6f6fd2f46c162859de829f768ac23417288c545dc236ba517dd3",
+      "entries": 73,
+      "bytes": 74137,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 44,
+        "program": 7,
+        "routine": 10,
+        "rung": 9
+      },
+      "status": "partial"
+    },
+    {
+      "project": "EtherNet_IP_PowerFlex4x_MultiDrive.preview",
+      "manifestSha256": "5c49b4d5ac71286cc7047b9ec18fa94757865ed2031be343deb8d3f8640f6043",
+      "entries": 106,
+      "bytes": 75920,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 3,
+        "tag": 92,
+        "program": 1,
+        "routine": 6,
+        "rung": 88
+      },
+      "status": "partial"
+    },
+    {
+      "project": "EtherNet_IP_PowerFlex4x_SingleDrive.preview",
+      "manifestSha256": "65c7d721c07b36e03301a3c4ea0d3a4681a98e863b8bdccd7e33acfb4594c25f",
+      "entries": 27,
+      "bytes": 40923,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 3,
+        "tag": 18,
+        "program": 1,
+        "routine": 1,
+        "rung": 16
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Example_for_1769_ASCII_Module.preview",
+      "manifestSha256": "3700b5bfa526293cb4549c78d9bcad656ac0091c95944213cb330afa677cdff2",
+      "entries": 21,
+      "bytes": 33541,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 2,
+        "tag": 11,
+        "program": 1,
+        "routine": 3,
+        "rung": 9
+      },
+      "status": "partial"
+    },
+    {
+      "project": "FBDLevelControlSimulation.preview",
+      "manifestSha256": "a82c0e4dce3d6c3b5fb4deec36f1f8fdb259abede09cb874d55631dee7d41450",
+      "entries": 22,
+      "bytes": 43442,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 14,
+        "program": 1,
+        "routine": 2,
+        "rung": 2
+      },
+      "status": "partial"
+    },
+    {
+      "project": "FLEX_HART_Commands.preview",
+      "manifestSha256": "78d694c68429d423de6422f9672552ca68e443ec2f8ddd1ce5df0b18f022bcc6",
+      "entries": 218,
+      "bytes": 241169,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 44,
+        "module": 5,
+        "tag": 152,
+        "program": 1,
+        "routine": 12,
+        "rung": 241
+      },
+      "status": "partial"
+    },
+    {
+      "project": "IF4FXOF2F_GenericProfileExample.preview",
+      "manifestSha256": "90f46edc76a8ed7c8f1e6c1590712708fbc1832eab40064a29f474e1dc239df7",
+      "entries": 12,
+      "bytes": 91333,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 3,
+        "tag": 1,
+        "program": 1,
+        "routine": 1,
+        "rung": 2
+      },
+      "status": "partial"
+    },
+    {
+      "project": "InViewOnL35E.preview",
+      "manifestSha256": "2905732fc5b66c5b3df5e466ffe29547818899db796896931654a2e628dd28f5",
+      "entries": 56,
+      "bytes": 57835,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 50,
+        "program": 1,
+        "routine": 1,
+        "rung": 9
+      },
+      "status": "partial"
+    },
+    {
+      "project": "InView_AOI_Sample_Code.preview",
+      "manifestSha256": "4152899d42dd04d813eaf80c30cfedf3176012116288966191969fced0999efc",
+      "entries": 51,
+      "bytes": 165595,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 2,
+        "aoi": 5,
+        "routine": 6,
+        "rung": 97,
+        "tag": 31,
+        "program": 1
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Indirect_Addressing.preview",
+      "manifestSha256": "cf3fe7dd16a9fae0f59ce556dce8856216381358e4c5b5d1e0ff71549a0527c1",
+      "entries": 18,
+      "bytes": 11539,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 9,
+        "program": 1,
+        "routine": 3,
+        "rung": 15
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_Articulated_Independent_3D.preview",
+      "manifestSha256": "fcc0086b81efb808c7cd764cf203d6d21fc06ab571c24c3570f84e1b8a974e9d",
+      "entries": 122,
+      "bytes": 126565,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 109,
+        "program": 1,
+        "routine": 5,
+        "rung": 17
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_Cartesian_Rotate_Translate.preview",
+      "manifestSha256": "f1fcd4c8a914a57b39511518ddb488c613f65de407d7e82462244b840287fac4",
+      "entries": 94,
+      "bytes": 127116,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 75,
+        "program": 1,
+        "routine": 8,
+        "rung": 44
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_Delta_3D_with_PickPlace_AOI.preview",
+      "manifestSha256": "68e9b3853c45b387ba90808ef85f7d51e246eb0e1a19b2bc8fbde750de048737",
+      "entries": 80,
+      "bytes": 118335,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "aoi": 1,
+        "routine": 7,
+        "rung": 25,
+        "tag": 62,
+        "program": 1
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_Delta_5_Axis_Application.preview",
+      "manifestSha256": "518cc50cb0621ad5fd908c5ceac176748dd1519390f47e5f4d21f4d7c03797c1",
+      "entries": 218,
+      "bytes": 494922,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 1,
+        "aoi": 4,
+        "routine": 13,
+        "tag": 184,
+        "program": 2,
+        "rung": 23
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_SCARA_Independent.preview",
+      "manifestSha256": "b4108955ff104639c00d9a16e6b240723728070f4074d7313d42944dbe229abb",
+      "entries": 120,
+      "bytes": 138496,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 104,
+        "program": 1,
+        "routine": 5,
+        "rung": 16
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_ToolFrame_Sample_Example.preview",
+      "manifestSha256": "125f6290a38b0cf9cf6c89b15e827b7f8f8a9f35e8a757cc3822fd675bca311d",
+      "entries": 54,
+      "bytes": 124481,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 39,
+        "program": 1,
+        "routine": 4,
+        "rung": 17
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinematics_WorkFrame_Sample_Example.preview",
+      "manifestSha256": "2348cb1b973be565233a48eb8f4fbab8902f5f7dab3205ad6977fccc4159c354",
+      "entries": 46,
+      "bytes": 139976,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 30,
+        "program": 1,
+        "routine": 4,
+        "rung": 16
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Kinetix6000_Home_Basic.preview",
+      "manifestSha256": "598c74c6835714c61b52d15313f14d3ccfea53a21f9c549344063532c64a3341",
+      "entries": 18,
+      "bytes": 52991,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 4,
+        "module": 1,
+        "tag": 4,
+        "program": 2,
+        "routine": 3,
+        "rung": 39
+      },
+      "status": "partial"
+    },
+    {
+      "project": "LD_Scale_Value.preview",
+      "manifestSha256": "1832e890f6b4b0393e8541d205f0ebcf904a66297c81843b0859649154382d4a",
+      "entries": 40,
+      "bytes": 29739,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 4,
+        "module": 1,
+        "program": 2,
+        "tag": 22,
+        "routine": 7,
+        "rung": 27
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Look_Up_a_Bar_Code.preview",
+      "manifestSha256": "52f699381a87df5d4d9969758cbd38145afda3fc0a8ac1f26d9b15cc05b2b964",
+      "entries": 12,
+      "bytes": 12662,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 1,
+        "program": 1,
+        "tag": 4,
+        "routine": 1,
+        "rung": 7
+      },
+      "status": "partial"
+    },
+    {
+      "project": "MCPM_Delta_5D_Ry_mirror_examples.preview",
+      "manifestSha256": "aefd4b2de7a08e94b8133ce20e68458a5aaed0d06a3c14cedcd0bf6d5f02d2dd",
+      "entries": 28,
+      "bytes": 45556,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 18,
+        "program": 1,
+        "routine": 2,
+        "rung": 8
+      },
+      "status": "partial"
+    },
+    {
+      "project": "MCPM_Examples.preview",
+      "manifestSha256": "414f951731402f76b4edb63773d998ebdbf47b2fa1a2740c339e4f33325588bb",
+      "entries": 53,
+      "bytes": 78789,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 6,
+        "module": 1,
+        "tag": 34,
+        "program": 1,
+        "routine": 5,
+        "rung": 15
+      },
+      "status": "partial"
+    },
+    {
+      "project": "MSG_to_Multiple_Controllers.preview",
+      "manifestSha256": "72a923d005363e9adf3807834666c22da0f12f45f6a65c8158ae6d5eb7968994",
+      "entries": 18,
+      "bytes": 15647,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 5,
+        "tag": 5,
+        "program": 1,
+        "routine": 1,
+        "rung": 6
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Messaging_Configuration_1756_PLS.preview",
+      "manifestSha256": "d8380d9c7f50c54b96ee07bc5226fe8575e0057cd6b1ca8f83924eb321287447",
+      "entries": 36,
+      "bytes": 250515,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 7,
+        "module": 2,
+        "tag": 20,
+        "program": 1,
+        "routine": 2,
+        "rung": 17
+      },
+      "status": "partial"
+    },
+    {
+      "project": "ModbusMaster.preview",
+      "manifestSha256": "ee15b0ae3366b5496b9ebbb8e65a4d2a6eb477507ff530a4dc1e66b42a81454d",
+      "entries": 161,
+      "bytes": 894080,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 1,
+        "tag": 138,
+        "program": 1,
+        "routine": 15,
+        "rung": 151
+      },
+      "status": "partial"
+    },
+    {
+      "project": "ModbusSlave.preview",
+      "manifestSha256": "57d8c6ef248519b9896b4d41e1f20cd9514bd725739a0102425dd6e78cc5bab6",
+      "entries": 120,
+      "bytes": 873645,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 100,
+        "program": 1,
+        "routine": 13,
+        "rung": 108
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Motion.preview",
+      "manifestSha256": "676b1c9714f0e3536fa878286a82339564e8524d3910d2b0bd9f6733295eb9ec",
+      "entries": 48,
+      "bytes": 63478,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 4,
+        "tag": 36,
+        "program": 1,
+        "routine": 2,
+        "rung": 12
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Multiple_BTs_over_ControlNet.preview",
+      "manifestSha256": "15c14fd47dc9fda1034c167b4a10be17b738538a483882c2c82f8cba8afc3fbe",
+      "entries": 24,
+      "bytes": 30549,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 3,
+        "tag": 14,
+        "program": 1,
+        "routine": 1,
+        "rung": 13
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Multiple_BTs_over_RIO.preview",
+      "manifestSha256": "8ea4b5488e670df405bee435422988016ce51f63faea6fc0f4e450a2692c5dcc",
+      "entries": 26,
+      "bytes": 35087,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 5,
+        "tag": 14,
+        "program": 1,
+        "routine": 1,
+        "rung": 13
+      },
+      "status": "partial"
+    },
+    {
+      "project": "PLC5_status.preview",
+      "manifestSha256": "6c5c8245689ad782e42e4f4a6fe85442f144c1e0bfee3b6aff08c6100a703dbc",
+      "entries": 104,
+      "bytes": 89439,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 3,
+        "module": 2,
+        "tag": 73,
+        "program": 3,
+        "routine": 17,
+        "rung": 75
+      },
+      "status": "partial"
+    },
+    {
+      "project": "PLC5_to_Logix_Conversion.preview",
+      "manifestSha256": "de35678fba2cdccfda508630cb07779a7f5a380f4b9809e10ff6a39b41841d2f",
+      "entries": 72,
+      "bytes": 174267,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 8,
+        "tag": 56,
+        "program": 1,
+        "routine": 3,
+        "rung": 23
+      },
+      "status": "partial"
+    },
+    {
+      "project": "PowerProgramming.preview",
+      "manifestSha256": "015ba7638d3dcb9584de930e8e8f4f92cdc87345f3180621f38b2f67934c9b16",
+      "entries": 244,
+      "bytes": 239388,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 18,
+        "module": 4,
+        "tag": 213,
+        "program": 1,
+        "routine": 5,
+        "rung": 58
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Pulse_Test.preview",
+      "manifestSha256": "3174c470d53b2d9e8ae20d7bdbb85d36f100aa42b22326e1ecd9c66659e41e1f",
+      "entries": 11,
+      "bytes": 21129,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 2,
+        "tag": 2,
+        "program": 1,
+        "routine": 1,
+        "rung": 6
+      },
+      "status": "partial"
+    },
+    {
+      "project": "ReadGuardLogixSafetySignature.preview",
+      "manifestSha256": "6945d20b5fc3ce1e4a915c74148021ce5a62797a3431fb63fd0530395d091151",
+      "entries": 16,
+      "bytes": 7164,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 2,
+        "tag": 5,
+        "program": 2,
+        "routine": 2,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Read_SLC_Status_File_Mode.preview",
+      "manifestSha256": "b0a36c6f79abe6c7825222286b855cbead9b20dc0a8f213bf863dceb65080fd2",
+      "entries": 15,
+      "bytes": 14446,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 2,
+        "tag": 5,
+        "program": 1,
+        "routine": 1,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "SCARA_IndependentJ1J2J3J6_Example_Rev01.preview",
+      "manifestSha256": "67f73ef6e5595da48910ec9fa83309c009e3c04e27461b5657567c730588736d",
+      "entries": 90,
+      "bytes": 318438,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 73,
+        "program": 1,
+        "routine": 4,
+        "rung": 28
+      },
+      "status": "partial"
+    },
+    {
+      "project": "SFC_GearChange.preview",
+      "manifestSha256": "1284718c33cba2bdb40c79f16ccff5ca12e5c67a483262b887d7e267eba4c8db",
+      "entries": 86,
+      "bytes": 81434,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 78,
+        "program": 1,
+        "routine": 2,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "SFC_Motion_Example.preview",
+      "manifestSha256": "e3246f70d3d4f92730249e902336b8f644e3ad2cb03f517261a75f2dd94023eb",
+      "entries": 75,
+      "bytes": 71822,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 67,
+        "program": 1,
+        "routine": 2,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "SLC_status.preview",
+      "manifestSha256": "c9b5b938b6734179ee4f021b137e96d30a1ac89df4aa54b945891b830c9f6a6c",
+      "entries": 113,
+      "bytes": 133021,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 3,
+        "module": 4,
+        "tag": 80,
+        "program": 3,
+        "routine": 17,
+        "rung": 78
+      },
+      "status": "partial"
+    },
+    {
+      "project": "SOE_Module_FIFOExtract.preview",
+      "manifestSha256": "0af7d1d1805ec4664044f1446e2adef708b2e041ad80f86c87dc5b4c69845205",
+      "entries": 75,
+      "bytes": 2500219,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 8,
+        "tag": 51,
+        "program": 2,
+        "routine": 7,
+        "rung": 26
+      },
+      "status": "partial"
+    },
+    {
+      "project": "ST_GearChange.preview",
+      "manifestSha256": "3f6133ca4f029b58972e147fbaa22c458fbfbea21a5ab1eda0a7952e1113a2e2",
+      "entries": 26,
+      "bytes": 22334,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "tag": 17,
+        "program": 1,
+        "routine": 2,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "ST_Motion_Example.preview",
+      "manifestSha256": "89e221e93c3eb1d48d4c3ea56c856743142f976056982a4922fe0999a0c9ece7",
+      "entries": 31,
+      "bytes": 24634,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 1,
+        "tag": 21,
+        "program": 1,
+        "routine": 2,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Smart_Belt.preview",
+      "manifestSha256": "78ac24424ef7e4a6e252e218f0fa2c66076dc15621f932ab9cc958d4174ea325",
+      "entries": 35,
+      "bytes": 91288,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 2,
+        "module": 4,
+        "tag": 17,
+        "program": 1,
+        "routine": 6,
+        "rung": 25
+      },
+      "status": "partial"
+    },
+    {
+      "project": "Swap_Bytes_in_Array.preview",
+      "manifestSha256": "aa14e923ebf9e660666d2698abe10c61f8fac254bc5344f9416abcd393ce555d",
+      "entries": 11,
+      "bytes": 6716,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 1,
+        "program": 1,
+        "tag": 4,
+        "routine": 1,
+        "rung": 5
+      },
+      "status": "partial"
+    },
+    {
+      "project": "SynchLink_System_PowerFlex700S.preview",
+      "manifestSha256": "f5ddd3506a3e415591a64e1fa834723f8371e333116afab235b44a5afdfe3174",
+      "entries": 28,
+      "bytes": 19816,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 3,
+        "tag": 19,
+        "program": 1,
+        "routine": 1,
+        "rung": 6
+      },
+      "status": "partial"
+    },
+    {
+      "project": "TemperatureControl.preview",
+      "manifestSha256": "645f4eb2b3372de77f0f58e99629df42699799987a81fc45461d8b17241c1193",
+      "entries": 35,
+      "bytes": 137104,
+      "resourceCounts": {
+        "controller": 1,
+        "module": 3,
+        "tag": 22,
+        "program": 2,
+        "routine": 3,
+        "rung": 6
+      },
+      "status": "partial"
+    },
+    {
+      "project": "TimestampDataSorting.preview",
+      "manifestSha256": "c5824f94f637dc4460b5b15afff882d05ff75487bbbf0bdf3321a37eaa9ca849",
+      "entries": 25,
+      "bytes": 1257241,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 1,
+        "program": 1,
+        "tag": 13,
+        "routine": 3,
+        "rung": 3
+      },
+      "status": "partial"
+    },
+    {
+      "project": "TimestampInterpreted.preview",
+      "manifestSha256": "46fbb1ed899401dfb82d4793be09b5b08a80f580b3858e32124afce9d2c2dff4",
+      "entries": 61,
+      "bytes": 39554,
+      "resourceCounts": {
+        "controller": 1,
+        "dataType": 1,
+        "module": 1,
+        "tag": 52,
+        "program": 1,
+        "routine": 2,
+        "rung": 48
+      },
+      "status": "partial"
+    }
+  ]
+}
