@@ -99,20 +99,20 @@ describe('producer-compatible detached module ordering', () => {
   });
 
   it.each([
-    ['Root\tPart', 'Root Part', ['root', 'child']],
-    ['Root\r\nPart', 'Root Part', ['root', 'child']],
-    ['Root\rPart', 'Root Part', ['root', 'child']],
-    ['Root\nPart', 'Root Part', ['root', 'child']],
-    ['Root&#x9;Part', 'Root&#9;Part', ['root', 'child']],
-    ['Root&#x9;Part', 'Root Part', ['child', 'root']],
-    ['Root&#10;Part', 'Root\nPart', ['child', 'root']],
-    ['Root&amp;#9;Part', 'Root&#9;Part', ['child', 'root']],
-    ['Root&amp;#9;Part', 'Root&amp;#9;Part', ['root', 'child']],
-    ['Root&#38;#9;Part', 'Root&amp;#9;Part', ['root', 'child']],
-    ['Root&#x41;Part', 'RootAPart', ['root', 'child']],
-    ['Root&amp;#x41;Part', 'RootAPart', ['child', 'root']],
-    ['Root&amp;&quot;&apos;&lt;&gt;Part', 'Root&#38;&#34;&#39;&#60;&#62;Part', ['root', 'child']],
-  ])('uses native attribute semantics for graph keys %j / %j without changing evidence', async (name, parent, expected) => {
+    ['Root\tPart', 'Root Part', ['root', 'child'], 'Root Part'],
+    ['Root\r\nPart', 'Root Part', ['root', 'child'], 'Root Part'],
+    ['Root\rPart', 'Root Part', ['root', 'child'], 'Root Part'],
+    ['Root\nPart', 'Root Part', ['root', 'child'], 'Root Part'],
+    ['Root&#x9;Part', 'Root&#9;Part', ['root', 'child'], 'Root&#x9;Part'],
+    ['Root&#x9;Part', 'Root Part', ['child', 'root'], 'Root&#x9;Part'],
+    ['Root&#10;Part', 'Root\nPart', ['child', 'root'], 'Root&#xA;Part'],
+    ['Root&amp;#9;Part', 'Root&#9;Part', ['child', 'root'], 'Root&amp;#9;Part'],
+    ['Root&amp;#9;Part', 'Root&amp;#9;Part', ['root', 'child'], 'Root&amp;#9;Part'],
+    ['Root&#38;#9;Part', 'Root&amp;#9;Part', ['root', 'child'], 'Root&amp;#9;Part'],
+    ['Root&#x41;Part', 'RootAPart', ['root', 'child'], 'RootAPart'],
+    ['Root&amp;#x41;Part', 'RootAPart', ['child', 'root'], 'Root&amp;#x41;Part'],
+    ['Root&amp;&quot;&apos;&lt;&gt;Part', 'Root&#38;&#34;&#39;&#60;&#62;Part', ['root', 'child'], 'Root&amp;&quot;&apos;&lt;&gt;Part'],
+  ])('uses native attribute semantics for graph keys %j / %j without changing evidence', async (name, parent, expected, nativeName) => {
     const original = `<Module Name="${name}" ParentModule="${name}" Marker="root"/>`;
     const { result, snapshot } = await open({
       'a-child': `<Module Name="Child" ParentModule="${parent}" Marker="child"/>`,
@@ -122,7 +122,13 @@ describe('producer-compatible detached module ordering', () => {
     expect(markers(result)).toEqual(expected);
     const physical = result.files.get(modulePath('z-root'))!;
     const direct = readXml(original).data!;
-    expect(readSourceAttributes(physical.xml.Module)).toEqual(direct.sourceElements[0].attributes);
+    // Grouped metadata uses native-serialized XML values. Original declarations
+    // remain in the physical headers, ordered values, origins and captured bytes.
+    const native = readXml(`<Module Name="${nativeName}" ParentModule="${nativeName}" Marker="root"/>`).data!;
+    expect(readSourceAttributes(physical.xml.Module)).toEqual(native.sourceElements[0].attributes);
+    const rootNode = orderedModules(result).find(node => attributes(node)['@_Marker'] === 'root')!;
+    expect(result.origins.get(rootNode)!.sourceElement.attributes).toEqual(direct.sourceElements[0].attributes);
+    expect(result.origins.get(rootNode)!.sourceElement).toBe(physical.sourceElements[0]);
     expect(physical.ordered).toEqual(direct.ordered);
     expect(physical.sourceElements).toEqual(direct.sourceElements);
     expect(snapshot.readRaw(modulePath('z-root'))).toEqual(encode(original));
