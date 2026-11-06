@@ -171,6 +171,33 @@ exclusive end). `RawRoutineViewer` uses the same theme variables as
 and `style`. SFC semantic normalization and rich charts remain incomplete,
 so raw access does not change a partial parse into a complete one.
 
+## Exploded previews
+
+`openExplodedPreview` opens one manifest-backed v2 XML preview from relative paths
+and an async byte supplier. A folder, archive or Git adapter can provide the same
+environment-neutral source. The opened revision keeps its original bytes even if
+integrity, layout or parsing fails:
+
+```ts
+import { openExplodedPreview } from 'ladder-visualizer';
+
+async function openPreview(files: ReadonlyMap<string, Uint8Array>) {
+  // Paths are relative to the .preview root and include manifest.json.
+  return openExplodedPreview({
+    entries: [...files].map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength })),
+    readBytes: async path => files.get(path)!,
+  }, { timeoutMs: 5_000 });
+}
+```
+
+The revision exposes `parseResult`, `integrity`, `layout`, `diagnostics`, observed
+`entries`, and `readRaw(path)` returning a fresh byte copy. Integrity and supported
+layout are separate results. Successful documents keep `source.format = 'l5x'`.
+The current end-to-end reference is the authored DayOfWeek controller/program/RLL
+pair. Entries requiring AOI owner or detached structured-text reconstruction
+report unavailable structured data while retaining readable originals. Existing
+synchronous string/buffer APIs and registered parser plugins keep their contracts.
+
 ## L5X input safety
 
 L5X parsing rejects XML `DOCTYPE` declarations and custom entities. Built-in

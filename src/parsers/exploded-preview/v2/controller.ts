@@ -5,7 +5,7 @@ import { V2_LAYOUT, type PreviewLayout } from './layout';
 import { readModules } from './modules';
 import { readPrograms, type PreviewProgramOwner } from './programs/read-programs';
 import {
-  findXmlAttachment, readXmlCollection, readXmlFile,
+  findXmlAttachment, findXmlChild, readXmlCollection, readXmlFile,
   type XmlAssemblyState, type XmlAttachment, type XmlFileOrigin,
 } from './shared/read-xml-collection';
 
@@ -36,18 +36,21 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
         const file = readXmlFile(snapshot, skeleton.path, state);
         decoded = file?.decoded;
         const root = file?.name === V2_LAYOUT.root
-          ? findXmlAttachment({ grouped: file.decoded.xml, ordered: file.decoded.ordered }, V2_LAYOUT.root) : undefined;
-        controller = findXmlAttachment(root, 'Controller');
+          ? findXmlAttachment({ grouped: file.decoded.xml, ordered: file.decoded.ordered }, V2_LAYOUT.root, { materializeEmpty: false }) : undefined;
+        controller = findXmlChild(root, 'Controller', { materializeEmpty: false });
         if (file && !controller) state.diagnostics.push({ code: 'INVALID_PREVIEW_SKELETON', path: skeleton.path,
           message: 'The skeleton requires one RSLogix5000Content/Controller attachment path.' });
       }
       for (const name of ['DataTypes', 'Modules', 'AlarmDefinitions', 'Tags', 'Tasks', 'Trends', 'DataLogs'] as const) {
         const entries = layout.entries.filter(entry => entry.role === 'collection' && entry.collection === name && !entry.owner);
-        const parent = findXmlAttachment(controller, name);
+        if (!entries.length) continue;
+        const parent = findXmlChild(controller, name);
         if (name === 'Modules') readModules(snapshot, entries, parent, state);
         else readXmlCollection(snapshot, entries, parent, state);
       }
-      programs = readPrograms(snapshot, layout.entries, findXmlAttachment(controller, 'Programs'), state);
+      if (layout.entries.some(entry => entry.owner?.kind === 'program')) {
+        programs = readPrograms(snapshot, layout.entries, findXmlChild(controller, 'Programs'), state);
+      }
       snapshot.operation.check();
     }
   } catch (error) {

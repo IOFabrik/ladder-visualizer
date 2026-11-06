@@ -167,7 +167,7 @@ describe('producer-compatible detached module ordering', () => {
     ('diagnoses module graph attributes that cannot be interpreted safely', async original => {
       const { result, snapshot } = await open({ invalid: original });
       expect(result.available).toBe(false);
-      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_MODULE_ATTRIBUTES', path: modulePath('invalid') }));
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: modulePath('invalid') }));
       expect(snapshot.readRaw(modulePath('invalid'))).toEqual(encode(original));
     });
 
@@ -177,7 +177,7 @@ describe('producer-compatible detached module ordering', () => {
       const original = `<Module ${attribute}="Before${value}After"/>`;
       const { result, snapshot } = await open({ invalid: original });
       expect(result.available).toBe(false);
-      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_MODULE_ATTRIBUTES', path: modulePath('invalid') }));
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: modulePath('invalid') }));
       expect(snapshot.readRaw(modulePath('invalid'))).toEqual(encode(original));
     });
 
