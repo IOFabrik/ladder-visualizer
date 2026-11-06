@@ -1,7 +1,7 @@
 import type { OrderedXmlNode, XmlNode } from '../../../../l5x/read-xml';
 import type { PreviewSnapshot } from '../../../inventory';
 import type { PreviewLayoutEntry } from '../../layout';
-import { groupedAttribute } from '../read-root-attributes';
+import { groupedAttribute } from '../xml-attributes';
 import { compareProducerNames, type XmlAssemblyState, type XmlFileRoot } from '../read-xml-collection';
 
 const object = (value: unknown): value is XmlNode => !!value && typeof value === 'object' && !Array.isArray(value);

@@ -5,6 +5,7 @@ import { SaxesParser } from 'saxes';
 import { createParseError } from '../../../parse-error';
 import type { PreviewDiagnostic, PreviewSnapshot } from '../../inventory';
 import { PreviewOperationError } from '../../operation';
+import { groupedAttribute } from './xml-attributes';
 
 export interface XmlAttachment {
   grouped: XmlNode;
@@ -31,6 +32,7 @@ export interface StructuredTextFileOrigin {
 export type PreviewFileOrigin = XmlFileOrigin | StructuredTextFileOrigin;
 export interface XmlFileRoot {
   path: string; decoded: DecodedXml; name: string; grouped: unknown; ordered: OrderedXmlNode;
+  readonly nativeAttributes: Readonly<Record<string, string>>;
 }
 export interface XmlAssemblyState {
   /** Decoded files retain physical content/sourceElements alongside the assembly trees. */
@@ -166,8 +168,9 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
     state.diagnostics.push({ code: 'INVALID_PREVIEW_XML_ROOT', path, message: 'A split XML entry requires exactly one element root.' });
     return undefined;
   }
-  // Validate only: the shared decoder remains the sole XML tree. Keep its
-  // encoding/declaration/resource guards first, including the DTD rejection.
+  // Capture interpreted attributes while validating; the shared decoder remains
+  // the sole XML tree. Keep its encoding/declaration/resource guards first,
+  // including the DTD rejection.
   const native: XmlFileOrigin['native'][] = [];
   try {
     const validator = new SaxesParser({ xmlns: true });
@@ -175,7 +178,7 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
     validator.on('opentag', tag => {
       snapshot.operation.check(path);
       native.push({ namespace: tag.uri, attributes: Object.fromEntries(Object.values(tag.attributes)
-        .filter(attribute => attribute.uri === '').map(attribute => [attribute.name, attribute.value])) });
+        .map(attribute => [attribute.name, attribute.value])) });
     });
     for (let start = 0; start < content.length; start += 8192) {
       snapshot.operation.check(path);
@@ -189,18 +192,34 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
   }
   state.files.set(path, decoded);
   let index = 0;
-  const visit = (nodes: OrderedXmlNode[]) => {
+  const visit = (nodes: OrderedXmlNode[], parent: XmlNode | undefined, opaque = false) => {
+    const counts = new Map<string, number>();
     for (const node of nodes) {
       snapshot.operation.check(path);
       const element = orderedElement(node);
       if (!element) continue;
-      state.origins.set(node, Object.freeze({ path, sourceElement: decoded.sourceElements[index], native: native[index++] }));
-      visit(element[1]);
+      const [name, children] = element, occurrence = counts.get(name) ?? 0;
+      counts.set(name, occurrence + 1);
+      const siblings = parent?.[name], value = Array.isArray(siblings) ? siblings[occurrence] : siblings;
+      const grouped = isObject(value) ? value : undefined;
+      const interpreted = native[index];
+      state.origins.set(node, Object.freeze({ path, sourceElement: decoded.sourceElements[index++], native: interpreted }));
+      const protectedContent = opaque || name === 'EncodedData';
+      if (grouped && !protectedContent) {
+        // Only the semantic tree changes. Ordered headers, source-attribute
+        // symbols and opaque payloads continue to describe the physical file.
+        for (const [attribute, value] of Object.entries(interpreted.attributes)) {
+          snapshot.operation.check(path);
+          const key = `@_${attribute}`;
+          if (Object.prototype.hasOwnProperty.call(grouped, key)) grouped[key] = groupedAttribute(value);
+        }
+      }
+      visit(children, grouped, protectedContent);
     }
   };
-  visit(decoded.ordered);
+  visit(decoded.ordered, decoded.xml);
   const name = orderedElement(roots[0])![0];
-  return { path, decoded, name, grouped: decoded.xml[name], ordered: roots[0] };
+  return { path, decoded, name, grouped: decoded.xml[name], ordered: roots[0], nativeAttributes: native[0].attributes };
 }
 
 /** Whole subtrees are appended to the explicit parent, retaining every grouped/ordered identity. */
