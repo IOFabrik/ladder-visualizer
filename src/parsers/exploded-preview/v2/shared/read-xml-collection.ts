@@ -6,6 +6,9 @@ import { PreviewOperationError } from '../../operation';
 
 export interface XmlAttachment { grouped: XmlNode; ordered: OrderedXmlNode[] }
 export interface XmlFileOrigin { readonly path: string; readonly sourceElement: PlcSourceElement }
+export interface XmlFileRoot {
+  path: string; decoded: DecodedXml; name: string; grouped: unknown; ordered: OrderedXmlNode;
+}
 export interface XmlAssemblyState {
   /** Successfully decoded physical files; local evidence/content remains available for final assembly. */
   files: Map<string, DecodedXml>;
@@ -73,9 +76,7 @@ export function findXmlAttachment(parent: XmlAttachment | undefined, name: strin
 }
 
 /** Decode once, retain physical evidence, and choose the element after any XML declaration/PI. */
-export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlAssemblyState): {
-  decoded: DecodedXml; name: string; grouped: unknown; ordered: OrderedXmlNode;
-} | undefined {
+export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlAssemblyState): XmlFileRoot | undefined {
   snapshot.operation.check(path);
   const bytes = snapshot.readRaw(path);
   if (!bytes) {
@@ -133,7 +134,7 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
   };
   visit(decoded.ordered);
   const name = orderedElement(roots[0])![0];
-  return { decoded, name, grouped: decoded.xml[name], ordered: roots[0] };
+  return { path, decoded, name, grouped: decoded.xml[name], ordered: roots[0] };
 }
 
 /** Whole subtrees are appended to the explicit parent, retaining every grouped/ordered identity. */
@@ -142,11 +143,13 @@ export function readXmlCollection(
   entries: readonly { path: string }[],
   parent: XmlAttachment | undefined,
   state: XmlAssemblyState,
+  transform?: (roots: readonly XmlFileRoot[]) => readonly XmlFileRoot[],
 ): void {
   const ordered = entries.map(({ path }) => {
     snapshot.operation.check(path);
     return { path, key: ordinalKey(path.slice(path.lastIndexOf('/') + 1, -4)) };
   }).sort((left, right) => compareKeys(left.key, right.key));
+  const roots: XmlFileRoot[] = [];
   for (const { path } of ordered) {
     snapshot.operation.check(path);
     if (!parent) {
@@ -155,7 +158,12 @@ export function readXmlCollection(
       continue;
     }
     const root = readXmlFile(snapshot, path, state);
-    if (!root) continue;
+    if (root) roots.push(root);
+  }
+  if (!parent) return;
+  // Producer transforms only detached elements before appending to inline XML.
+  for (const root of transform ? transform(roots) : roots) {
+    snapshot.operation.check(root.path);
     const previous = parent.grouped[root.name];
     if (previous === undefined) parent.grouped[root.name] = root.grouped;
     else if (Array.isArray(previous)) previous.push(root.grouped);
