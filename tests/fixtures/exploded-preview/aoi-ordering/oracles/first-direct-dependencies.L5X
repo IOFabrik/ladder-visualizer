@@ -1,0 +1,23 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Fixture" TargetType="Controller">
+  <Controller Name="Fixture" ProcessorType="1756-L73">
+    <DataTypes></DataTypes>
+    <AddOnInstructionDefinitions>
+      <AddOnInstructionDefinition Marker="A" Name="A" Revision="1.0">
+        <Dependencies></Dependencies>
+        <Dependencies>
+          <Dependency Name="Z" Type="DataType" />
+        </Dependencies>
+        <Parameters>
+          <Parameter Name="Input" DataType="Z" Usage="Input" />
+        </Parameters>
+        <Routines />
+      </AddOnInstructionDefinition>
+      <AddOnInstructionDefinition Marker="Z" Name="Z" Revision="1.0">
+        <Routines />
+      </AddOnInstructionDefinition>
+    </AddOnInstructionDefinitions>
+    <Tags />
+    <Programs />
+  </Controller>
+</RSLogix5000Content>

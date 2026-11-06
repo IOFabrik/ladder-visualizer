@@ -1,0 +1,22 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Fixture" TargetType="Controller">
+  <Controller Name="Fixture" ProcessorType="1756-L73">
+    <DataTypes></DataTypes>
+    <AddOnInstructionDefinitions>
+      <AddOnInstructionDefinition Marker="B" Name="B" Revision="1.0">
+        <Routines />
+      </AddOnInstructionDefinition>
+      <AddOnInstructionDefinition Marker="C" Name="C" Revision="1.0">
+        <Routines />
+      </AddOnInstructionDefinition>
+      <AddOnInstructionDefinition Marker="A" Name="A" Revision="1.0">
+        <Routines />
+      </AddOnInstructionDefinition>
+      <AddOnInstructionDefinition Marker="D" Name="D" Revision="1.0">
+        <Routines />
+      </AddOnInstructionDefinition>
+    </AddOnInstructionDefinitions>
+    <Tags />
+    <Programs />
+  </Controller>
+</RSLogix5000Content>

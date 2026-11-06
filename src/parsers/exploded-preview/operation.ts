@@ -6,6 +6,7 @@ import {
 } from '../resource-guards';
 import { readXml, type DecodedXml } from '../l5x/read-xml';
 
+/** maxXmlNodes also bounds derived AOI dependency-edge visits in a preview. */
 export interface PreviewResourceLimits extends ParserResourceLimits {
   /** Includes the manifest; the pinned corpus needs at most 262 observed files. */
   maxFiles: number;

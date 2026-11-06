@@ -3,6 +3,7 @@ import type { PreviewDiagnostic, PreviewSnapshot } from '../inventory';
 import { PreviewOperationError } from '../operation';
 import { V2_LAYOUT, type PreviewLayout } from './layout';
 import { readModules } from './modules';
+import { orderAois } from './order-aois';
 import { readOwners, type PreviewOwner } from './shared/read-owners';
 import {
   findXmlAttachment, findXmlChild, readXmlCollection, readXmlFile,
@@ -55,6 +56,7 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
       if (layout.entries.some(entry => entry.owner?.kind === 'aoi')) {
         aois = readOwners(snapshot, layout.entries, findXmlChild(controller, 'AddOnInstructionDefinitions'), state, 'aoi');
       }
+      orderAois(snapshot, controller, state);
       snapshot.operation.check();
     }
   } catch (error) {

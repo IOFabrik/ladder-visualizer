@@ -15,6 +15,8 @@ export interface XmlAttachment {
 export interface XmlFileOrigin {
   readonly path: string;
   readonly sourceElement: PlcSourceElement;
+  /** XML-interpreted, untrimmed values from the existing strict validation pass. */
+  readonly native: { readonly namespace: string; readonly attributes: Readonly<Record<string, string>> };
   /** Logical attributes restored by the producer; sourceElement remains physical. */
   readonly derivedAttributes?: readonly string[];
 }
@@ -154,9 +156,15 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
   }
   // Validate only: the shared decoder remains the sole XML tree. Keep its
   // encoding/declaration/resource guards first, including the DTD rejection.
+  const native: XmlFileOrigin['native'][] = [];
   try {
     const validator = new SaxesParser({ xmlns: true });
     validator.on('error', error => { throw error; });
+    validator.on('opentag', tag => {
+      snapshot.operation.check(path);
+      native.push({ namespace: tag.uri, attributes: Object.fromEntries(Object.values(tag.attributes)
+        .filter(attribute => attribute.uri === '').map(attribute => [attribute.name, attribute.value])) });
+    });
     for (let start = 0; start < content.length; start += 8192) {
       snapshot.operation.check(path);
       validator.write(content.slice(start, start + 8192));
@@ -174,7 +182,7 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
       snapshot.operation.check(path);
       const element = orderedElement(node);
       if (!element) continue;
-      state.origins.set(node, Object.freeze({ path, sourceElement: decoded.sourceElements[index++] }));
+      state.origins.set(node, Object.freeze({ path, sourceElement: decoded.sourceElements[index], native: native[index++] }));
       visit(element[1]);
     }
   };
