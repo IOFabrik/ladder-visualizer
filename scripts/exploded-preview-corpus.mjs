@@ -1,7 +1,7 @@
 import { SaxesParser } from 'saxes';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,7 +9,7 @@ export const PINS = Object.freeze({ samples: 'a91dbe8f69107fe4e4e2cff5febca81231
   producerDll: 'c451131d4b62d3d8e7b39c11e72ecbeee9424ef5c8ce32def46c85d589cc1a9c' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
-const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
+export const writeCorpusJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 const pointer = key => String(key).replaceAll('~', '~0').replaceAll('/', '~1');
 const ownKeys = value => Object.getOwnPropertyNames(value).filter(key => !Array.isArray(value) || key !== 'length');
 const ownProperties = value => Object.fromEntries(ownKeys(value).map(key => [key, value[key]]));
@@ -53,21 +53,38 @@ function resultContract(result) {
 function differences(actual, expected, path = '', found = [], replacements) {
   if (replacements?.actual?.has(actual)) actual = replacements.actual.get(actual);
   if (replacements?.expected?.has(expected)) expected = replacements.expected.get(expected);
-  if (Object.is(actual, expected)) return found;
+  const strict = replacements?.strictCoverage && (path === '/coverage' || path.startsWith('/coverage/'));
+  if (Object.is(actual, expected) && !(strict && actual !== null && typeof actual === 'object')) return found;
   const kind = value => value === null ? 'null' : typeof value !== 'object' ? typeof value
     : Array.isArray(value) ? 'array' : Object.prototype.toString.call(value);
   const actualKind = kind(actual), expectedKind = kind(expected);
   if (actualKind !== expectedKind || actual === null || expected === null || typeof actual !== 'object') {
     found.push({ path: path || '/', actual, expected }); return found;
   }
+  if (strict && Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) {
+    found.push({ path: `${path}/$prototype`, actual: Object.getPrototypeOf(actual), expected: Object.getPrototypeOf(expected) }); return found;
+  }
   if (Array.isArray(actual) && actual.length !== expected.length) found.push({ path: path || '/', actualLength: actual.length, expectedLength: expected.length });
   if (actual instanceof Map) differences([...actual], [...expected], `${path}/$map`, found, replacements);
   if (actual instanceof Set) differences([...actual], [...expected], `${path}/$set`, found, replacements);
   if (actual instanceof Date && !Object.is(actual.getTime(), expected.getTime())) found.push({ path: path || '/', actual, expected });
-  for (const key of new Set([...ownKeys(actual), ...ownKeys(expected)])) {
+  const keys = value => strict ? Reflect.ownKeys(value) : ownKeys(value);
+  for (const key of new Set([...keys(actual), ...keys(expected)])) {
     const next = `${path}/${pointer(key)}`;
     if (!Object.hasOwn(actual, key) || !Object.hasOwn(expected, key)) found.push({ path: next, actual: actual[key], expected: expected[key], missing: !Object.hasOwn(actual, key) ? 'actual' : 'expected' });
-    else differences(actual[key], expected[key], next, found, replacements);
+    else {
+      if (strict) {
+        const left = Object.getOwnPropertyDescriptor(actual, key), right = Object.getOwnPropertyDescriptor(expected, key);
+        if (Object.hasOwn(left, 'value') !== Object.hasOwn(right, 'value')) {
+          found.push({ path: `${next}/$descriptor`, actual: Object.hasOwn(left, 'value') ? 'data' : 'accessor', expected: Object.hasOwn(right, 'value') ? 'data' : 'accessor' }); continue;
+        }
+        for (const field of ['enumerable', 'configurable', 'writable', 'get', 'set']) {
+          if (!Object.is(left[field], right[field])) found.push({ path: `${next}/$descriptor/${field}`, actual: left[field], expected: right[field] });
+        }
+      }
+      try { differences(actual[key], expected[key], next, found, replacements); }
+      catch (error) { if (!strict) throw error; found.push({ path: next, reason: 'Coverage property could not be inspected' }); }
+    }
   }
   return found;
 }
@@ -137,7 +154,7 @@ function originalPayload(element, source) {
 }
 
 /** Only proven physical representations differ; all remaining document fields stay strict. */
-export function assertPreviewParity({ project, revision, oracle, oracleText, files }) {
+function previewProof({ project, revision, oracle, oracleText, files, requiredResources = [] }) {
   if (revision.diagnostics.length || !revision.parseResult.success || !oracle.success) throw new Error(`${project}: both supported parses must succeed without preview diagnostics`);
   const replacements = { actual: new Map(), expected: new Map() }, exceptions = [];
   const nativeEvidence = xmlEvidence(oracleText), physical = new Map();
@@ -258,7 +275,198 @@ export function assertPreviewParity({ project, revision, oracle, oracleText, fil
         actualSha256: hash(item.payload), oracleSha256: hash(other.payload), canonicalSha256: hash(lf(item.payload)) });
     }
   }
-  return { ...assertDocumentParity(revision.parseResult, oracle, project, replacements), exceptions };
+  for (const id of requiredResources) {
+    const resource = resources.get(id); if (!resource) fail(id); resourceOrigin(resource);
+  }
+  const report = { ...assertDocumentParity(revision.parseResult, oracle, project, replacements), exceptions };
+  return { report, replacements, locations };
+}
+export function assertPreviewParity(options) { return previewProof(options).report; }
+
+const comparePaths = (left, right) => left < right ? -1 : left > right ? 1 : 0;
+const metadataPaths = new Set(['MANIFEST.JSON', 'RSLOGIX5000CONTENT/EXPORT-OPTIONS.YAML', '.GITATTRIBUTES']);
+/** Independent complete-byte oracle; manifests are evidence, never a substitute for bytes. */
+export function expectedByteChanges(previous, current) {
+  const projectFiles = [], metadataFiles = [];
+  const state = bytes => bytes === undefined ? { state: 'absent' } : { state: 'captured', sizeBytes: bytes.byteLength };
+  for (const path of [...new Set([...Object.keys(previous), ...Object.keys(current)])].sort(comparePaths)) {
+    const old = previous[path], next = current[path];
+    if (old !== undefined && next !== undefined && old.byteLength === next.byteLength && old.every((value, index) => value === next[index])) continue;
+    const row = { path, previous: state(old), current: state(next), kind: old === undefined ? 'added' : next === undefined ? 'removed' : 'modified' };
+    (metadataPaths.has(path.toUpperCase()) ? metadataFiles : projectFiles).push(row);
+  }
+  return { projectFiles, metadataFiles, unavailable: [], diagnostics: [], source: { status: projectFiles.length || metadataFiles.length ? 'different' : 'identical', fidelity: 'bytes' } };
+}
+
+/** Copy bytes, never link payloads that a controlled revision will edit. */
+export function copyPreviewRevision(input, output) {
+  output = assertEvidenceOutput(output, input);
+  mkdirSync(output, { recursive: true });
+  if (readdirSync(output).length) throw new Error(`Revision output must be empty: ${output}`);
+  const files = walkPreviewFiles(input), copies = [];
+  for (const path of Object.keys(files)) {
+    const original = join(input, path), destination = join(output, path);
+    mkdirSync(dirname(destination), { recursive: true }); copyFileSync(original, destination);
+    const before = statSync(original), after = statSync(destination);
+    if (before.dev === after.dev && before.ino === after.ino) throw new Error(`Revision copy aliases original: ${path}`);
+    if (!readFileSync(destination).equals(files[path])) throw new Error(`Revision copy differs: ${path}`);
+    copies.push({ path, original: { device: before.dev, inode: before.ino }, copy: { device: after.dev, inode: after.ino } });
+  }
+  return copies;
+}
+
+/** A deterministic test revision keeps the original source provenance and refreshes payload inventory. */
+export function editControllerDescription(original) {
+  const files = Object.fromEntries(Object.entries(original).map(([path, bytes]) => [path, new Uint8Array(bytes)]));
+  const path = 'RSLogix5000Content/RSLogix5000Content.xml';
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(files[path]);
+  const elements = xmlEvidence(text), controller = elements.get('/RSLogix5000Content/Controller[1]');
+  if (!controller || controller.selfClosing) throw new Error('Controlled revision requires a nonempty Controller skeleton');
+  const description = controller.children.find(node => node.name === 'Description');
+  const replacement = '<![CDATA[Comparison corpus authored controller description revision.]]>';
+  let next;
+  if (!description) next = text.slice(0, controller.openEnd) + '<Description>' + replacement + '</Description>' + text.slice(controller.openEnd);
+  else if (description.selfClosing) next = text.slice(0, description.openEnd - 2) + '>' + replacement + '</Description>' + text.slice(description.endOffset);
+  else {
+    let inserted = false;
+    const replace = value => {
+      if (inserted) return ''; inserted = true; return replacement;
+    };
+    // Replace direct text/CDATA only. Comments, PIs, child elements and the
+    // original wrapper/encoding/BOM remain byte-for-byte outside that edit.
+    const gap = value => {
+      let result = '', offset = 0;
+      const ordinary = value => value.trim() ? value.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before, content, after) => before + replace(content) + after) : value;
+      for (const match of value.matchAll(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>/g)) {
+        result += ordinary(value.slice(offset, match.index));
+        result += match[1] === undefined ? match[0] : replace(match[1]); offset = match.index + match[0].length;
+      }
+      return result + ordinary(value.slice(offset));
+    };
+    let content = '', offset = description.openEnd;
+    for (const child of description.children) { content += gap(text.slice(offset, child.startOffset)) + text.slice(child.startOffset, child.endOffset); offset = child.endOffset; }
+    content += gap(text.slice(offset, description.closeStart));
+    if (!inserted) content = replacement + content;
+    next = text.slice(0, description.openEnd) + content + text.slice(description.closeStart);
+  }
+  if (next === text) throw new Error('Controlled controller description must change');
+  files[path] = new TextEncoder().encode(next);
+  const manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(files['manifest.json']));
+  manifest.fixture = { ...manifest.fixture, testGenerated: true };
+  manifest.files = Object.keys(files).filter(path => path !== 'manifest.json').sort(comparePaths)
+    .map(path => ({ path, sizeBytes: files[path].byteLength, sha256: hash(files[path]) }));
+  files['manifest.json'] = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');
+  return files;
+}
+
+const sourceTextLimit = { code: 'SOURCE_TEXT_ONLY', message: 'Original source comparison preserves decoded text. It does not compare bytes, decode protected content or certify project equivalence.' };
+const routineDiffs = typed => [...typed?.programs ?? [], ...typed?.aois ?? []].flatMap(owner => owner.routineDiffs ?? []);
+function exactOrigins(revision, query, expected, project) {
+  const actual = revision.resolveSource(query);
+  const ordinary = value => value && typeof value === 'object' && Reflect.ownKeys(value).every(key => typeof key === 'string');
+  if (!Array.isArray(actual) || Reflect.ownKeys(actual).some(key => key !== 'length' && !Object.hasOwn(expected, key))
+    || actual.some(value => !ordinary(value)) || differences(actual, expected).length) {
+    throw mismatch(project, [{ path: `/origins/${pointer(typeof query === 'string' ? query : JSON.stringify(query))}`, actual, expected }]);
+  }
+}
+
+/** Whole native delta + independently proven bytes/owners/origins, without count-only projections. */
+export function assertPreviewComparisonParity({ project, previous, current, previousFiles, currentFiles, oracle, comparison, expected }) {
+  if (oracle.oldRevision?.state !== 'present' || oracle.newRevision?.state !== 'present') throw new Error(`${project}: native comparison requires two retained /revisions`);
+  const nativeLimits = oracle.coverage?.limits;
+  let wrapperCount = 0;
+  if (Array.isArray(nativeLimits)) for (let index = 0; index < nativeLimits.length; index++) if (nativeLimits[index]?.code === 'SOURCE_TEXT_ONLY') wrapperCount++;
+  if (!Array.isArray(nativeLimits) || !Object.hasOwn(nativeLimits, 1) || wrapperCount !== 1
+    || differences(nativeLimits[1], sourceTextLimit, '/coverage/limits/1', [], { strictCoverage: true }).length) throw new Error(`${project}: invalid /coverage/limits/SOURCE_TEXT_ONLY wrapper evidence`);
+  // Remove precisely one index, retaining other own fields and sparse shape.
+  const limits = new Array(nativeLimits.length - 1);
+  Object.setPrototypeOf(limits, Object.getPrototypeOf(nativeLimits));
+  const descriptors = Object.getOwnPropertyDescriptors(nativeLimits);
+  for (const key of Reflect.ownKeys(descriptors)) {
+    if (key === '1' || key === 'length') continue;
+    const index = typeof key === 'string' ? Number(key) : NaN;
+    const isIndex = Number.isInteger(index) && index >= 0 && index < nativeLimits.length && String(index) === key;
+    Object.defineProperty(limits, isIndex && index > 1 ? String(index - 1) : key, descriptors[key]);
+  }
+  Object.defineProperty(limits, 'length', { ...descriptors.length, value: nativeLimits.length - 1 });
+  const nativeDiffs = routineDiffs(oracle.typed), actualDiffs = routineDiffs(comparison.typed);
+  const nativeSides = [oracle.oldRevision, oracle.newRevision], previews = [previous, current], allFiles = [previousFiles, currentFiles];
+  const sideResources = nativeSides.map(side => new Map(side.parseResult.data.resources.map(resource => [resource.data, resource])));
+  const required = sideResources.map((index, side) => nativeDiffs.map(diff => index.get(side ? diff.newRoutine : diff.oldRoutine)?.id).filter(Boolean));
+  const proofs = previews.map((revision, side) => previewProof({ project: `${project}/${side ? 'current' : 'previous'}`, revision,
+    oracle: nativeSides[side].parseResult, oracleText: nativeSides[side].source, files: allFiles[side], requiredResources: required[side] }));
+  const replacements = { actual: new Map(), expected: new Map([[nativeLimits, limits]]), strictCoverage: true };
+  for (const proof of proofs) for (const side of ['actual', 'expected']) for (const [key, value] of proof.replacements[side]) replacements[side].set(key, value);
+  const nativeAffected = nativeDiffs.map(diff => {
+    const result = { diff };
+    for (const [side, label] of ['previous', 'current'].entries()) {
+      const routine = sideResources[side].get(side ? diff.newRoutine : diff.oldRoutine);
+      if (!routine) continue;
+      const owner = nativeSides[side].parseResult.data.resources.find(resource => resource.id === routine.ownerId);
+      if (!owner || !['program', 'aoi'].includes(owner.kind)) throw new Error(`${project}: native /affectedRoutines owner missing`);
+      result[label] = { owner, routine };
+    }
+    return result;
+  });
+  const actualAffected = comparison.affectedRoutines;
+  if (!Array.isArray(actualAffected) || actualAffected.length !== nativeAffected.length) throw mismatch(project, [{ path: '/affectedRoutines', actual: actualAffected, expected: nativeAffected }]);
+  for (const [index, affected] of actualAffected.entries()) {
+    if (affected.diff !== actualDiffs[index]) throw new Error(`${project}: /affectedRoutines/${index}/diff is not the original typed diff`);
+    for (const [side, label] of ['previous', 'current'].entries()) {
+      const value = affected[label]; if (!value) continue;
+      const resources = previews[side].parseResult.data.resources;
+      if (!resources.includes(value.routine) || !resources.includes(value.owner) || value.routine.ownerId !== value.owner.id
+        || value.routine.data !== (side ? affected.diff.newRoutine : affected.diff.oldRoutine)
+        || !value.owner.data.routines.includes(value.routine.data)) throw new Error(`${project}: /affectedRoutines/${index}/${label} lost its original owner/resource wrappers`);
+    }
+  }
+  const bytes = expectedByteChanges(previousFiles, currentFiles);
+  const actual = { typed: comparison.typed, coverage: comparison.coverage, affectedRoutines: actualAffected,
+    projectFiles: comparison.projectFiles, metadataFiles: comparison.metadataFiles, unavailable: comparison.unavailable, diagnostics: comparison.diagnostics, source: comparison.source };
+  const native = { typed: oracle.typed, coverage: oracle.coverage, affectedRoutines: nativeAffected, ...bytes };
+  const report = assertDocumentParity(actual, native, project, replacements);
+  if (expected) {
+    assertDocumentParity({ projectFiles: bytes.projectFiles.map(row => row.path), metadataFiles: bytes.metadataFiles.map(row => row.path) },
+      { projectFiles: expected.projectFiles, metadataFiles: expected.metadataFiles }, `${project}/fixture-byte-oracle`);
+    if (expected.affected.length !== nativeAffected.length) throw new Error(`${project}: /fixture/affected length differs`);
+    for (const [index, focus] of expected.affected.entries()) for (const [side, label] of ['previous', 'current'].entries()) {
+      const resource = nativeAffected[index][label]?.routine, owner = nativeAffected[index][label]?.owner;
+      if (!resource || owner.kind !== focus.kind || owner.data.name !== focus.owner || resource.data.name !== focus.name) throw new Error(`${project}: /fixture/affected/${index}/${label} native identity differs`);
+      const origin = proofs[side].locations.get(resource.id);
+      if (origin.filePath !== focus.xml) throw new Error(`${project}: /fixture/affected/${index}/${label}/filePath differs`);
+      if (!focus.field) continue;
+      let query, origins;
+      if (focus.sidecar) {
+        const mapping = nativeSides[side].parseResult.data.mappings.filter(row => row.resourceId === resource.id && row.field === focus.field);
+        if (mapping.length !== 1) throw new Error(`${project}: /fixture/ST mapping ambiguous`);
+        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(allFiles[side][focus.sidecar]);
+        const fieldIndex = Number(focus.field.split('.')[1]), value = resource.data.stContent[fieldIndex].text;
+        if (text.split(/\r\n|\n/)[focus.line - 1] !== value) throw new Error(`${project}: /fixture/ST physical line differs`);
+        query = { resourceId: resource.id, field: focus.field };
+        origins = [{ filePath: focus.sidecar, sourcePath: `#L${focus.line}`, kind: 'structured-text', line: focus.line,
+          ...(Object.hasOwn(focus, 'onlineEditType') ? { onlineEditType: focus.onlineEditType } : {}), logicalPath: mapping[0].sourcePath, resourceId: resource.id, derived: false, field: focus.field }];
+      } else {
+        let mappedResource = resource, field = focus.field;
+        if (focus.field.startsWith('rungs.')) {
+          const rung = resource.data.rungs[Number(focus.field.split('.')[1])];
+          mappedResource = sideResources[side].get(rung); field = focus.field.split('.').slice(2).join('.');
+        }
+        const mappings = nativeSides[side].parseResult.data.mappings.filter(row => row.resourceId === mappedResource.id && row.field === field);
+        query = { resourceId: mappedResource.id, field };
+        origins = mappings.map(mapping => {
+          const headers = nativeSides[side].parseResult.data.sourceElements;
+          const header = headers.filter(header => mapping.sourcePath === header.sourcePath || mapping.sourcePath.startsWith(header.sourcePath + '/')).sort((a, b) => b.sourcePath.length - a.sourcePath.length)[0];
+          const member = mapping.sourcePath.slice(header.sourcePath.length);
+          return { filePath: origin.filePath, sourcePath: origin.sourcePath + header.sourcePath.slice(resource.sourcePath.length), logicalPath: mapping.sourcePath,
+            ...(member ? { memberPath: member } : {}), resourceId: mappedResource.id, derived: false, field };
+        });
+      }
+      exactOrigins(previews[side], query, origins, project);
+      const original = previews[side].parseResult.data.resources.find(row => row.id === resource.id);
+      if (!previews[side].ownersOf(focus.sidecar ?? focus.xml).includes(original)) throw new Error(`${project}: /fixture/ownersOf lost original routine`);
+    }
+  }
+  return { ...report, previous: proofs[0].report, current: proofs[1].report, byteChanges: bytes };
 }
 
 export function verifyPinnedCheckout(directory, expected, label) {
@@ -320,19 +528,19 @@ export function assertPinnedInventory(project, files, baseline) {
     throw new Error(`${project}: manifest differs from the frozen pinned inventory`);
   }
 }
-function walk(directory, parent = '') {
+export function walkPreviewFiles(directory, parent = '') {
   const files = Object.create(null);
   for (const row of readdirSync(join(directory, parent), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
     const path = parent ? `${parent}/${row.name}` : row.name;
     if (row.isSymbolicLink()) throw new Error(`Symbolic links are not corpus files: ${directory}/${path}`);
-    if (row.isDirectory()) Object.assign(files, walk(directory, path));
+    if (row.isDirectory()) Object.assign(files, walkPreviewFiles(directory, path));
     else if (row.isFile()) files[path] = readFileSync(join(directory, path));
     else throw new Error(`Unsupported corpus filesystem entry: ${directory}/${path}`);
   }
   return files;
 }
-const fingerprints = files => Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b, 'en')).map(([path, bytes]) => [path, { bytes: bytes.byteLength, sha256: hash(bytes) }]));
-const source = files => ({ entries: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength })), readBytes: async path => files[path] });
+export const fingerprintPreviewFiles = files => Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b, 'en')).map(([path, bytes]) => [path, { bytes: bytes.byteLength, sha256: hash(bytes) }]));
+export const previewSource = files => ({ entries: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength })), readBytes: async path => files[path] });
 function realFuturePath(path) {
   let existing = resolve(path);
   const suffix = [];
@@ -361,17 +569,17 @@ export async function runCorpus({ samplesRoot, producerRoot, vendorAssemblyDir, 
   if (names.length !== 64 || differences(names, baseline.projects.map(row => row.project).sort()).length) throw new Error('samples: expected the exact 64 pinned preview projects');
   const before = {}, jobs = [];
   for (const name of names) {
-    const files = walk(join(root, name));
+    const files = walkPreviewFiles(join(root, name));
     assertPinnedInventory(name, files, baseline.projects.find(row => row.project === name));
-    before[name] = fingerprints(files);
+    before[name] = fingerprintPreviewFiles(files);
     jobs.push({ project: name, input: join(root, name), output: join(resolve(output), name.replace(/\.preview$/, '.L5X')) });
   }
-  writeJson(join(output, 'original-inventory.json'), before); writeJson(join(output, 'native-jobs.json'), jobs);
+  writeCorpusJson(join(output, 'original-inventory.json'), before); writeCorpusJson(join(output, 'native-jobs.json'), jobs);
   const report = { passed: false, pins: PINS, libraryCommit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8' }).trim(),
     runtime: { node: process.version, icu: process.versions.icu, dotnet: execFileSync('dotnet', ['--info'], { encoding: 'utf8' }), platform: process.platform, architecture: process.arch }, projects: [], originalsUnchanged: false };
   report.bundleSha256 = hash(readFileSync(new URL('../dist/index.js', import.meta.url)));
   report.harnessSha256 = hash(readFileSync(fileURLToPath(import.meta.url)));
-  report.sourceFingerprint = hash(JSON.stringify(fingerprints(walk(fileURLToPath(new URL('../src/', import.meta.url))))));
+  report.sourceFingerprint = hash(JSON.stringify(fingerprintPreviewFiles(walkPreviewFiles(fileURLToPath(new URL('../src/', import.meta.url))))));
   report.baselineSha256 = hash(readFileSync(new URL('../tests/fixtures/exploded-preview/corpus-baseline.json', import.meta.url)));
   let executionError;
   try {
@@ -386,7 +594,7 @@ export async function runCorpus({ samplesRoot, producerRoot, vendorAssemblyDir, 
     for (const job of jobs) {
       const row = { project: job.project, passed: false, manifestSha256: before[job.project]['manifest.json'].sha256, oracleSha256: hash(readFileSync(job.output)) };
       try {
-        const files = walk(job.input), revision = await api.openExplodedPreview(source(files));
+        const files = walkPreviewFiles(job.input), revision = await api.openExplodedPreview(previewSource(files));
         Object.assign(row, accountPreviewFiles(job.project, files, revision.layout));
         const oracleText = readFileSync(job.output, 'utf8'), oracle = api.parseDocumentString(oracleText, 'l5x');
         const comparison = assertPreviewParity({ project: job.project, revision, oracle, oracleText, files });
@@ -397,7 +605,7 @@ export async function runCorpus({ samplesRoot, producerRoot, vendorAssemblyDir, 
         if (job.project === 'Cam_Recovery_MCSV.preview' || job.project === 'SOE_Module_FIFOExtract.preview') {
           const isFile = job.project.startsWith('Cam_');
           if (isFile ? row.inventoryEntries !== 261 : row.inventoriedBytes !== 2500219) throw new Error(`${job.project}: pinned extreme changed`);
-          const limited = await api.openExplodedPreview(source(files), { resourceLimits: isFile ? { maxFiles: 260 } : { maxSourceBytes: 2500218 } });
+          const limited = await api.openExplodedPreview(previewSource(files), { resourceLimits: isFile ? { maxFiles: 260 } : { maxSourceBytes: 2500218 } });
           const code = isFile ? 'PREVIEW_FILE_LIMIT_EXCEEDED' : 'SOURCE_BYTE_LIMIT_EXCEEDED';
           if (limited.parseResult.success || limited.parseResult.data !== undefined || !limited.diagnostics.some(issue => issue.code === code)) throw new Error(`${job.project}: tight operation-wide cap did not abort`);
           const capturedPaths = Object.keys(files).filter(path => limited.readRaw(path) !== undefined);
@@ -406,7 +614,7 @@ export async function runCorpus({ samplesRoot, producerRoot, vendorAssemblyDir, 
         }
         row.passed = true;
       } catch (error) { row.error = error.message; if (error.differences) row.differences = error.differences; }
-      report.projects.push(row); writeJson(join(output, 'report.json'), report);
+      report.projects.push(row); writeCorpusJson(join(output, 'report.json'), report);
       console.log(`${row.passed ? 'PASS' : 'FAIL'} ${job.project}${row.error ? ': ' + row.error : ''}`);
     }
     report.inventoryEntries = report.projects.reduce((sum, row) => sum + (row.inventoryEntries ?? 0), 0);
@@ -417,11 +625,11 @@ export async function runCorpus({ samplesRoot, producerRoot, vendorAssemblyDir, 
     report.passed = report.projects.every(row => row.passed) && report.inventoryEntries === 4429;
   } catch (error) { executionError = error; report.error = error.message; }
   finally {
-    const after = Object.fromEntries(names.map(name => [name, fingerprints(walk(join(root, name)))]));
-    writeJson(join(output, 'final-inventory.json'), after);
+    const after = Object.fromEntries(names.map(name => [name, fingerprintPreviewFiles(walkPreviewFiles(join(root, name)))]));
+    writeCorpusJson(join(output, 'final-inventory.json'), after);
     report.originalsUnchanged = differences(after, before).length === 0;
     report.passed &&= report.originalsUnchanged;
-    writeJson(join(output, 'report.json'), report);
+    writeCorpusJson(join(output, 'report.json'), report);
   }
   if (!report.passed) throw executionError ?? new Error(`Corpus gate failed; see ${join(output, 'report.json')}`);
   return report;
