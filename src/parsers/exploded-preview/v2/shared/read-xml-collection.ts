@@ -1,10 +1,17 @@
 import type { PlcSourceElement } from '../../../../types/normalized';
+import { readSourceAttributes } from '../../../l5x/l5x-types';
 import type { DecodedXml, OrderedXmlNode, XmlNode } from '../../../l5x/read-xml';
+import { SaxesParser } from 'saxes';
 import { createParseError } from '../../../parse-error';
 import type { PreviewDiagnostic, PreviewSnapshot } from '../../inventory';
 import { PreviewOperationError } from '../../operation';
 
-export interface XmlAttachment { grouped: XmlNode; ordered: OrderedXmlNode[] }
+export interface XmlAttachment {
+  grouped: XmlNode;
+  ordered: OrderedXmlNode[];
+  /** Effective physical default namespace, needed by the producer's child XPath. */
+  defaultNamespace?: string;
+}
 export interface XmlFileOrigin {
   readonly path: string;
   readonly sourceElement: PlcSourceElement;
@@ -69,23 +76,34 @@ const xmlDeclaration = new RegExp(`^<\\?xml${xmlSpace}+version${xmlEquals}(?:"1\
 
 /** Only eligible wrappers participate in uniqueness; grouped occurrence indices stay physical. */
 export function findXmlAttachment(
-  parent: XmlAttachment | undefined, name: string, eligible?: (node: OrderedXmlNode) => boolean,
+  parent: XmlAttachment | undefined, name: string,
+  options?: { eligible?: (node: OrderedXmlNode) => boolean; materializeEmpty?: boolean },
 ): XmlAttachment | undefined {
   if (!parent) return undefined;
   const matches = parent.ordered.filter(node => orderedElement(node)?.[0] === name)
-    .map((node, index) => ({ node, index })).filter(({ node }) => !eligible || eligible(node));
+    .map((node, index) => ({ node, index })).filter(({ node }) => !options?.eligible || options.eligible(node));
   if (matches.length !== 1) return undefined;
   const siblings = parent.grouped[name], { node, index } = matches[0];
-  const value = eligible && Array.isArray(siblings) ? siblings[index] : siblings;
+  const value = options?.eligible && Array.isArray(siblings) ? siblings[index] : siblings;
   if (value !== '' && !isObject(value)) return undefined;
   if (isObject(value) && (typeof value['#text'] === 'string' && value['#text'].trim()
     || typeof value['#cdata'] === 'string' && value['#cdata'].trim())) return undefined;
   const grouped = value === '' ? {} : value;
-  if (value === '') {
+  if (value === '' && options?.materializeEmpty !== false) {
     if (Array.isArray(siblings)) siblings[index] = grouped;
     else parent.grouped[name] = grouped;
   }
-  return { grouped, ordered: orderedElement(node)![1] };
+  return { grouped, ordered: orderedElement(node)![1], defaultNamespace:
+    readSourceAttributes(node[':@']).xmlns ?? parent.defaultNamespace ?? '' };
+}
+
+/** Native unprefixed XPath selects only children in the empty namespace. */
+export function findXmlChild(
+  parent: XmlAttachment | undefined, name: string, options?: { materializeEmpty?: boolean },
+): XmlAttachment | undefined {
+  const inherited = parent?.defaultNamespace ?? readSourceAttributes(parent?.grouped).xmlns ?? '';
+  return findXmlAttachment(parent, name, { ...options,
+    eligible: node => (readSourceAttributes(node[':@']).xmlns ?? inherited) === '' });
 }
 
 /** Decode once, retain physical evidence, and choose the element after any XML declaration/PI. */
@@ -133,6 +151,21 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
   if (roots.length !== 1) {
     state.diagnostics.push({ code: 'INVALID_PREVIEW_XML_ROOT', path, message: 'A split XML entry requires exactly one element root.' });
     return undefined;
+  }
+  // Validate only: the shared decoder remains the sole XML tree. Keep its
+  // encoding/declaration/resource guards first, including the DTD rejection.
+  try {
+    const validator = new SaxesParser({ xmlns: true });
+    validator.on('error', error => { throw error; });
+    for (let start = 0; start < content.length; start += 8192) {
+      snapshot.operation.check(path);
+      validator.write(content.slice(start, start + 8192));
+    }
+    validator.close();
+    snapshot.operation.check(path);
+  } catch (error) {
+    if (error instanceof PreviewOperationError) throw error;
+    return xmlFailure('INVALID_XML', 'Preview XML must be well-formed XML 1.0.');
   }
   state.files.set(path, decoded);
   let index = 0;

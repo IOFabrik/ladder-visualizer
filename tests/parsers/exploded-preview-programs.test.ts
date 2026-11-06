@@ -281,8 +281,8 @@ describe('program descriptors and explicitly owned tag collections', () => {
   ])('diagnoses uninterpretable program metadata without attaching its child files', async original => {
     const { result, snapshot } = await open({ [descriptor('P')]: original, [tagPath('P')]: tag('Shared', 2) });
     expect(result.available).toBe(false);
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_PROGRAM_ATTRIBUTES', path: descriptor('P') }));
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'ORPHAN_PREVIEW_PROGRAM_ENTRY', path: tagPath('P') }));
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: descriptor('P') }));
+    expect(snapshot.readRaw(tagPath('P'))).toEqual(encode(tag('Shared', 2)));
     expect(result.programs).toHaveLength(0);
     expect(result.files.has(tagPath('P'))).toBe(false);
     expect(snapshot.readRaw(descriptor('P'))).toEqual(encode(original));

@@ -3,7 +3,7 @@ import type { PreviewLayoutEntry } from '../layout';
 import { readRootAttributes } from '../shared/read-root-attributes';
 import { readRoutines } from '../shared/routines/read-routines';
 import {
-  compareProducerNames, findXmlAttachment, readXmlCollection,
+  compareProducerNames, findXmlAttachment, findXmlChild, readXmlCollection,
   type XmlAssemblyState, type XmlAttachment, type XmlFileRoot,
 } from '../shared/read-xml-collection';
 
@@ -96,10 +96,10 @@ export function readPrograms(
           message: 'The program metadata attributes cannot be interpreted safely.' });
         continue;
       }
-      const attachment = findXmlAttachment({ grouped: descriptor.decoded.xml, ordered: descriptor.decoded.ordered }, descriptor.name);
+      const attachment = findXmlAttachment({ grouped: descriptor.decoded.xml, ordered: descriptor.decoded.ordered }, descriptor.name, { materializeEmpty: false });
       descriptor.grouped = descriptor.decoded.xml[descriptor.name];
       const tags = group.children.filter(entry => entry.role === 'collection' && entry.collection === 'Tags');
-      readXmlCollection(snapshot, tags, findXmlAttachment(attachment, 'Tags'), state);
+      if (tags.length) readXmlCollection(snapshot, tags, findXmlChild(attachment, 'Tags'), state);
       const owner = { directory: group.directory, descriptor, ...(attachment ? { attachment } : {}), entries: group.children };
       readRoutines(snapshot, owner, state);
       owners.push(owner);

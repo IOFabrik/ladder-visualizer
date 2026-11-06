@@ -9,6 +9,10 @@ licenses.
   <https://github.com/xyflow/xyflow>
 - `fast-xml-parser` 5.11.1 — MIT License —
   <https://github.com/NaturalIntelligence/fast-xml-parser>
+- `saxes` 6.0.0 — ISC License —
+  <https://github.com/lddubeau/saxes>
+- `xmlchars` 2.2.0 (dependency of `saxes`) — MIT License —
+  <https://github.com/lddubeau/xmlchars>
 - `react` 18.x (peer dependency) — MIT License —
   <https://github.com/facebook/react>
 - `react-dom` 18.x (peer dependency) — MIT License —

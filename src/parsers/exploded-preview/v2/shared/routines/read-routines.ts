@@ -1,10 +1,10 @@
-import { L5X_SOURCE_ATTRIBUTES, readSourceAttributes } from '../../../../l5x/l5x-types';
+import { L5X_SOURCE_ATTRIBUTES } from '../../../../l5x/l5x-types';
 import type { OrderedXmlNode, XmlNode } from '../../../../l5x/read-xml';
 import type { PreviewSnapshot } from '../../../inventory';
 import type { PreviewLayoutEntry } from '../../layout';
 import { readRootAttributes } from '../read-root-attributes';
 import {
-  findXmlAttachment, readXmlCollection,
+  findXmlChild, readXmlCollection,
   type XmlAssemblyState, type XmlAttachment, type XmlFileRoot,
 } from '../read-xml-collection';
 
@@ -62,9 +62,7 @@ function restoreRllNumbers(snapshot: PreviewSnapshot, root: XmlFileRoot, state: 
 export function readRoutines(snapshot: PreviewSnapshot, owner: PreviewRoutineOwner, state: XmlAssemblyState): void {
   const entries = owner.entries.filter(entry => entry.role === 'routine' && entry.owner?.directory === owner.directory);
   if (!entries.length) return;
-  const namespace = readSourceAttributes(owner.attachment?.grouped).xmlns ?? '';
-  const parent = findXmlAttachment(owner.attachment, 'Routines', node =>
-    (readSourceAttributes(node[':@']).xmlns ?? namespace) === '');
+  const parent = findXmlChild(owner.attachment, 'Routines');
   readXmlCollection(snapshot, entries, parent, state, roots => roots.filter(root => {
     snapshot.operation.check(root.path);
     // XElement.Load/save also changes the existing parser's supported Name view.
