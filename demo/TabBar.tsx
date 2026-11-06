@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import type { ExplodedPreviewRevision } from '../src';
 
 // ============================================================================
 // TAB TYPES AND INTERFACES
@@ -6,6 +7,7 @@ import React, { useCallback, useState } from 'react';
 
 export type TabType = 
   | 'routine' 
+  | 'preview-source'
   | 'inline-diff-demo'
   | 'controller-tags' 
   | 'program-tags' 
@@ -27,6 +29,7 @@ export interface Tab {
 
 export type TabData = (
   | { type: 'routine'; programIndex: number; routineIndex: number }
+  | { type: 'preview-source'; revision: ExplodedPreviewRevision; filePath: string }
   | { type: 'inline-diff-demo'; programIndex: number; routineIndex: number }
   | { type: 'controller-tags' }
   | { type: 'properties'; value: object; id: string; navigatorItemId?: string }
@@ -47,6 +50,8 @@ export function generateTabId(data: TabData): string {
   switch (data.type) {
     case 'routine':
       return `routine-${data.programIndex}-${data.routineIndex}`;
+    case 'preview-source':
+      return `preview-source-${data.filePath}`;
     case 'inline-diff-demo':
       return `inline-diff-demo-${data.programIndex}-${data.routineIndex}`;
     case 'controller-tags':
