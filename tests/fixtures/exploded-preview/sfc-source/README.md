@@ -28,3 +28,7 @@ Input map SHA-256:
 `6429bcca2d6a745df9957c71eb31920fd80fcdea099eaa8c2b1f29c94d3458db`.
 This establishes producer acceptance and owner/ID controls; native serialization
 is not an oracle for original physical spelling, opaque line endings or offsets.
+
+`reference.L5X` is that actual native output, retained for the corpus comparator's
+ordinary CI controls. The comparator separately checks each original source span
+and payload before allowing the documented physical SFC/newline differences.

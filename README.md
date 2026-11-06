@@ -173,6 +173,9 @@ so raw access does not change a partial parse into a complete one.
 
 ## Exploded previews
 
+The opt-in [64-project corpus gate](docs/exploded-preview-corpus.md) documents
+release parity evidence and its ordinary CI fixture contracts.
+
 `openExplodedPreview` opens one manifest-backed v2 XML preview from relative paths
 and an async byte supplier. A folder, archive or Git adapter can provide the same
 environment-neutral source. The opened revision keeps its original bytes even if

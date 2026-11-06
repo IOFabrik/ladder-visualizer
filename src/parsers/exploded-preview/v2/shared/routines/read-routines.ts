@@ -75,7 +75,7 @@ export function readRoutines(snapshot: PreviewSnapshot, owner: PreviewRoutineOwn
           message: 'The routine metadata attributes cannot be interpreted safely.' });
         return false;
       }
-      projectInlineValues(root, snapshot);
+      projectInlineValues(root, snapshot, 5);
       restoreRllNumbers(snapshot, root, state);
       return true;
     });

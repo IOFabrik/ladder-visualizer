@@ -100,7 +100,7 @@ export function readOwners(
           message: `The ${label} metadata attributes cannot be interpreted safely.` });
         continue;
       }
-      if (kind === 'aoi') projectInlineValues(descriptor, snapshot);
+      if (kind === 'aoi') projectInlineValues(descriptor, snapshot, 3);
       const attachment = findXmlAttachment({ grouped: descriptor.decoded.xml, ordered: descriptor.decoded.ordered }, descriptor.name, { materializeEmpty: false });
       descriptor.grouped = descriptor.decoded.xml[descriptor.name];
       const tags = group.children.filter(entry => entry.role === 'collection' && entry.collection === 'Tags');

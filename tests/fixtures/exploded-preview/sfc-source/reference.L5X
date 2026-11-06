@@ -1,0 +1,91 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- Before root é🦓 -->
+<RSLogix5000Content TargetType="Controller" TargetName="Fixture" SoftwareRevision="34.01">
+  <Controller Name="Fixture" ProcessorType="1756-L73">
+    <AddOnInstructionDefinitions>
+      <AddOnInstructionDefinition Name="Third" Revision="1.0">
+        <Parameters />
+        <LocalTags />
+        <Routines>
+          <Routine Name="Sequence" Type="SFC" Vendor="greater &gt; literal &gt;">
+            <Description><![CDATA[Authored aoi-inline é🦓]]></Description>
+            <!-- aoi-inline: fake </Routine> and <Routine Name="Fake" Type="SFC" /> -->
+            <?view text="</Routine> >"?>
+            <SFCContent SheetOrientation="Landscape">
+              <Step ID="1" X="0" Y="0" />
+              <TextBox ID="2">
+                <Text><![CDATA[aoi-inline: literal </Routine> and <Step />]]></Text>
+              </TextBox>
+            </SFCContent>
+          </Routine>
+          <Routine Name="Empty" Type="SFC" />
+        </Routines>
+      </AddOnInstructionDefinition>
+      <EncodedData Name="Protected" EncodedType="AddOnInstructionDefinition" EncryptionConfig="7">
+        <Description><![CDATA[Metadata, not payload]]></Description>
+opaque&amp;<![CDATA[
+protected é🦓
+raw &amp;
+]]>tail
+</EncodedData>
+    </AddOnInstructionDefinitions>
+    <Programs>
+      <Program Name="ControllerInline">
+        <Routines>
+          <Routine Name="Sequence" Type="SFC" Vendor="greater &gt; literal &gt;">
+            <Description><![CDATA[Authored controller-inline é🦓]]></Description>
+            <!-- controller-inline: fake </Routine> and <Routine Name="Fake" Type="SFC" /> -->
+            <?view text="</Routine> >"?>
+            <SFCContent SheetOrientation="Landscape">
+              <Step ID="1" X="0" Y="0" />
+              <TextBox ID="2">
+                <Text><![CDATA[controller-inline: literal </Routine> and <Step />]]></Text>
+              </TextBox>
+            </SFCContent>
+          </Routine>
+        </Routines>
+      </Program>
+      <Program Name="First">
+        <Routines>
+          <Routine Name="Inline" Type="SFC" Vendor="greater &gt; literal &gt;">
+            <Description><![CDATA[Authored program-inline é🦓]]></Description>
+            <!-- program-inline: fake </Routine> and <Routine Name="Fake" Type="SFC" /> -->
+            <?view text="</Routine> >"?>
+            <SFCContent SheetOrientation="Landscape">
+              <Step ID="1" X="0" Y="0" />
+              <TextBox ID="2">
+                <Text><![CDATA[program-inline: literal </Routine> and <Step />]]></Text>
+              </TextBox>
+            </SFCContent>
+          </Routine>
+          <Routine Name="Sequence" Type="SFC" Vendor="greater &gt; literal &gt;">
+            <Description><![CDATA[Authored program-detached é🦓]]></Description>
+            <!-- program-detached: fake </Routine> and <Routine Name="Fake" Type="SFC" /> -->
+            <?view text="</Routine> >"?>
+            <SFCContent SheetOrientation="Landscape">
+              <Step ID="1" X="0" Y="0" />
+              <TextBox ID="2">
+                <Text><![CDATA[program-detached: literal </Routine> and <Step />]]></Text>
+              </TextBox>
+            </SFCContent>
+          </Routine>
+        </Routines>
+      </Program>
+      <Program Name="Second">
+        <Routines>
+          <Routine Name="Sequence" Type="SFC" Vendor="greater &gt; literal &gt;">
+            <Description><![CDATA[Authored other-program é🦓]]></Description>
+            <!-- other-program: fake </Routine> and <Routine Name="Fake" Type="SFC" /> -->
+            <?view text="</Routine> >"?>
+            <SFCContent SheetOrientation="Landscape">
+              <Step ID="1" X="0" Y="0" />
+              <TextBox ID="2">
+                <Text><![CDATA[other-program: literal </Routine> and <Step />]]></Text>
+              </TextBox>
+            </SFCContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+  </Controller>
+</RSLogix5000Content>
