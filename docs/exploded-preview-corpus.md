@@ -88,3 +88,54 @@ and build files stay in the selected evidence directory. Existing similarly
 named top-level L5X exports and older temporary count-only reports are not oracles
 for this gate. Inventory verification establishes byte consistency; publisher
 identity and ACD pairing are separate policies.
+
+
+## Two-revision comparison gate
+
+Run `npm run test:preview-comparison-corpus --` with the same four named paths
+above and a separate empty evidence directory. This opt-in gate makes independent
+byte copies of each pinned preview, retains inode evidence proving neither copy
+aliases the original, and changes only the copied controller Description. Its
+regenerated manifest is explicitly a test inventory; the original ACD provenance
+is retained without claiming the edited preview matches that ACD. The frozen
+original manifest pin is checked before copying; only the derived copy receives
+a new valid inventory.
+
+For every project, the gate produces two fresh native implosions, then compares
+self, deterministic shuffled enumeration, and the controlled description edit
+through the public package. Each scenario uses the complete typed delta and
+coverage from `diffDocuments` on those exact native outputs. Physical SFC and
+encoded-payload proofs operate on that comparison's retained parse-result objects,
+including models embedded in program, AOI and routine deltas. The only comparison
+limit removed is the exact, single `SOURCE_TEXT_ONLY` object added by the L5X text
+wrapper at index one. The enclosing coverage object retains its original identity;
+only the limits array receives a view preserving its prototype, keys and property
+descriptors. Coverage checks include own symbols, prototypes and data/accessor,
+frozen and nonenumerable property shapes. The existing private parser-symbol
+boundary for typed models remains unchanged. All other limit fields, order and
+multiplicity stay strict.
+
+Expected added, removed and modified files are computed independently from exact
+observed previous/current bytes, including state and size evidence. Only
+`manifest.json`, `RSLogix5000Content/export-options.yaml` and `.gitattributes`
+belong to metadata; controller XML remains a project file. The native wrapper's
+decoded-text source status is not a physical byte oracle. Controller Description
+changes are checked in `typed.controllerInfo.changes`; the existing legacy
+`summary.totalChanges` excludes them and remains zero for this controlled edit.
+
+Ordinary CI covers seven authored actual-native pairs: scoped RLL contact, ST
+sidecar with edit variants and trailing blank lines, formatting, UTF-8 BOM,
+manifest only, SFC header and controller Description. Every affected routine must
+retain its original owner/resource wrappers and complete original XML location;
+RLL raw text and ST line fields also require exact physical leaf/line origins,
+including the distinction between absent and empty online-edit variants.
+Negative contracts reject nested typed/summary drift, changed coverage paths or
+multiplicity, wrong file groups, lost owners, copied wrappers and source-shape
+drift. No private corpus content is included in ordinary tests.
+
+The comparison report records all 192 scenarios, both native hashes per project,
+full parity digests and physical proof ledgers, independent byte groups, copy
+inode evidence, runtime and tested bundle/source/harness fingerprints. Per-project
+failures include the scenario and relevant field/path. Before/after fingerprints
+cover every original payload and manifest; an incomplete run or changed original
+cannot pass.
