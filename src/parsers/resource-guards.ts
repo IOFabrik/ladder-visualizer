@@ -165,18 +165,16 @@ export function inspectXmlResources(
     }
 
     const selfClosing = /\/\s*$/.test(source.slice(offset + 1, tagEnd));
-    if (!selfClosing) {
-      depth += 1;
-      if (depth > limits.maxXmlDepth) {
-        return createParseError(
-          `The L5X document is nested more than ${limits.maxXmlDepth} levels deep. Export a smaller controller scope, or increase maxXmlDepth only for trusted input.`,
-          {
-            code: ParseErrorCodes.XML_DEPTH_LIMIT_EXCEEDED,
-            location: { offset },
-          }
-        );
-      }
+    if (depth + 1 > limits.maxXmlDepth) {
+      return createParseError(
+        `The L5X document is nested more than ${limits.maxXmlDepth} levels deep. Export a smaller controller scope, or increase maxXmlDepth only for trusted input.`,
+        {
+          code: ParseErrorCodes.XML_DEPTH_LIMIT_EXCEEDED,
+          location: { offset },
+        }
+      );
     }
+    if (!selfClosing) depth += 1;
     offset = tagEnd;
   }
 

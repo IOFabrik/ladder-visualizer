@@ -945,10 +945,11 @@ And Path OK]]></Comment>
       });
     });
 
-    it('enforces the XML nesting limit at and just over its boundary', () => {
-      const nested = `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Tags><Tag Name="One"><Data/></Tag></Tags></Controller></RSLogix5000Content>`;
-      const accepted = parser.parse(nested, { resourceLimits: { maxXmlDepth: 4 } });
-      const rejected = parser.parse(nested, { resourceLimits: { maxXmlDepth: 3 } });
+    it.each(['<Data/>', '<Data></Data>'])('enforces the XML nesting boundary including leaf %s', leaf => {
+      // Root, Controller, Tags, Tag and Data each contribute one level.
+      const nested = `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Tags><Tag Name="One">${leaf}</Tag></Tags></Controller></RSLogix5000Content>`;
+      const accepted = parser.parse(nested, { resourceLimits: { maxXmlDepth: 5 } });
+      const rejected = parser.parse(nested, { resourceLimits: { maxXmlDepth: 4 } });
 
       expect(accepted.success).toBe(true);
       expect(rejected).toMatchObject({
