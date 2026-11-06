@@ -1,0 +1,172 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import * as publicApi from '../../src';
+import * as parsers from '../../src/parsers';
+import { diffParsedDocuments, type ParsedDocumentRevision } from '../../src/diff/diffParsedDocuments';
+
+const read = (name: string) => readFileSync(new URL(`../fixtures/l5x/${name}.L5X`, import.meta.url), 'utf8');
+const day = (side: string) => readFileSync(new URL(`../fixtures/exploded-preview/day-of-week/${side}.L5X`, import.meta.url), 'utf8');
+const present = (source: string) => ({ state: 'present' as const, source });
+function parsed(source: string): ParsedDocumentRevision {
+  const parseResult = parsers.parseDocumentString(source, 'l5x');
+  expect(parseResult.success).toBe(true);
+  return { state: 'present', parseResult };
+}
+function parity(previous: string, current: string) {
+  const result = diffParsedDocuments(parsed(previous), parsed(current));
+  const wrapped = publicApi.diffDocuments(present(previous), present(current));
+  expect(result.typed).toEqual(wrapped.typed);
+  expect(result.coverage).toEqual({ ...wrapped.coverage,
+    limits: wrapped.coverage.limits.filter(limit => limit.code !== 'SOURCE_TEXT_ONLY') });
+  return result;
+}
+const envelope = (owners: string) => `<RSLogix5000Content TargetName="C" TargetType="Controller"><Controller Name="C">${owners}</Controller></RSLogix5000Content>`;
+const body = (type: string) => type === 'RLL'
+  ? '<RLLContent><Rung Number="0" Type="N"><Text>NOP();</Text></Rung></RLLContent>'
+  : '<STContent><Line Number="0">Value := 1;</Line></STContent>';
+const routine = (type: string, content: string) => `<Routine Name="Logic" Type="${type}">${content}</Routine>`;
+const owner = (kind: string, content: string, name = 'P') => kind === 'program'
+  ? `<Programs><Program Name="${name}"><Routines>${content}</Routines></Program></Programs>`
+  : `<AddOnInstructionDefinitions><AddOnInstructionDefinition Name="${name}"><Routines>${content}</Routines></AddOnInstructionDefinition></AddOnInstructionDefinitions>`;
+function freeze(value: unknown, seen = new WeakSet<object>()) {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  for (const child of Object.values(value)) freeze(child, seen);
+  Object.freeze(value);
+}
+
+describe('internal coverage-aware parsed-document comparison', () => {
+  it('matches the one DayOfWeek rung, owning routine/program and coverage without parsing or mutating inputs', () => {
+    const oldRevision = parsed(day('previous')), newRevision = parsed(day('current'));
+    const snapshot = JSON.stringify([oldRevision, newRevision]);
+    freeze(oldRevision); freeze(newRevision);
+    const parse = vi.spyOn(parsers, 'parseDocumentString');
+    try {
+      const result = diffParsedDocuments(oldRevision, newRevision);
+      expect(parse).not.toHaveBeenCalled();
+      expect(JSON.stringify([oldRevision, newRevision])).toBe(snapshot);
+      expect(result.typed?.programs).toMatchObject([{ name: 'MainProgram', kind: 'modified', routineDiffs: [
+        { name: 'Test_DOW', kind: 'modified', rungDiffs: [{ kind: 'modified', oldRung: { number: 1 }, newRung: { number: 1 } }] },
+      ] }]);
+      expect(result.typed?.summary).toMatchObject({ totalChanges: 3,
+        programs: { added: 0, removed: 0, modified: 1 }, routines: { added: 0, removed: 0, modified: 1 },
+        rungs: { added: 0, removed: 0, modified: 1 } });
+      expect(result.typed?.controllerInfo.changes).toEqual([]);
+      for (const key of ['tasks', 'tags', 'dataTypes', 'aois', 'modules'] as const) expect(result.typed?.[key]).toEqual([]);
+      if (oldRevision.state !== 'present' || newRevision.state !== 'present') throw new Error('Missing parsed revisions');
+      const oldRoutine = oldRevision.parseResult.data!.resources.find(resource => resource.kind === 'routine')!;
+      expect(result.typed?.programs[0].routineDiffs[0].oldRoutine).toBe(oldRoutine.data);
+      expect(result).not.toHaveProperty('source');
+    } finally { parse.mockRestore(); }
+    const equivalent = parity(day('previous'), day('current'));
+    expect(equivalent.coverage).toMatchObject({ typed: 'available', complete: false });
+  });
+
+  it.each(['program', 'aoi'])('suppresses unavailable bodies but retains independent %s header edits', kind => {
+    for (const type of ['RLL', 'ST']) for (const unavailable of ['', '<ExternalContent><ExternalRoutineXml>opaque</ExternalRoutineXml></ExternalContent>']) {
+      const decoded = envelope(owner(kind, routine(type, body(type))));
+      const changed = envelope(owner(kind, routine(type, `<Description>Changed header</Description>${unavailable}`)));
+      for (const [previous, current] of [[decoded, changed], [changed, decoded]]) {
+        const result = parity(previous, current);
+        const diffs = kind === 'program' ? result.typed?.programs : result.typed?.aois;
+        expect(diffs).toHaveLength(1);
+        expect(diffs?.[0].routineDiffs).toMatchObject([{ name: 'Logic', kind: 'modified', bodyComparison: 'unavailable',
+          propertyChanges: [expect.objectContaining({ property: 'description' })] }]);
+        expect(diffs?.[0].routineDiffs?.[0].rungDiffs).toBeUndefined();
+        expect(diffs?.[0].routineDiffs?.[0].stDiff).toBeUndefined();
+        expect(result.typed?.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
+        expect(result.typed?.summary.totalChanges).toBe(kind === 'program' ? 2 : 1);
+        expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT' }));
+      }
+    }
+  });
+
+  it.each(['RLL', 'ST'])('distinguishes an explicitly empty %s body from an omitted body', type => {
+    const decoded = envelope(owner('program', routine(type, body(type))));
+    const omitted = envelope(owner('program', routine(type, '')));
+    const empty = envelope(owner('program', routine(type, `<${type}Content/>`)));
+    for (const [previous, current] of [[decoded, omitted], [omitted, decoded]]) {
+      const result = parity(previous, current);
+      expect(result.typed?.summary.totalChanges).toBe(0);
+      expect(result.typed?.programs).toEqual([]);
+    }
+    const result = parity(decoded, empty), change = result.typed?.programs[0].routineDiffs[0];
+    expect(change?.bodyComparison).toBeUndefined();
+    expect(result.typed?.summary.routines.modified).toBe(1);
+    if (type === 'RLL') expect(change?.summary?.rungsRemoved).toBe(1);
+    else expect(change?.stDiff?.newText).toBe('');
+  });
+
+  it.each(['previous', 'current'])('keeps same-name opaque routines scoped to their owning program on the %s side', side => {
+    const opaque = '<EncodedData EncodedType="Routine" Name="Logic">opaque</EncodedData>';
+    const decoded = routine('RLL', body('RLL'));
+    const previous = envelope('<Programs><Program Name="A"><Routines>' + opaque + '</Routines></Program>'
+      + '<Program Name="B"><Routines/></Program></Programs>' + owner('aoi', '', 'A'));
+    const current = envelope('<Programs><Program Name="A"><Routines>' + decoded + '</Routines></Program>'
+      + '<Program Name="B"><Routines>' + decoded + '</Routines></Program></Programs>' + owner('aoi', decoded, 'A'));
+    const result = side === 'previous' ? parity(previous, current) : parity(current, previous);
+    const change = side === 'previous' ? 'added' : 'removed';
+    expect(result.typed?.programs.map(program => program.name)).toEqual(['B']);
+    expect(result.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'Logic', kind: change }]);
+    expect(result.typed?.aois[0]).toMatchObject({ name: 'A', routineDiffs: [{ name: 'Logic', kind: change }] });
+    expect(result.typed?.summary.routines[change]).toBe(1);
+    expect(result.typed?.summary.aois.modified).toBe(1);
+    expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: side }));
+  });
+
+  it('treats proven absence separately from unreadable or failed present revisions', () => {
+    const revision = parsed(day('previous'));
+    freeze(revision);
+    for (const [oldRevision, newRevision, kind] of [
+      [{ state: 'absent' }, revision, 'added'], [revision, { state: 'absent' }, 'removed'],
+    ] as const) {
+      const result = diffParsedDocuments(oldRevision, newRevision);
+      expect(result.coverage.typed).toBe('available');
+      expect(result.typed?.programs).toMatchObject([{ kind }]);
+      const name = result.typed?.controllerInfo.changes.find(change => change.property === 'name');
+      expect(kind === 'added' ? name?.oldValue : name?.newValue).toBeUndefined();
+    }
+    for (const other of [
+      { state: 'unavailable', reason: 'Failed to read this revision.' },
+      { state: 'present', parseResult: { success: false, status: 'failed' } },
+      { state: 'present', parseResult: { success: true } },
+    ] as const) for (const [oldRevision, newRevision, side] of [[other, revision, 'previous'], [revision, other, 'current']] as const) {
+      freeze(other);
+      const result = diffParsedDocuments(oldRevision, newRevision);
+      expect(result.typed).toBeUndefined(); expect(result.coverage.typed).toBe('unavailable');
+      expect(result.coverage.limits).toContainEqual(expect.objectContaining({ revision: side,
+        code: other.state === 'unavailable' ? 'UNAVAILABLE_REVISION' : 'PARSE_FAILED' }));
+    }
+    expect(diffParsedDocuments({ state: 'absent' }, { state: 'absent' }).typed?.summary.totalChanges).toBe(0);
+  });
+
+  it('retains partial/opaque-target, task-assignment and incomplete FBD coverage restrictions', () => {
+    const encoded = read('encoded-aoi-v35');
+    expect(parity(encoded, encoded).typed).toBeUndefined();
+    expect(parity(encoded, encoded).coverage.limits).toContainEqual(expect.objectContaining({ code: 'OPAQUE_EXPORT_TARGET' }));
+    const partial = parsed(day('previous'));
+    if (partial.state !== 'present') throw new Error('Missing parsed revision');
+    partial.parseResult = { ...partial.parseResult, status: 'partial' };
+    expect(diffParsedDocuments(partial, parsed(day('previous'))).coverage.limits)
+      .toContainEqual(expect.objectContaining({ code: 'PARTIAL_PARSE', revision: 'previous' }));
+    const task = read('task-scheduling-v35'), inconsistent = task.replace('ExecutingTaskName="MainTask"', 'ExecutingTaskName="Other"');
+    expect(parity(task, inconsistent).coverage.limits).toContainEqual(expect.objectContaining({ code: 'INCONSISTENT_TASK_ASSIGNMENT', revision: 'current' }));
+    const fbd = read('fbd-level-control-v35'), ambiguous = fbd.replace('OCon ID="1"', 'OCon ID="0"');
+    expect(ambiguous).not.toBe(fbd);
+    expect(parity(fbd, ambiguous).coverage.limits).toContainEqual(expect.objectContaining({ code: 'INCOMPLETE_FBD_MATCH' }));
+  });
+
+  it.each(['identical', 'formatting'])('preserves the synchronous %s single-file wrapper and its source-only limit order', style => {
+    const source = day('previous'), current = style === 'identical' ? source : `${source.replace(/\r?\n/g, '\r\n')}\r\n`;
+    const oldInput = Object.freeze(present(source)), newInput = Object.freeze(present(current));
+    const result = publicApi.diffDocuments(oldInput, newInput);
+    expect(result).not.toBeInstanceOf(Promise);
+    expect(result.source).toEqual({ status: style === 'identical' ? 'identical' : 'different', fidelity: 'decoded-text' });
+    expect(result.oldRevision).toMatchObject({ state: 'present', source, parseResult: { success: true } });
+    expect(result.newRevision).toMatchObject({ state: 'present', source: current, parseResult: { success: true } });
+    expect(result.coverage.limits.slice(0, 2).map(limit => limit.code)).toEqual(['NORMALIZED_FIELDS_ONLY', 'SOURCE_TEXT_ONLY']);
+    expect(result.typed?.summary.totalChanges).toBe(0);
+    expect(parity(source, current).coverage.limits.some(limit => limit.code === 'SOURCE_TEXT_ONLY')).toBe(false);
+    expect(publicApi).not.toHaveProperty('diffParsedDocuments');
+  });
+});
