@@ -123,6 +123,13 @@ attribute spelling/order, XML escapes, whitespace, and original line endings.
 exclusive end. Slicing that input with those offsets yields `text` exactly.
 The XML-object-only `l5xToNormalized()` mapper cannot recover original source text.
 
+Exploded previews retain those spans in the originating XML file, including
+routines inline in controller, program, or AOI descriptors. Resolve the routine
+resource with `revision.resolveSource(routine.id)` to find that physical file.
+Its `rawSource.sourcePath` and UTF-16 offsets refer to that file's decoded text;
+the resource ID and resource source path still identify its assembled owner.
+`revision.readRaw(filePath)` separately retains the exact original UTF-8 bytes.
+
 The `sfc-raw-v33`, `sfc-raw-v34`, and `sfc-raw-v35` fixtures validate against the
 pinned matching schemas. They cover empty/single/repeated bodies, repeated actions,
 all SFC child families, nested code, and routines with equal names under different

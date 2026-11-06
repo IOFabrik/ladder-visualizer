@@ -59,7 +59,11 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
           if (!diagnostics.length) {
             const logical = rebasePreviewSource(snapshot, assembly);
             origins = logical.origins;
-            parseResult = buildDocument(logical.decoded, operation.options);
+            parseResult = buildDocument(logical.decoded, operation.options, path => {
+              const origin = origins!.get(path)!;
+              if ('kind' in origin) throw new Error('An XML routine requires its physical XML source.');
+              return { content: assembly!.files.get(origin.path)!.content, sourcePath: origin.sourceElement.sourcePath };
+            });
             if (parseResult.success && parseResult.data) lookup = createPreviewSourceLookup(parseResult.data, origins, snapshot);
           }
         }
