@@ -19,7 +19,7 @@ const encode = (value: string) => new TextEncoder().encode(value);
 const options = 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n';
 async function open(files: Record<string, string>, ownerXml = '<Program Name="P" MainRoutineName="Logic"><Tags/><Routines/></Program>', unreadable?: string) {
   const payloads = {
-    [`${root}/${root}.xml`]: '<RSLogix5000Content TargetType="Controller" TargetName="Fixture" SoftwareRevision="34.01"><Controller Name="Fixture"><Tags/><Programs/></Controller></RSLogix5000Content>',
+    [`${root}/${root}.xml`]: `<RSLogix5000Content TargetType="Controller" TargetName="Fixture" SoftwareRevision="34.01"><Controller Name="Fixture"><Tags/><Programs/>${Object.keys(files).some(path => path.includes('/AddOnInstructionDefinitions/')) ? '<AddOnInstructionDefinitions/>' : ''}</Controller></RSLogix5000Content>`,
     [`${root}/export-options.yaml`]: options, [descriptor]: ownerXml, ...files,
   };
   const snapshot = await capturePreviewSnapshot({ entries: Object.entries(payloads).map(([path, xml]) => ({ path, sizeBytes: encode(xml).byteLength })),
@@ -91,27 +91,21 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
   });
 
   it('uses the same explicit-owner reader for program and AOI Logic without crossing physical origins', async () => {
-    const { readRoutines } = await import('../../src/parsers/exploded-preview/v2/shared/routines/read-routines');
-    const { readXmlFile, findXmlAttachment } = await import('../../src/parsers/exploded-preview/v2/shared/read-xml-collection');
     const aoiDirectory = `${root}/AddOnInstructionDefinitions/A`;
     const aoiDescriptor = `${aoiDirectory}/A.xml`, aoiRoutine = `${aoiDirectory}/Routines/Logic.xml`;
-    const { result, snapshot, layout } = await open({
+    const { result } = await open({
       [routinePath('Logic')]: '<Routine Name="Logic" Type="RLL"><RLLContent><Rung><Text>XIC(ProgramTag);</Text></Rung></RLLContent></Routine>',
       [aoiDescriptor]: '<AddOnInstructionDefinition Name="A"><Routines/></AddOnInstructionDefinition>',
       [aoiRoutine]: '<Routine Name="Logic" Type="RLL"><RLLContent><Rung><Text>XIO(AoiTag);</Text></Rung></RLLContent></Routine>',
     });
     expect(result.available).toBe(true);
-    const state = { files: new Map(), origins: new Map(), diagnostics: [] };
-    const file = readXmlFile(snapshot, aoiDescriptor, state)!;
-    const attachment = findXmlAttachment({ grouped: file.decoded.xml, ordered: file.decoded.ordered }, file.name)!;
-    readRoutines(snapshot, { directory: aoiDirectory, attachment, entries: layout.entries.filter(entry => entry.owner?.directory === aoiDirectory) }, state);
-    expect(state.diagnostics).toEqual([]);
+    const attachment = result.aois[0].attachment!;
     const programRoutine = routines(result)[0], aoiLogic = (attachment.grouped.Routines as XmlNode).Routine as XmlNode;
     expect(programRoutine).not.toBe(aoiLogic);
     expect(text(array((programRoutine.RLLContent as XmlNode).Rung)[0].Text)).toBe('XIC(ProgramTag);');
     expect(text(array((aoiLogic.RLLContent as XmlNode).Rung)[0].Text)).toBe('XIO(AoiTag);');
-    const aoiRung = element(children(element(children(element(state.files.get(aoiRoutine)!.ordered, 'Routine'), 'Routine'), 'RLLContent'), 'RLLContent'), 'Rung');
-    expect(state.origins.get(aoiRung)).toMatchObject({ path: aoiRoutine, sourceElement: { sourcePath: '/Routine/RLLContent[1]/Rung[1]' } });
+    const aoiRung = element(children(element(children(element(result.files.get(aoiRoutine)!.ordered, 'Routine'), 'Routine'), 'RLLContent'), 'RLLContent'), 'Rung');
+    expect(result.origins.get(aoiRung)).toMatchObject({ path: aoiRoutine, sourceElement: { sourcePath: '/Routine/RLLContent[1]/Rung[1]' } });
     const programFile = result.files.get(routinePath('Logic'))!;
     const programRung = element(children(element(children(element(programFile.ordered, 'Routine'), 'Routine'), 'RLLContent'), 'RLLContent'), 'Rung');
     expect(result.origins.get(programRung)?.path).toBe(routinePath('Logic'));
@@ -274,24 +268,13 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
   });
 
   it.each(nativeCases)('matches complete detached subtrees from the actual native $id oracle', async test => {
-    const { readRoutines } = await import('../../src/parsers/exploded-preview/v2/shared/routines/read-routines');
-    const { findXmlAttachment, readXmlFile } = await import('../../src/parsers/exploded-preview/v2/shared/read-xml-collection');
     const payloads = Object.fromEntries(test.files.map(file => [`${root}/${file.path}`, file.xml]));
-    const { result, snapshot, layout } = await open(payloads);
+    const { result, snapshot } = await open(payloads);
     expect(result.available).toBe(true);
-    const state = { files: new Map(result.files), origins: new Map(result.origins), diagnostics: [] };
-    // AOI descriptor reconstruction is a later child; invoke this same reader
-    // with an explicit AOI attachment to isolate the shared routine contract.
-    for (const entry of layout.entries.filter(entry => entry.owner?.kind === 'aoi' && entry.role === 'descriptor')) {
-      const file = readXmlFile(snapshot, entry.path, state)!;
-      readRoutines(snapshot, { directory: entry.owner!.directory,
-        attachment: findXmlAttachment({ grouped: file.decoded.xml, ordered: file.decoded.ordered }, file.name),
-        entries: layout.entries.filter(child => child.owner?.directory === entry.owner!.directory) }, state);
-    }
-    expect(state.diagnostics).toEqual([]);
+    expect(result.diagnostics).toEqual([]);
     const reference = nativeReferences.find(reference => reference.id === test.id)!;
     for (const native of reference.routines) {
-      const actual = state.files.get(native.path)!, expected = readXml(native.xml).data!;
+      const actual = result.files.get(native.path)!, expected = readXml(native.xml).data!;
       const name = Object.keys(expected.xml)[0];
       expect(actual.xml[name]).toEqual(expected.xml[name]);
       // Root Name remains physically spelled in ordered evidence. Every child,

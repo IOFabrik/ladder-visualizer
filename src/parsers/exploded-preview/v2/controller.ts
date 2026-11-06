@@ -3,7 +3,7 @@ import type { PreviewDiagnostic, PreviewSnapshot } from '../inventory';
 import { PreviewOperationError } from '../operation';
 import { V2_LAYOUT, type PreviewLayout } from './layout';
 import { readModules } from './modules';
-import { readPrograms, type PreviewProgramOwner } from './programs/read-programs';
+import { readOwners, type PreviewOwner } from './shared/read-owners';
 import {
   findXmlAttachment, findXmlChild, readXmlCollection, readXmlFile,
   type XmlAssemblyState, type XmlAttachment, type XmlFileOrigin,
@@ -13,7 +13,8 @@ export interface PreviewController {
   readonly available: boolean;
   readonly decoded?: DecodedXml;
   readonly controller?: XmlAttachment;
-  readonly programs: readonly PreviewProgramOwner[];
+  readonly programs: readonly PreviewOwner[];
+  readonly aois: readonly PreviewOwner[];
   readonly files: ReadonlyMap<string, DecodedXml>;
   readonly origins: ReadonlyMap<OrderedXmlNode, XmlFileOrigin>;
   readonly diagnostics: readonly PreviewDiagnostic[];
@@ -24,7 +25,7 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
   const state: XmlAssemblyState = { files: new Map(), origins: new Map(), diagnostics: [...snapshot.diagnostics, ...layout.diagnostics] };
   let decoded: DecodedXml | undefined;
   let controller: XmlAttachment | undefined;
-  let programs: PreviewProgramOwner[] = [];
+  let programs: PreviewOwner[] = [], aois: PreviewOwner[] = [];
   try {
     snapshot.operation.check();
     if (layout.available) {
@@ -49,7 +50,10 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
         else readXmlCollection(snapshot, entries, parent, state);
       }
       if (layout.entries.some(entry => entry.owner?.kind === 'program')) {
-        programs = readPrograms(snapshot, layout.entries, findXmlChild(controller, 'Programs'), state);
+        programs = readOwners(snapshot, layout.entries, findXmlChild(controller, 'Programs'), state, 'program');
+      }
+      if (layout.entries.some(entry => entry.owner?.kind === 'aoi')) {
+        aois = readOwners(snapshot, layout.entries, findXmlChild(controller, 'AddOnInstructionDefinitions'), state, 'aoi');
       }
       snapshot.operation.check();
     }
@@ -60,5 +64,5 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
   const diagnostics = [...new Map(state.diagnostics.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()];
   return { available: layout.available && !!controller && diagnostics.length === 0,
     ...(decoded ? { decoded } : {}), ...(controller ? { controller } : {}),
-    programs, files: state.files, origins: state.origins, diagnostics };
+    programs, aois, files: state.files, origins: state.origins, diagnostics };
 }
