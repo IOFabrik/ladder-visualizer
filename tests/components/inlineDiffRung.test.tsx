@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { InlineDiffRung } from '../../src/components';
 import { buildInlineDiffModel } from '../../src/diff';
+import { parseString } from '../../src/parsers';
 import {
   BRANCH_CONNECTOR_OFFSET,
   RAIL_VISUAL_WIDTH,
@@ -76,6 +77,77 @@ describe('InlineDiffRung', () => {
     );
 
     expect(markup).toContain('Context-Specific Input');
+  });
+
+  it('retains both parsed AOI bindings in replacement segments despite a conflicting fallback context', () => {
+    const source = (parameter: string, usage: 'Input' | 'Output', operand: string) => `
+      <RSLogix5000Content TargetName="Fixture" TargetType="Controller" SoftwareRevision="34.01">
+        <Controller Name="Fixture" ProcessorType="1756-L73">
+          <AddOnInstructionDefinitions><AddOnInstructionDefinition Name="ContextAOI">
+            <Parameters><Parameter Name="${parameter}" TagType="Base" DataType="DINT" Usage="${usage}" Required="true" Visible="true" /></Parameters>
+            <LocalTags/><Routines><Routine Name="Logic" Type="RLL"><RLLContent/></Routine></Routines>
+          </AddOnInstructionDefinition></AddOnInstructionDefinitions>
+          <Programs><Program Name="MainProgram"><Tags>
+            <Tag Name="Instance" TagType="Base" DataType="ContextAOI"/>
+            <Tag Name="OldOperand" TagType="Base" DataType="DINT"/>
+            <Tag Name="NewOperand" TagType="Base" DataType="DINT"/>
+          </Tags><Routines><Routine Name="Main" Type="RLL"><RLLContent>
+            <Rung Number="1" Type="N"><Text><![CDATA[ContextAOI(Instance,${operand});]]></Text></Rung>
+          </RLLContent></Routine></Routines></Program></Programs>
+        </Controller>
+      </RSLogix5000Content>`;
+    const previous = parseString(source('OldInput', 'Input', 'OldOperand'), 'l5x');
+    expect(previous.success).toBe(true);
+    const oldRung = previous.data!.programs[0].routines[0].rungs[0];
+    const oldInstruction = oldRung.instructions[0];
+    const oldBinding = oldInstruction.binding;
+    const current = parseString(source('NewOutput', 'Output', 'NewOperand'), 'l5x');
+    expect(current.success).toBe(true);
+    const newRung = current.data!.programs[0].routines[0].rungs[0];
+    const newInstruction = newRung.instructions[0];
+    const newBinding = newInstruction.binding;
+    expect(previous.context?.instructionRegistry).not.toBe(current.context?.instructionRegistry);
+    expect(oldInstruction.mnemonic).toBe(newInstruction.mnemonic);
+    expect(oldInstruction.operands).toEqual(['Instance', 'OldOperand']);
+    expect(newInstruction.operands).toEqual(['Instance', 'NewOperand']);
+    expect(oldBinding?.operands[1]).toMatchObject({ label: 'OldInput', role: 'input', raw: 'OldOperand' });
+    expect(newBinding?.operands[1]).toMatchObject({ label: 'NewOutput', role: 'output', raw: 'NewOperand' });
+    expect(oldBinding).not.toBe(newBinding);
+
+    const model = buildInlineDiffModel({ oldRung, newRung });
+    expect(model.nodes).toHaveLength(1);
+    const node = model.nodes[0];
+    expect(node).toMatchObject({ kind: 'instruction', state: 'replaced' });
+    if (node.kind !== 'instruction') throw new Error('Expected an AOI replacement instruction');
+    expect(node.oldInstruction).toBe(oldInstruction);
+    expect(node.newInstruction).toBe(newInstruction);
+    expect(node.oldInstruction?.binding).toBe(oldBinding);
+    expect(node.newInstruction?.binding).toBe(newBinding);
+    expect(model.hasStructuralChanges).toBe(true);
+    expect(model.hasTextOnlyChanges).toBe(false);
+
+    const wrongRegistry = createInstructionRegistry();
+    registerAOI(wrongRegistry, { name: 'ContextAOI', parameters: [
+      { name: 'WrongFallback', usage: 'InOut', required: true, visible: true },
+    ] });
+    const markup = renderToStaticMarkup(<InlineDiffRung model={model} instructionContext={{ instructionRegistry: wrongRegistry }} />);
+    const oldIndex = markup.indexOf('data-inline-diff-segment="old"');
+    const newIndex = markup.indexOf('data-inline-diff-segment="new"');
+    expect(oldIndex).toBeGreaterThanOrEqual(0);
+    expect(newIndex).toBeGreaterThan(oldIndex);
+    const oldSegment = markup.slice(oldIndex, newIndex);
+    const newSegment = markup.slice(newIndex);
+    expect(oldSegment).toContain('OldInput');
+    expect(oldSegment).toContain('OldOperand');
+    expect(oldSegment).not.toContain('NewOutput');
+    expect(oldSegment).not.toContain('NewOperand');
+    expect(newSegment).toContain('NewOutput');
+    expect(newSegment).toContain('NewOperand');
+    expect(newSegment).not.toContain('OldInput');
+    expect(newSegment).not.toContain('OldOperand');
+    expect(markup).not.toContain('WrongFallback');
+    expect(oldInstruction.binding).toBe(oldBinding);
+    expect(newInstruction.binding).toBe(newBinding);
   });
 
   it('renders a whole-rung wash for added rungs without invalid SVG coordinates', () => {
