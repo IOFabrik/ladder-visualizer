@@ -1,6 +1,17 @@
-import type { PlcEncodedData } from '../../types/normalized';
+import type { PlcEncodedData, PlcSourceElement } from '../../types/normalized';
 
 type OrderedNode = Record<string, unknown>;
+
+/** Read logical XML identity without changing the original opaque capture. */
+export function encodedDataAttributeLookup(sourceElements?: readonly PlcSourceElement[] | null):
+  (encoded: PlcEncodedData) => Readonly<Record<string, string>> {
+  const headers = new Map<string, Record<string, string>>();
+  for (const header of sourceElements ?? []) {
+    if (header.name === 'EncodedData') headers.set(header.sourcePath, header.attributes);
+  }
+  // Legacy/synthetic documents may have no corresponding logical header.
+  return encoded => headers.get(encoded.sourcePath) ?? encoded.attributes;
+}
 
 /** Shield raw text line endings from the XML parser's required newline normalization. */
 export function preserveEncodedLineEndings(source: string): {

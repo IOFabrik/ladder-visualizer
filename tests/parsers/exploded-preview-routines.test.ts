@@ -55,7 +55,7 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
       const origin = result.origins.get(rung)!;
       expect(origin).toMatchObject({ path, derivedAttributes: ['Number'], sourceElement: { sourcePath: `/Routine/RLLContent[1]/Rung[${index + 1}]` } });
       expect(origin.sourceElement.attributes.Number).toBeUndefined();
-      expect(readSourceAttributes(rungs[index]).Number).toBeUndefined();
+      expect(readSourceAttributes(rungs[index]).Number).toBe(String(index));
       expect(Object.keys(rung[':@'] as XmlNode)[0]).toBe('@_Number');
     }
     expect(snapshot.readRaw(path)).toEqual(new Uint8Array(readFileSync(new URL(path, fixture))));
@@ -77,15 +77,16 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
     expect(first[3]['#text']).toBe('opaque text');
     expect((bodies[0].Vendor as XmlNode).Rung).toEqual({ '@_Number': '88' });
     expect((((routine.Metadata as XmlNode).RLLContent as XmlNode).Rung as XmlNode)['@_Number']).toBe('77');
-    expect(readSourceAttributes(first[0])).toMatchObject({ Number: '99', Type: 'N', Other: 'keep' });
-    expect(readSourceAttributes(first[2])).toEqual({});
-    expect(readSourceAttributes(first[3])).toEqual({});
+    expect(readSourceAttributes(first[0])).toMatchObject({ Number: '0', Type: 'N', Other: 'keep' });
+    expect(readSourceAttributes(first[2])).toEqual({ Number: '2' });
+    expect(readSourceAttributes(first[3])).toEqual({ Number: '3' });
     const file = result.files.get(path)!;
     expect(file.content).toBe(original);
     const orderedBody = element(children(element(file.ordered, 'Routine'), 'Routine'), 'RLLContent');
     const orderedRungs = children(orderedBody, 'RLLContent').filter(node => 'Rung' in node);
     expect(Object.keys(orderedRungs[0][':@'] as XmlNode)).toEqual(['@_Number', '@_Type', '@_Other']);
     expect(Object.keys(first[0]).filter(name => name.startsWith('@_'))).toEqual(['@_Number', '@_Type', '@_Other']);
+    expect(file.sourceElements.find(header => header.sourcePath === '/Routine/RLLContent[1]/Rung[1]')!.attributes).toEqual({ Type: 'N', Number: '99', Other: 'keep' });
     expect(result.origins.get(orderedRungs[2])).toMatchObject({ path, derivedAttributes: ['Number'], sourceElement: { attributes: {}, sourcePath: '/Routine/RLLContent[1]/Rung[3]' } });
     expect(snapshot.readRaw(path)).toEqual(encode(original));
   });
@@ -163,7 +164,7 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
         const { readRoutines } = await import('../../src/parsers/exploded-preview/v2/shared/routines/read-routines');
         const { readXmlFile, findXmlAttachment } = await import('../../src/parsers/exploded-preview/v2/shared/read-xml-collection');
         const state = { files: new Map(), origins: new Map(), diagnostics: [] };
-        const file = readXmlFile(snapshot, ownerPath, state)!;
+        const file = readXmlFile(snapshot, ownerPath, state, 3)!;
         attachment = findXmlAttachment({ grouped: file.decoded.xml, ordered: file.decoded.ordered }, file.name);
         readRoutines(snapshot, { directory: ownerDirectory, attachment,
           entries: layout.entries.filter(entry => entry.owner?.directory === ownerDirectory) }, state);
@@ -224,7 +225,7 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
     expect(file.sourceElements).toEqual(direct.sourceElements);
     const ordered = element(file.ordered, 'Routine');
     expect(ordered[':@']).toEqual(element(direct.ordered, 'Routine')[':@']);
-    expect(readSourceAttributes(routines(result)[0])).toEqual(readSourceAttributes(direct.xml.Routine));
+    expect(readSourceAttributes(routines(result)[0])).toEqual(readSourceAttributes(readXml(nativeRoutine).data!.xml.Routine));
     expect(file.content).toBe(original);
     expect(snapshot.readRaw(routinePath('Logic'))).toEqual(encode(original));
   });

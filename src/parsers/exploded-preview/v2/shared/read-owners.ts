@@ -1,6 +1,6 @@
 import type { PreviewSnapshot } from '../../inventory';
 import type { PreviewLayoutEntry } from '../layout';
-import { projectInlineValues, readRootAttributes } from './read-root-attributes';
+import { readRootAttributes } from './read-root-attributes';
 import { readRoutines } from './routines/read-routines';
 import {
   compareProducerNames, findXmlAttachment, findXmlChild, readXmlCollection,
@@ -90,7 +90,7 @@ export function readOwners(
   const owners: PreviewOwner[] = [];
   // Matching descriptor stems have the same native sort keys as their owner
   // directories, so the shared flat reader also supplies producer owner order.
-  readXmlCollection(snapshot, [...selected.keys()].map(path => ({ path })), parent, state, roots => {
+  readXmlCollection(snapshot, [...selected.keys()].map(path => ({ path })), parent, state, 3, roots => {
     const attachedRoots: XmlFileRoot[] = [];
     for (const descriptor of roots) {
       snapshot.operation.check(descriptor.path);
@@ -100,11 +100,10 @@ export function readOwners(
           message: `The ${label} metadata attributes cannot be interpreted safely.` });
         continue;
       }
-      if (kind === 'aoi') projectInlineValues(descriptor, snapshot, 3);
       const attachment = findXmlAttachment({ grouped: descriptor.decoded.xml, ordered: descriptor.decoded.ordered }, descriptor.name, { materializeEmpty: false });
       descriptor.grouped = descriptor.decoded.xml[descriptor.name];
       const tags = group.children.filter(entry => entry.role === 'collection' && entry.collection === 'Tags');
-      if (tags.length) readXmlCollection(snapshot, tags, findXmlChild(attachment, 'Tags'), state);
+      if (tags.length) readXmlCollection(snapshot, tags, findXmlChild(attachment, 'Tags'), state, 5);
       const owner = { directory: group.directory, descriptor, ...(attachment ? { attachment } : {}), entries: group.children };
       readRoutines(snapshot, owner, state);
       owners.push(owner);

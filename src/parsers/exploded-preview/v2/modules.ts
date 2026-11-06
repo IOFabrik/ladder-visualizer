@@ -69,5 +69,5 @@ export function readModules(
   parent: XmlAttachment | undefined,
   state: XmlAssemblyState,
 ): void {
-  readXmlCollection(snapshot, entries, parent, state, roots => orderModules(roots, snapshot, state));
+  readXmlCollection(snapshot, entries, parent, state, 3, roots => orderModules(roots, snapshot, state));
 }

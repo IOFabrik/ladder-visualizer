@@ -110,6 +110,9 @@ parses, unavailable bodies, inconsistent task assignments and other comparison
 boundaries. Parser completeness and comparison coverage are separate claims.
 
 An encoded export target has no decoded implementation for typed comparison.
+Opaque counterpart matching uses logical XML headers where available, scoped to
+the owning program or AOI; original encoded attributes and payload remain
+inspection evidence.
 Protected, unsupported or unavailable routine bodies do not become empty
 implementations or removed rungs. Available routine header changes can still
 appear with `bodyComparison: 'unavailable'`. Omitted RLL and ST body elements are

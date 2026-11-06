@@ -5,6 +5,7 @@ import { SaxesParser } from 'saxes';
 import { createParseError } from '../../../parse-error';
 import type { PreviewDiagnostic, PreviewSnapshot } from '../../inventory';
 import { PreviewOperationError } from '../../operation';
+import { projectInlineValues } from './read-root-attributes';
 
 export interface XmlAttachment {
   grouped: XmlNode;
@@ -121,7 +122,7 @@ export function findXmlChild(
 }
 
 /** Decode once, retain physical evidence, and choose the element after any XML declaration/PI. */
-export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlAssemblyState): XmlFileRoot | undefined {
+export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlAssemblyState, nativeRootDepth: 0 | 3 | 5): XmlFileRoot | undefined {
   snapshot.operation.check(path);
   const bytes = snapshot.readRaw(path);
   if (!bytes) {
@@ -187,6 +188,12 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
     if (error instanceof PreviewOperationError) throw error;
     return xmlFailure('INVALID_XML', 'Preview XML must be well-formed XML 1.0.');
   }
+  // The decoder shares grouped attribute maps with physical headers. Detach
+  // those headers before projecting the private semantic attribute view.
+  for (const header of decoded.sourceElements) {
+    snapshot.operation.check(path);
+    header.attributes = { ...header.attributes };
+  }
   state.files.set(path, decoded);
   let index = 0;
   const visit = (nodes: OrderedXmlNode[]) => {
@@ -200,7 +207,11 @@ export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlA
   };
   visit(decoded.ordered);
   const name = orderedElement(roots[0])![0];
-  return { path, decoded, name, grouped: decoded.xml[name], ordered: roots[0] };
+  const root = { path, decoded, name, grouped: decoded.xml[name], ordered: roots[0] };
+  projectInlineValues(root, snapshot, nativeRootDepth);
+  // Text-only wildcard roots have no grouped object identity to update in place.
+  root.grouped = decoded.xml[name];
+  return root;
 }
 
 /** Whole subtrees are appended to the explicit parent, retaining every grouped/ordered identity. */
@@ -209,6 +220,7 @@ export function readXmlCollection(
   entries: readonly { path: string }[],
   parent: XmlAttachment | undefined,
   state: XmlAssemblyState,
+  nativeRootDepth: 3 | 5,
   transform?: (roots: readonly XmlFileRoot[]) => readonly XmlFileRoot[],
 ): void {
   const ordered = entries.map(({ path }) => {
@@ -223,7 +235,7 @@ export function readXmlCollection(
         message: 'The detached XML entry has no unique valid collection parent in its descriptor.' });
       continue;
     }
-    const root = readXmlFile(snapshot, path, state);
+    const root = readXmlFile(snapshot, path, state, nativeRootDepth);
     if (root) roots.push(root);
   }
   if (!parent) return;

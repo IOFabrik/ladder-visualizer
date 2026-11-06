@@ -2,21 +2,22 @@ import type { PreviewSnapshot } from '../../inventory';
 import type { XmlFileRoot } from './read-xml-collection';
 import type { OrderedXmlNode, XmlNode } from '../../../l5x/read-xml';
 import { SaxesParser } from 'saxes';
-import { L5X_STRUCTURE_MEMBER_ORDER, L5X_TAG_DATA_VALUE_ORDER } from '../../../l5x/l5x-types';
+import { L5X_SOURCE_ATTRIBUTES, L5X_STRUCTURE_MEMBER_ORDER, L5X_TAG_DATA_VALUE_ORDER } from '../../../l5x/l5x-types';
 
 const predefinedEntities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 const isXmlCharacter = (point: number) => point === 9 || point === 10 || point === 13
   || point >= 0x20 && point <= 0xd7ff || point >= 0xe000 && point <= 0xfffd
   || point >= 0x10000 && point <= 0x10ffff;
-export const groupedAttribute = (value: string) => value.replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;').trim();
+const serializedAttribute = (value: string) => value.replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;');
+export const groupedAttribute = (value: string) => serializedAttribute(value).trim();
 
-/** Native serialization interprets inline declarations too; retain physical evidence unchanged. */
-export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot, nativeRootDepth: 3 | 5): void {
+/** Project the native load/save values for one physical file before attachment. */
+export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot, nativeRootDepth: 0 | 3 | 5): void {
   type OrderedValues = Array<{ kind: string; value: XmlNode }>;
-  type Target = { grouped?: XmlNode; atomic?: XmlNode; opaque: boolean; preserveSpace?: boolean;
+  type Target = { grouped?: XmlNode; atomic?: XmlNode; attributes: Record<string, string>; preserveSpace?: boolean;
     text: string[]; segments: string[]; raw: string[]; rawText: string[]; mixed?: boolean; markup?: boolean; assign(value: string): void };
   const targets: Target[] = [];
-  const visit = (ordered: OrderedXmlNode[], parent: XmlNode | undefined, opaque = false, parentName?: string) => {
+  const visit = (ordered: OrderedXmlNode[], parent: XmlNode | undefined, parentName?: string) => {
     const counts = new Map<string, number>();
     const metadata = parent as (XmlNode & { [L5X_TAG_DATA_VALUE_ORDER]?: OrderedValues; [L5X_STRUCTURE_MEMBER_ORDER]?: OrderedValues }) | undefined;
     const atomicValues = (metadata?.[L5X_TAG_DATA_VALUE_ORDER] ?? metadata?.[L5X_STRUCTURE_MEMBER_ORDER])?.filter(item => {
@@ -31,23 +32,27 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
       counts.set(name, index + 1);
       const siblings = parent?.[name], value = Array.isArray(siblings) ? siblings[index] : siblings;
       const grouped = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as XmlNode : undefined;
-      const protectedContent = opaque || name === 'EncodedData';
       const metadataFamily = name === 'DataValue' && (parentName === 'Data' || parentName === 'DefaultData')
         || name === 'DataValueMember' && (parentName === 'Structure' || parentName === 'StructureMember');
       const atomic = name === 'DataValue' || name === 'DataValueMember'
         ? grouped ?? (metadataFamily ? atomicValues?.[index]?.value : undefined)
         : undefined;
-      targets.push({ grouped, atomic, opaque: protectedContent, text: [], segments: [], raw: [], rawText: [], assign(text) {
+      const attributes = (grouped as { [L5X_SOURCE_ATTRIBUTES]?: Record<string, string> } | undefined)?.[L5X_SOURCE_ATTRIBUTES] ?? {};
+      // Physical ordered values stay visible; semantic consumers use this private
+      // serialized-native view, shared with grouped configuration metadata.
+      if (node[':@']) Object.defineProperty(node[':@'], L5X_SOURCE_ATTRIBUTES, { value: attributes });
+      targets.push({ grouped, atomic, attributes, text: [], segments: [], raw: [], rawText: [], assign(text) {
         if (Array.isArray(siblings)) siblings[index] = text;
         else if (parent) parent[name] = text;
       } });
-      visit(children as OrderedXmlNode[], grouped, protectedContent, name);
+      visit(children as OrderedXmlNode[], grouped, name);
     }
   };
   visit(root.decoded.ordered, root.decoded.xml);
   // The file has already passed guarded XML decoding and strict validation.
   // This event-only pass reads native values without another XML tree. It never
-  // interprets CDATA or opaque payload text as XML character references.
+  // interprets CDATA text as XML character references. Original opaque captures
+  // live separately in decoded.encodedData and remain unchanged.
   let index = 0;
   const stack: Target[] = [];
   const flush = (target: Target | undefined) => {
@@ -59,10 +64,10 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
     target.text = [];
   };
   const flushRaw = (target: Target | undefined) => {
-    if (!target?.atomic || target.opaque) return;
+    if (!target?.atomic) return;
     const text = target.rawText.join('').replace(/\r\n?/g, '\n');
-    // Native Load drops ordinary whitespace-only nodes, except xml:space.
-    if (text && (target.preserveSpace || text.trim())) { target.raw.push(text); target.mixed = true; }
+    // Native Load drops only XML whitespace (space/tab/CR/LF), except xml:space.
+    if (text && (target.preserveSpace || /[^ \t\r\n]/.test(text))) { target.raw.push(text); target.mixed = true; }
     target.rawText = [];
   };
   const indent = (target: Target, depth: number) => {
@@ -70,10 +75,10 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
     target.raw.push('\n' + '  '.repeat(depth));
   };
   const markup = (target: Target | undefined) => {
-    if (!target?.atomic || target.opaque) return;
+    if (!target?.atomic) return;
     flushRaw(target);
-    // Save adds indentation only before mixed text/CDATA starts. The two
-    // validated attachment routes supply the final logical root depth.
+    // Save adds indentation only before mixed text/CDATA starts. Each
+    // validated attachment route supplies the final logical root depth.
     if (!target.mixed && !target.preserveSpace) indent(target, nativeRootDepth + stack.length);
     target.markup = true;
   };
@@ -87,16 +92,17 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
     const space = tag.attributes['xml:space']?.value;
     target.preserveSpace = space === undefined ? parent?.preserveSpace : space === 'preserve';
     stack.push(target);
-    if (!target?.grouped || target.opaque) return;
+    if (!target) return;
     for (const attribute of Object.values(tag.attributes)) {
       snapshot.operation.check(root.path);
+      target.attributes[attribute.name] = serializedAttribute(attribute.value);
       const key = `@_${attribute.name}`;
-      if (Object.prototype.hasOwnProperty.call(target.grouped, key)) target.grouped[key] = groupedAttribute(attribute.value);
+      if (target.grouped && Object.prototype.hasOwnProperty.call(target.grouped, key)) target.grouped[key] = groupedAttribute(attribute.value);
     }
   });
   parser.on('text', text => {
     const target = stack[stack.length - 1];
-    if (target && !target.opaque) {
+    if (target) {
       target.text.push(text);
       if (target.atomic) target.rawText.push(text);
     }
@@ -105,13 +111,13 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
     const target = stack[stack.length - 1];
     flush(target);
     flushRaw(target);
-    if (target?.atomic && !target.opaque) { target.raw.push(text); target.mixed = true; }
+    if (target?.atomic) { target.raw.push(text); target.mixed = true; }
   });
   parser.on('comment', () => markup(stack[stack.length - 1]));
   parser.on('processinginstruction', () => { flush(stack[stack.length - 1]); markup(stack[stack.length - 1]); });
   parser.on('closetag', () => {
     const target = stack.pop();
-    if (!target || target.opaque) return;
+    if (!target) return;
     snapshot.operation.check(root.path);
     flush(target);
     flushRaw(target);

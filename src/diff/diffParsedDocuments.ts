@@ -1,4 +1,5 @@
 import type { ParseResult } from '../parsers/parser-interface';
+import { encodedDataAttributeLookup } from '../parsers/l5x/l5x-encoded-data';
 import type { NormalizedController, NormalizedRoutine, PlcDocument } from '../types';
 import { diffControllers, summarizeDiff } from './diffControllers';
 import type { ChangeKind, L5XDiff, RoutineDiff } from './types';
@@ -65,16 +66,18 @@ export function diffParsedDocuments(
     if (parseResult.status === 'partial') {
       limits.push({ code: 'PARTIAL_PARSE', revision: side, message: 'This revision is partially normalized. Parsing status does not establish comparison coverage.' });
     }
+    const encodedAttributes = encodedDataAttributeLookup(document.sourceElements);
     for (const encoded of document.encodedData) {
+      const attributes = encodedAttributes(encoded);
       const owner = document.resources.find(resource => ['controller', 'program', 'aoi'].includes(resource.kind) &&
         encoded.containerPath.startsWith(`${resource.sourcePath}/`) &&
         !encoded.containerPath.slice(resource.sourcePath.length + 1).includes('/'));
-      opaqueResources.push({ revision: side, kind: encoded.attributes.EncodedType, name: encoded.attributes.Name,
+      opaqueResources.push({ revision: side, kind: attributes.EncodedType, name: attributes.Name,
         ...(owner?.kind === 'program' || owner?.kind === 'aoi'
           ? { ownerKind: owner.kind, ownerName: owner.data.name }
           : { ownerKind: owner?.kind === 'controller' ? 'controller' : 'unknown' }) });
       limits.push({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: side, sourcePath: encoded.sourcePath,
-        message: `Decoded comparison is unavailable for encoded ${encoded.attributes.EncodedType ?? 'content'} ${encoded.attributes.Name ?? ''}. Use Raw to inspect the payload.` });
+        message: `Decoded comparison is unavailable for encoded ${attributes.EncodedType ?? 'content'} ${attributes.Name ?? ''}. Use Raw to inspect the payload.` });
     }
     // An opaque target has no decoded implementation to compare against another revision.
     if (document.targetIds.some(id => document.encodedData.some(item => item.sourcePath === id))) {

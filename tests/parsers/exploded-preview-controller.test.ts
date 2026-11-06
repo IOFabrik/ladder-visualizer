@@ -257,7 +257,7 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
     const owner = snapshot.operation.decodeXml('<Program Name="P"><Tags/></Program>', 'owner.xml').data!;
     const program = findXmlAttachment({ grouped: owner.xml, ordered: owner.ordered }, 'Program')!;
     const state = { files: new Map(), origins: new Map(), diagnostics: [] };
-    readXmlCollection(snapshot, [{ path }], findXmlAttachment(program, 'Tags'), state);
+    readXmlCollection(snapshot, [{ path }], findXmlAttachment(program, 'Tags'), state, 5);
     expect(state.diagnostics).toEqual([]);
     expect((program.grouped.Tags as XmlNode).Tag).toMatchObject({ '@_Name': 'Local' });
     expect(state.files.has(path)).toBe(true);
