@@ -178,8 +178,9 @@ release parity evidence and its ordinary CI fixture contracts.
 
 `openExplodedPreview` opens one manifest-backed v2 XML preview from relative paths
 and an async byte supplier. A folder, archive or Git adapter can provide the same
-environment-neutral source. The opened revision keeps its original bytes even if
-integrity, layout or parsing fails:
+environment-neutral source. The opened revision keeps successfully captured original
+bytes even if integrity, layout or parsing fails. A limit or cancellation can stop
+capture before every file has been read:
 
 ```ts
 import { openExplodedPreview } from 'ladder-visualizer';
@@ -200,6 +201,39 @@ The authored references cover the DayOfWeek controller/program/RLL pair and
 program/AOI-owned structured-text sidecars, including separate online edit bodies.
 Ambiguous sidecar attachments report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
+
+### Run the folder example
+
+The [executable TypeScript example](examples/exploded-preview.ts) loads actual
+folders using only the public package root. It also ships in the npm package at
+`examples/exploded-preview.ts`. The package root provides ESM, CommonJS and
+matching TypeScript declarations. From this checkout, build and compile it:
+
+```sh
+npm ci
+npm run build
+npx tsc examples/exploded-preview.ts --rootDir examples --outDir examples/dist \
+  --module NodeNext --moduleResolution NodeNext --target ES2022 --strict --skipLibCheck
+node examples/dist/exploded-preview.js \
+  tests/fixtures/exploded-preview/day-of-week/previous.preview \
+  tests/fixtures/exploded-preview/day-of-week/current.preview
+```
+
+These [redistributable authored inputs](tests/fixtures/exploded-preview/day-of-week/README.md)
+need no ACD. Their source hashes are synthetic revision markers. The JSON result
+reports one modified rung (`summary.rungs.modified = 1`) owned by `MainProgram` /
+`Test_DOW`, with the routine XML in `projectFiles` and `manifest.json` in
+`metadataFiles`. `originalFiles` contains each side's captured XML text and byte
+count; each affected routine has an origin from that same revision. The legacy
+`summary.totalChanges` is 3 because it includes program, routine and rung groups.
+Both parses are partial and `coverage.complete` is false.
+
+Previous/current order is explicit. A failed inventory or unsupported layout
+keeps readable originals and the healthy revision available; the example reports
+`summary: null` and unavailable typed coverage rather than an empty implementation.
+A formatting or BOM edit can change original bytes with zero typed changes. See
+[ordered comparison and coverage](docs/document-comparison.md#exploded-preview-revisions)
+and the [v2 physical profile](docs/l5x-compatibility.md#manifest-backed-exploded-preview-v2).
 
 Run `npm run dev` and choose **Compare preview folders** to select previous and
 current folders. The demo separates supported project changes, original project

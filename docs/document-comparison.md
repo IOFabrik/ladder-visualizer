@@ -29,6 +29,54 @@ Confirmed absence can produce typed additions or removals against a present
 revision. An unavailable revision prevents typed comparison. A parse failure also
 prevents typed comparison, while the supplied source text remains inspectable.
 
+## Exploded preview revisions
+
+Use `openExplodedPreview` for each explicitly selected folder/byte source, then
+call the synchronous `compareExplodedPreviews(previous, current)`. The
+[executable folder example](../examples/exploded-preview.ts) and
+[README command](../README.md#run-the-folder-example) use only package-root
+functions and the public `PreviewSource`, `ExplodedPreviewRevision` and
+`ExplodedPreviewComparison` types. The selected order is retained; ACD digests
+may differ, and the API does not infer a pair from names or occurrence paths.
+Comparison uses the already-opened snapshots without rereading or reparsing.
+
+`typed` and `coverage` retain the shared supported-field comparison contract.
+`projectFiles` independently compares captured original bytes, while
+`metadataFiles` contains only `manifest.json`,
+`RSLogix5000Content/export-options.yaml` and `.gitattributes` changes.
+Each change retains previous/current evidence and an added/removed/modified kind;
+case-sensitive physical paths pair revisions. `source.fidelity` is `bytes`, in
+contrast to the L5X wrapper's `decoded-text`. BOM, whitespace, line endings or
+manifest edits can change bytes with zero typed changes. Metadata changes do not
+add ladder changes, and missing/unreadable evidence stays in `unavailable` with
+side-tagged diagnostics rather than becoming a proven deletion.
+
+`affectedRoutines` retains the original RoutineDiff and program/AOI owner and
+routine wrappers for each available side. Resolve a previous resource through
+`comparison.previous.resolveSource` and a current resource through
+`comparison.current.resolveSource`, then use that same revision's `readRaw`.
+Whole-routine lookup identifies its original XML; `stContent.N.text` identifies
+an actual ST sidecar line/edit variant. SFC `rawSource` uses originating-file
+UTF-16 coordinates; RLL instruction ranges use `rung.raw` coordinates. Resource
+IDs and source paths are local locations, not cross-revision identities.
+
+Inventory integrity, supported layout, parse status and comparison coverage are
+[separate results](l5x-compatibility.md#manifest-backed-exploded-preview-v2).
+If a revision fails, typed comparison is unavailable and readable captured
+originals remain available; the healthy side can still be browsed. The demo's
+**Browse previous/current revision**, **Open original XML**, **Open original ST**
+and **Return to comparison** use those captured revisions. Existing single-file
+L5X opening remains available. Protected or unsupported bodies retain raw access
+and explicit coverage limits rather than becoming empty implementations.
+
+The authored DayOfWeek pair changes one rung under `MainProgram` / `Test_DOW`;
+its legacy `totalChanges` is 3 because parent and child groups count separately.
+Controller-description edits appear in `controllerInfo.changes` while that
+legacy total remains zero. Neither total certifies project equivalence.
+Release evidence combines the [parser corpus gate](exploded-preview-corpus.md)
+and [comparison corpus gate](exploded-preview-corpus.md#two-revision-comparison-gate),
+plus package and browser checks recorded in [parent #127](https://github.com/IOFabrik/ladder-visualizer/issues/127).
+
 ## Typed changes and original source
 
 `comparison.typed` contains the controller comparison when both revisions supply
@@ -49,8 +97,8 @@ remain inspectable even when their typed fields are unchanged or unmodeled.
 The source index does not participate in typed counts or automatic matching;
 occurrence paths must never be used to pair revisions.
 
-`comparison.source.status` is `identical`, `different` or `unavailable`. Its
-`fidelity` is `decoded-text`. Text comparison retains whitespace, line endings,
+For `diffDocuments`, `comparison.source.status` is `identical`, `different` or
+`unavailable`, and `fidelity` is `decoded-text`. Text comparison retains whitespace, line endings,
 XML comments, CDATA and attribute order. It does not compare original bytes or
 decode protected payloads. A source difference does not prove an additional
 untyped edit because the same edit may already appear in typed details.
