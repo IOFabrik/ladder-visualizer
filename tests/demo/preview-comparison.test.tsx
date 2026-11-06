@@ -25,8 +25,8 @@ it('keeps side jobs independent, retains failed opened objects and aborts both o
     expect(jobs).toHaveLength(2); expect(jobs[0].signal.aborted).toBe(false); expect(jobs[1].signal.aborted).toBe(false);
     await select('Previous', 'replacement.preview');
     expect(jobs[0].signal.aborted).toBe(true); expect(jobs[1].signal.aborted).toBe(false);
-    const failed = { parseResult: { success: false }, diagnostics: [{ path: 'missing.xml', code: 'MISSING_PREVIEW_ENTRY', message: 'Missing original' }] } as unknown as api.ExplodedPreviewRevision;
-    const healthy = { parseResult: { success: true }, diagnostics: [] } as unknown as api.ExplodedPreviewRevision;
+    const failed = { entries: [], parseResult: { success: false }, diagnostics: [{ path: 'missing.xml', code: 'MISSING_PREVIEW_ENTRY', message: 'Missing original' }] } as unknown as api.ExplodedPreviewRevision;
+    const healthy = { entries: [], parseResult: { success: true }, diagnostics: [] } as unknown as api.ExplodedPreviewRevision;
     await act(async () => { jobs[2].resolve(failed); jobs[1].resolve(healthy); });
     expect(comparing).toHaveBeenLastCalledWith(failed, healthy);
     expect(container.textContent).toContain('missing.xml');
@@ -45,7 +45,7 @@ it('reports supported controller-property edits even though the legacy entity to
   const documentDiff = api.diffDocuments(input('Previous'), input('Current'));
   expect(documentDiff.typed?.summary.totalChanges).toBe(0);
   expect(documentDiff.typed?.controllerInfo.changes).toHaveLength(1);
-  const revision = { parseResult: { success: true }, diagnostics: [] } as unknown as api.ExplodedPreviewRevision;
+  const revision = { entries: [], parseResult: { success: true }, diagnostics: [] } as unknown as api.ExplodedPreviewRevision;
   const opening = vi.spyOn(api, 'openExplodedPreview').mockResolvedValue(revision);
   const comparing = vi.spyOn(api, 'compareExplodedPreviews').mockReturnValue({ ...documentDiff, previous: revision, current: revision,
     affectedRoutines: [], projectFiles: [], metadataFiles: [], unavailable: [], diagnostics: [], source: { status: 'different', fidelity: 'bytes' } });
