@@ -3,6 +3,7 @@ import {
   parseFile,
   parseDocumentString,
   parseDocumentFile,
+  openExplodedPreview,
   VirtualizedLadderDiagram,
   FBDDiagram,
   InlineDiffRung,
@@ -30,9 +31,13 @@ import type {
   Instruction,
   RungElement,
   BranchGroup,
+  ExplodedPreviewRevision,
+  InstructionContext,
+  ParseResult,
 } from '../src';
 import { TabBar, TabData } from './TabBar';
 import { useTabs } from './useTabs';
+import { previewFolderSource } from './preview-folder';
 
 // Import the sanitized example as source text so the demo exercises the same
 // public L5X parsing path as uploaded files.
@@ -631,89 +636,83 @@ function InlineDiffDemoPanel({ routine, programLabel }: { routine: NormalizedRou
   );
 }
 
+type LoadJob = { generation: number; abort: AbortController };
+
 export default function App() {
   const [controller, setController] = useState<NormalizedController | null>(null);
   const [document, setDocument] = useState<PlcDocument | null>(null);
+  const [previewRevision, setPreviewRevision] = useState<ExplodedPreviewRevision | null>(null);
+  const [instructionContext, setInstructionContext] = useState<InstructionContext>();
+  const [selectedRung, setSelectedRung] = useState<{ routine: NormalizedRoutine; rung: NormalizedRung } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  
-  // Tab management
+  const load = useRef<{ generation: number; abort?: AbortController }>({ generation: 0 });
   const { tabs, activeTabId, openTab, closeTab, selectTab, closeAllTabs } = useTabs();
 
-  // Load demo data on mount
-  useEffect(() => {
-    try {
-      const result = parseDocumentString(controllerSource, 'l5x');
-      if (!result.success || !result.data) {
-        throw new Error(result.errors?.map((parseError) => parseError.message).join(', ') || 'Failed to parse demo L5X');
-      }
-      setDocument(result.data);
-      setController(result.data.resources.find(resource => resource.kind === 'controller')?.data ?? null);
-      setFileName(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to parse controller data');
-    }
-  }, []);
+  const isCurrent = useCallback((job: LoadJob) => load.current.generation === job.generation && !job.abort.signal.aborted, []);
+  const beginLoad = useCallback((): LoadJob => {
+    const previous = load.current;
+    const job = { generation: previous.generation + 1, abort: new AbortController() };
+    load.current = job;
+    previous.abort?.abort();
+    setIsLoading(true); setError(null); closeAllTabs();
+    setController(null); setDocument(null); setPreviewRevision(null); setInstructionContext(undefined); setSelectedRung(null);
+    return job;
+  }, [closeAllTabs]);
+  const publish = useCallback((job: LoadJob, result: ParseResult<PlcDocument | NormalizedController>, name: string | null, revision: ExplodedPreviewRevision | null = null) => {
+    if (!isCurrent(job)) return;
+    if (!result.success || !result.data) throw new Error(result.errors?.map(issue => issue.message).join(', ') || 'Failed to open project');
+    const sourceDocument = 'resources' in result.data ? result.data : null;
+    setDocument(sourceDocument);
+    setController(sourceDocument ? sourceDocument.resources.find(resource => resource.kind === 'controller')?.data ?? null : result.data as NormalizedController);
+    setPreviewRevision(revision); setInstructionContext(result.context); setFileName(name);
+  }, [isCurrent]);
 
-  /**
-   * Handle file upload - supports both JSON and L5X formats
-   */
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
     if (!file) return;
-
-    setIsLoading(true);
-    setError(null);
-    
+    const job = beginLoad();
     try {
-      // JSON has no XML source headers. L5X loads the document once and uses
-      // its finalized controller for the existing specialized views.
-      const result = file.name.toLowerCase().endsWith('.json')
-        ? await parseFile(file) : await parseDocumentFile(file);
-
-      if (result.success && result.data) {
-        const sourceDocument = 'resources' in result.data ? result.data : null;
-        setDocument(sourceDocument);
-        setController(sourceDocument
-          ? sourceDocument.resources.find(resource => resource.kind === 'controller')?.data ?? null
-          : result.data as NormalizedController);
-        setFileName(file.name);
-        closeAllTabs();
-      } else {
-        const errorMsg = result.errors?.map(e => e.message).join(', ') || 'Failed to parse file';
-        setError(errorMsg);
-      }
+      const options = { signal: job.abort.signal };
+      const result = file.name.toLowerCase().endsWith('.json') ? await parseFile(file, options) : await parseDocumentFile(file, options);
+      publish(job, result, file.name);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to parse file');
-    } finally {
-      setIsLoading(false);
-      // Reset file input to allow re-uploading the same file
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
-  }, [closeAllTabs, openTab]);
+      if (isCurrent(job)) setError(err instanceof Error ? err.message : 'Failed to open file');
+    } finally { if (isCurrent(job)) setIsLoading(false); }
+  }, [beginLoad, publish, isCurrent]);
 
-  /**
-   * Load demo data (reset to default)
-   */
+  const handleFolderUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
+    // FileList is live: capture it before resetting the input or awaiting reads.
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (!files.length) return;
+    const job = beginLoad();
+    try {
+      const selected = previewFolderSource(files);
+      const revision = await openExplodedPreview(selected.source, { signal: job.abort.signal });
+      publish(job, revision.parseResult, selected.name, revision);
+    } catch (err) {
+      if (isCurrent(job)) setError(err instanceof Error ? err.message : 'Failed to open preview folder');
+    } finally { if (isCurrent(job)) setIsLoading(false); }
+  }, [beginLoad, publish, isCurrent]);
+
   const handleLoadDemo = useCallback(() => {
-    try {
-      const result = parseDocumentString(controllerSource, 'l5x');
-      if (!result.success || !result.data) {
-        throw new Error(result.errors?.map((parseError) => parseError.message).join(', ') || 'Failed to parse demo L5X');
-      }
-      setDocument(result.data);
-      setController(result.data.resources.find(resource => resource.kind === 'controller')?.data ?? null);
-      setFileName(null);
-      setError(null);
-      closeAllTabs();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load demo data');
-    }
-  }, [closeAllTabs, openTab]);
+    const job = beginLoad();
+    try { publish(job, parseDocumentString(controllerSource, 'l5x', { signal: job.abort.signal }), null); }
+    catch (err) { if (isCurrent(job)) setError(err instanceof Error ? err.message : 'Failed to load demo data'); }
+    finally { if (isCurrent(job)) setIsLoading(false); }
+  }, [beginLoad, publish, isCurrent]);
+
+  useEffect(() => {
+    handleLoadDemo();
+    return () => {
+      const previous = load.current;
+      load.current = { generation: previous.generation + 1 };
+      previous.abort?.abort();
+    };
+  }, [handleLoadDemo]);
 
   // Get active tab data for navigator highlight
   const activeTabData = useMemo(() => {
@@ -763,6 +762,14 @@ export default function App() {
 
   // Tab chrome and the optional property panel are rendered once below.
   const renderTabContent = (tabData: TabData) => {
+    if (tabData.type === 'preview-source') {
+      const bytes = tabData.revision.readRaw(tabData.filePath);
+      return <section aria-label="Original preview XML" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
+        <h2 style={{ fontSize: 14 }}>{tabData.filePath}</h2>
+        {bytes ? <pre style={{ overflow: 'auto', flex: 1, whiteSpace: 'pre', margin: 0 }}><code>{new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)}</code></pre>
+          : <p>The original XML is unavailable.</p>}
+      </section>;
+    }
     if (!controller) return null;
     switch (tabData.type) {
       case 'properties':
@@ -794,6 +801,9 @@ export default function App() {
           ? controller.programs[tabData.programIndex]?.routines[tabData.routineIndex]
           : controller.aois.find(aoi => aoi.name === tabData.aoiName)?.routines[tabData.routineIndex];
         if (!routine) return <p>Routine not found</p>;
+        const selected = selectedRung?.routine === routine ? selectedRung : null;
+        const resource = document?.resources.find(item => item.data === (selected?.rung ?? routine));
+        const original = resource && previewRevision?.resolveSource(resource.sourcePath)[0];
         const body = routine.type === 'ST'
           ? <StructuredTextViewer routine={routine} style={{ width: '100%', height: '100%' }} />
           : routine.type === 'FBD' && routine.fbd
@@ -801,9 +811,17 @@ export default function App() {
             : routine.rawSource && routine.type !== 'RLL'
               ? <RawRoutineViewer routine={routine} style={{ width: '100%', height: '100%' }} />
               : routine.type === 'RLL'
-                ? <VirtualizedLadderDiagram routine={routine} style={{ width: '100%', height: '100%' }} />
+                ? <VirtualizedLadderDiagram routine={routine} instructionContext={instructionContext}
+                  onRungSelect={previewRevision ? rung => setSelectedRung({ routine, rung }) : undefined}
+                  style={{ width: '100%', height: '100%' }} />
                 : <p style={styles.emptyStateText}>{routine.type} Visualization Not Supported</p>;
         return <div style={styles.routineTabContent}>
+          {previewRevision && <div style={styles.routineToolbar}>
+            <span style={styles.routineToolbarText}>{selected ? `Rung ${selected.rung.number} selected` : 'Routine source'}</span>
+            <button style={styles.routineToolbarButton} disabled={!original} onClick={() => {
+              if (original) openTab({ type: 'preview-source', revision: previewRevision, filePath: original.filePath }, original.filePath.split('/').pop()!);
+            }}>Open original XML</button>
+          </div>}
           {routine.type === 'RLL' && tabData.type === 'routine' && <div style={styles.routineToolbar}>
             <div style={styles.routineToolbarText}>Open a synthetic one-rung diff preview for this routine.</div>
             <button style={styles.routineToolbarButton} onClick={() => openTab({
@@ -914,38 +932,6 @@ export default function App() {
     );
   }, [openTab]);
 
-  if (error) {
-    return (
-      <div style={styles.errorContainer}>
-        <h1 style={styles.errorTitle}>Error Loading Controller Data</h1>
-        <p style={styles.errorMessage}>{error}</p>
-        <div style={styles.errorActions}>
-          <button style={styles.button} onClick={handleLoadDemo}>
-            Load Demo Data
-          </button>
-          <label style={styles.buttonLabel}>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileUpload}
-              accept=".json,.l5x,.L5X"
-              style={{ display: 'none' }}
-            />
-            <span style={styles.button}>Upload File</span>
-          </label>
-        </div>
-      </div>
-    );
-  }
-
-  if (!controller || isLoading) {
-    return (
-      <div style={styles.loadingContainer}>
-        <p>{isLoading ? 'Parsing file...' : 'Loading controller data...'}</p>
-      </div>
-    );
-  }
-
   return (
     <div style={styles.app}>
       {/* Header with file controls */}
@@ -953,7 +939,7 @@ export default function App() {
         <div style={styles.headerLeft}>
           <h1 style={styles.title}>Ladder Logic Visualizer</h1>
           {fileName ? (
-            <span style={styles.fileName}>{fileName}</span>
+            <span style={styles.fileName}>{isLoading ? 'Loading project...' : fileName}</span>
           ) : (
             <span style={styles.fileName}>Demo Data</span>
           )}
@@ -965,23 +951,33 @@ export default function App() {
           <label style={styles.uploadLabel}>
             <input
               type="file"
-              ref={fileInputRef}
+              aria-label="Open project file"
               onChange={handleFileUpload}
               accept=".json,.l5x,.L5X"
               style={{ display: 'none' }}
             />
             <span style={styles.headerButton}>Upload File</span>
           </label>
+          <label style={styles.uploadLabel}>
+            <input type="file" aria-label="Open preview folder" {...{ webkitdirectory: '' }} multiple
+              onChange={handleFolderUpload} style={{ display: 'none' }} />
+            <span style={styles.headerButton}>Open Preview Folder</span>
+          </label>
           <span style={styles.formatHint}>.json, .l5x</span>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main style={styles.main}>
+      {/* Controls stay available while an older asynchronous load is pending. */}
+      {error ? <div style={{ ...styles.errorContainer, flex: 1, height: 'auto' }}>
+        <h1 style={styles.errorTitle}>Error Loading Controller Data</h1>
+        <p style={styles.errorMessage}>{error}</p>
+      </div> : !controller || isLoading ? <div role="status" aria-label="Loading project" style={{ ...styles.loadingContainer, flex: 1, height: 'auto' }}>
+        <p>{isLoading ? 'Loading project...' : 'Loading controller data...'}</p>
+      </div> : <main style={styles.main}>
         <div style={styles.ladderLayout}>
           {/* Sidebar */}
           <aside style={styles.sidebar}>
-            <ProgramNavigator
+            <ProgramNavigator key={load.current.generation}
               controller={controller}
               programs={controller.programs}
               selectedRoutine={selectedRoutine ?? undefined}
@@ -1015,7 +1011,7 @@ export default function App() {
             </div>
           </div>
         </div>
-      </main>
+      </main>}
     </div>
   );
 }

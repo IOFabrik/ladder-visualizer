@@ -347,6 +347,7 @@ interface ScrollableRungRowProps {
   rungNumberColor: string;
   rungNumberBg: string;
   borderColor: string;
+  onRungSelect?: (rung: NormalizedRung, rungIndex: number) => void;
 }
 
 /**
@@ -363,6 +364,7 @@ function ScrollableRungRow({
   rungNumberColor,
   rungNumberBg,
   borderColor,
+  onRungSelect,
 }: ScrollableRungRowProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -477,7 +479,10 @@ function ScrollableRungRow({
           zIndex: 2,
         }}
       >
-        {rungIndex}
+        {onRungSelect ? <button type="button" aria-label={`Select rung ${rungIndex}`}
+          onClick={() => onRungSelect(rung, rungIndex)}
+          style={{ width: '100%', height: '100%', padding: 0, border: 0, background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}
+        >{rungIndex}</button> : rungIndex}
       </div>
 
       {/* Scrollable content area */}
@@ -694,6 +699,8 @@ export interface VirtualizedLadderDiagramProps {
   theme?: LadderDiagramTheme;
   /** Instruction metadata returned by the parser for controller-specific AOIs */
   instructionContext?: InstructionContext;
+  /** Select an original rung from its accessible number cell, including empty rungs. */
+  onRungSelect?: (rung: NormalizedRung, rungIndex: number) => void;
 }
 
 export function VirtualizedLadderDiagram({
@@ -706,6 +713,7 @@ export function VirtualizedLadderDiagram({
   overscan = 3,
   theme: themeProp,
   instructionContext: instructionContextProp,
+  onRungSelect,
 }: VirtualizedLadderDiagramProps) {
   // Merge provided theme with defaults
   const theme = useMemo(() => mergeTheme(themeProp), [themeProp]);
@@ -881,6 +889,7 @@ export function VirtualizedLadderDiagram({
                     rungNumberColor={theme.rungNumberColor}
                     rungNumberBg={theme.rungNumberBg}
                     borderColor={theme.borderColor}
+                    onRungSelect={onRungSelect}
                   />
                 </div>
               );

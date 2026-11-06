@@ -36,7 +36,7 @@ test('opens shared properties from motion navigation and the tag table', async (
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await page.locator('input[type="file"]').setInputFiles('tests/fixtures/l5x/configuration/motion-message-v34.L5X');
+  await page.getByLabel('Open project file', { exact: true }).setInputFiles('tests/fixtures/l5x/configuration/motion-message-v34.L5X');
   await page.getByRole('button', { name: 'MotionGroup', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Tag: MotionGroup attributes' })).toContainText('MOTION_GROUP');
   const inspector = page.getByRole('region', { name: 'Exported attributes' });
@@ -56,7 +56,7 @@ test('inspects arbitrary controller, task, program, routine and nested attribute
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await page.locator('input[type="file"]').setInputFiles('tests/fixtures/l5x/program-navigator-tasks-v35.L5X');
+  await page.getByLabel('Open project file', { exact: true }).setInputFiles('tests/fixtures/l5x/program-navigator-tasks-v35.L5X');
   await page.getByRole('button', { name: 'Periodic100msec', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Exported attributes' });
   await expect(inspector.getByRole('table', { name: 'Task: Periodic100msec attributes' })).toContainText('Rate');
@@ -86,7 +86,7 @@ test('controller and module selections show unknown attributes directly, includi
     .replace('<Module Name="Local"', '<Module FutureModule="0001" Name="Local"')
     .replace('<Port Id="1" Address="0"', '<Port FuturePort="" Id="1" Address="0"');
   await page.goto('/');
-  await page.locator('input[type="file"]').setInputFiles({ name: 'future-attributes.L5X', mimeType: 'application/xml', buffer: Buffer.from(source) });
+  await page.getByLabel('Open project file', { exact: true }).setInputFiles({ name: 'future-attributes.L5X', mimeType: 'application/xml', buffer: Buffer.from(source) });
   await page.locator('aside').getByRole('button', { name: 'Controller ACDTests', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Controller: ACDTests attributes' })).toContainText('FutureController');
   await expect(page.getByRole('definition')).toHaveCount(6);
@@ -106,7 +106,7 @@ test('JSON controller and module properties remain available through the same ta
     data_types: [], tags: [], programs: [], aois: [], sfc_execution_control: 'CurrentActive',
     map_devices: [{ module_id: 1, parent_module: 0, slot_no: 2, vendor_id: 1, product_type: 12, product_code: 166, comments: [] }] });
   await page.goto('/');
-  await page.locator('input[type="file"]').setInputFiles({ name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(source) });
+  await page.getByLabel('Open project file', { exact: true }).setInputFiles({ name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(source) });
   await page.locator('aside').getByRole('button', { name: 'Controller LegacyController', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Normalized properties' })).toContainText('123');
   await page.locator('summary').filter({ hasText: /^vendorMetadata$/ }).click();

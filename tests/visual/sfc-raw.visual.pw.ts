@@ -8,7 +8,7 @@ test('selects complete SFC source for routines under different program owners', 
   const fixture = join(import.meta.dirname, '../fixtures/l5x/sfc-raw-v35.L5X');
   const source = readFileSync(fixture, 'utf8');
   await page.goto('/');
-  await page.locator('input[type=file]').setInputFiles(fixture);
+  await page.getByLabel('Open project file', { exact: true }).setInputFiles(fixture);
   const navigator = page.locator('aside');
   await navigator.getByText('First', { exact: true }).locator('..').locator('div').first().click();
   await navigator.getByText('Sequence', { exact: true }).click();
