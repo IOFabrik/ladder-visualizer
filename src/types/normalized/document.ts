@@ -65,7 +65,7 @@ export type PlcSourceQuery = string | {
 };
 export interface PlcSourceOrigin {
   readonly filePath: string;
-  /** Existing XML element in the original physical file. */
+  /** Original XML element, or #L<one-based line> for a structured-text sidecar (empty for the complete sidecar). */
   readonly sourcePath: string;
   readonly logicalPath: string;
   /** Relative leaf such as /@Name or /#cdata; a derived attribute can be absent physically. */
@@ -73,6 +73,11 @@ export interface PlcSourceOrigin {
   readonly resourceId?: string;
   readonly field?: string;
   readonly derived: boolean;
+  /** Omitted for XML. Sidecar origins identify actual text, never synthetic XML elements. */
+  readonly kind?: 'structured-text';
+  readonly line?: number;
+  /** Absence and a present empty edit variant remain distinct. */
+  readonly onlineEditType?: string;
   /** Half-open UTF-16 offsets into the owning rung.raw, not the XML file. */
   readonly textSpan?: Readonly<RungSourceSpan>;
 }

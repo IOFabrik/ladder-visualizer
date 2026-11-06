@@ -1,0 +1,167 @@
+[
+  {
+    "id": "owner-variants",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Physical.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent OnlineEditType=\"Original\" Marker=\"original\"><Description><![CDATA[Original body marker]]></Description></STContent><STContent OnlineEditType=\"PendingEdits\" Marker=\"pending\"><Description><![CDATA[Pending body marker]]></Description></STContent></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.Original.st": "  Count := 1;\r\n\r\n(* Original comment *)\r\n",
+      "RSLogix5000Content/Programs/P/Routines/Logic.PendingEdits.st": " Count := 2;\n\n(* Pending comment *)\n",
+      "RSLogix5000Content/AddOnInstructionDefinitions/A/A.xml": "<AddOnInstructionDefinition Name=\"A\" Revision=\"1.0\"><Parameters><Parameter Name=\"Enable\" DataType=\"BOOL\" Usage=\"Input\"/></Parameters><LocalTags><LocalTag Name=\"Count\" DataType=\"DINT\"/></LocalTags><Routines/></AddOnInstructionDefinition>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/A/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent Marker=\"aoi\"/></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/A/Routines/Logic.st": "  Count := Count + 1;\n"
+    }
+  },
+  {
+    "id": "zero-byte-program",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent Marker=\"empty\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": ""
+    }
+  },
+  {
+    "id": "zero-byte-aoi",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/AddOnInstructionDefinitions/A/A.xml": "<AddOnInstructionDefinition Name=\"A\" Revision=\"1.0\"><Parameters><Parameter Name=\"Enable\" DataType=\"BOOL\" Usage=\"Input\"/></Parameters><LocalTags><LocalTag Name=\"Count\" DataType=\"DINT\"/></LocalTags><Routines/></AddOnInstructionDefinition>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/A/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent Marker=\"empty\"/></Routine>",
+      "RSLogix5000Content/AddOnInstructionDefinitions/A/Routines/Logic.st": ""
+    }
+  },
+  {
+    "id": "bom-lone-cr",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent Marker=\"bom-cr\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "\ufeffA\rB\nC"
+    }
+  },
+  {
+    "id": "missing-body-placeholder",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Count := 3;"
+    }
+  },
+  {
+    "id": "present-empty-variant",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent Marker=\"absent\"/><STContent OnlineEditType=\"\" Marker=\"empty\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Count := 4;",
+      "RSLogix5000Content/Programs/P/Routines/Logic..st": "Count := 5;"
+    }
+  },
+  {
+    "id": "numeric-name-variant",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Physical.xml": "<Routine Name=\"Lo&#103;ic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent OnlineEditType=\"Pend&#105;ng\" Marker=\"native-variant\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.Pending.st": "Count := 6;\n"
+    }
+  },
+  {
+    "id": "rll-with-sidecar",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><Description><![CDATA[Authored routine description]]></Description><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Count := 7;"
+    }
+  },
+  {
+    "id": "dotted-extra-variant",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent OnlineEditType=\"Pending\" Marker=\"extra-parts\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.Pending.extra.st": "Count := 8;"
+    }
+  },
+  {
+    "id": "namespace-routine-local-name",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Physical.xml": "<x:Routine xmlns:x=\"urn:authored-routine\" Name=\"Logic\" Type=\"ST\"><STContent xmlns=\"\" Marker=\"unqualified-body\"/></x:Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Count := 9;"
+    }
+  },
+  {
+    "id": "xml-looking-st-text",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><STContent Marker=\"literal-st\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Result := ']]> & <Line Number=\"99\">';\nText := '&#55;';"
+    }
+  },
+  {
+    "id": "case-sensitive-sidecar-variant",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><STContent OnlineEditType=\"Pending\" Marker=\"upper\"/></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.pending.st": "Count := 10;"
+    }
+  },
+  {
+    "id": "namespaced-line-preservation",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"ST\"><Description><![CDATA[Authored routine description]]></Description><STContent Marker=\"empty\"><Line xmlns=\"urn:vendor\" Number=\"7\"><![CDATA[vendor line]]></Line></STContent></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Count := 9;"
+    }
+  },
+  {
+    "id": "rll-literal-cdata",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><Description><![CDATA[Authored routine description]]></Description><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Result := ']]> & <Line Number=\"99\">';\nText := '&#55;';"
+    }
+  },
+  {
+    "id": "unmodeled-literal-cdata",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Physical.xml": "<x:Routine xmlns:x=\"urn:authored-routine\" Name=\"Logic\" Type=\"ST\"><STContent xmlns=\"\" Marker=\"unqualified-body\"/></x:Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "Result := ']]> & <Line Number=\"99\">';\nText := '&#55;';"
+    }
+  },
+  {
+    "id": "rll-multiple-cdata",
+    "files": {
+      "RSLogix5000Content/RSLogix5000Content.xml": "<RSLogix5000Content SchemaRevision=\"1.0\" SoftwareRevision=\"34.01\" TargetName=\"AuthoredST\" TargetType=\"Controller\"><Controller Name=\"AuthoredST\" ProcessorType=\"1756-L73\"><DataTypes/><Modules/><AddOnInstructionDefinitions/><Tags/><Programs/><Tasks/></Controller></RSLogix5000Content>",
+      "RSLogix5000Content/export-options.yaml": "schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n",
+      "RSLogix5000Content/Programs/P/P.xml": "<Program Name=\"P\" MainRoutineName=\"Logic\"><Description><![CDATA[Authored ST program]]></Description><Tags><Tag Name=\"Count\" TagType=\"Base\" DataType=\"DINT\"/></Tags><Routines/></Program>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.xml": "<Routine Name=\"Logic\" Type=\"RLL\"><Description><![CDATA[Authored routine description]]></Description><RLLContent><Rung Type=\"N\"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>",
+      "RSLogix5000Content/Programs/P/Routines/Logic.st": "]]>]]>x]]>\n"
+    }
+  }
+]

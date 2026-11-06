@@ -5,11 +5,11 @@ import type { DecodedXml, OrderedXmlNode } from '../l5x/read-xml';
 import { createParseError } from '../parse-error';
 import type { PreviewSnapshot } from './inventory';
 import type { PreviewController } from './v2/controller';
-import type { XmlFileOrigin } from './v2/shared/read-xml-collection';
+import type { PreviewFileOrigin } from './v2/shared/read-xml-collection';
 
 /** Final logical occurrence headers; physical headers/payloads are never rewritten. */
 export function rebasePreviewSource(snapshot: PreviewSnapshot, assembly: PreviewController): {
-  decoded: DecodedXml; origins: ReadonlyMap<string, XmlFileOrigin>;
+  decoded: DecodedXml; origins: ReadonlyMap<string, PreviewFileOrigin>;
 } {
   const payloads = new Map<PlcSourceElement, PlcEncodedData>();
   const incomplete = (path: string) => {
@@ -30,20 +30,21 @@ export function rebasePreviewSource(snapshot: PreviewSnapshot, assembly: Preview
     if (file.encodedData.length && index !== file.encodedData.length) incomplete(path);
   }
   const sourceElements: PlcSourceElement[] = [], encodedData: PlcEncodedData[] = [];
-  const origins = new Map<string, XmlFileOrigin>();
+  const origins = new Map<string, PreviewFileOrigin>();
   const visit = (nodes: OrderedXmlNode[], parentPath?: string) => {
     const counts = new Map<string, number>();
     for (const node of nodes) {
       const element = Object.entries(node).find(([name, value]) =>
         name !== ':@' && !name.startsWith('#') && !name.startsWith('?') && Array.isArray(value));
       if (!element) continue;
-      const [name, children] = element, origin = assembly.origins.get(node)!;
+      const [name, children] = element, origin = assembly.textOrigins.get(node) ?? assembly.origins.get(node)!;
       snapshot.operation.check(origin.path);
       const count = (counts.get(name) ?? 0) + 1;
       counts.set(name, count);
       const sourcePath = parentPath ? `${parentPath}/${name}[${count}]` : `/${name}`;
       origins.set(sourcePath, origin);
       sourceElements.push({ sourcePath, ...(parentPath ? { parentPath } : {}), name, attributes: readSourceAttributes(node[':@']) });
+      if ('kind' in origin) { visit(children as OrderedXmlNode[], sourcePath); continue; }
       let payload = payloads.get(origin.sourceElement);
       if (name === 'EncodedData' && !payload) {
         // The legacy capture trigger misses compact <EncodedData/>. Only an

@@ -99,14 +99,15 @@ describe('public immutable exploded preview revision', () => {
   });
 
   it.each([
-    { path: `${root}/Programs/P/Routines/Logic.st`, xml: '' },
-    { path: `${root}/Programs/P/Routines/Logic.xml`, xml: '<Routine Name="Logic" Type="ST"><STContent/></Routine>' },
-  ])('rejects unsupported reconstruction without dropping $path', async test => {
+    { path: `${root}/Programs/P/Routines/Logic.st`, xml: '', supported: false },
+    { path: `${root}/Programs/P/Routines/Logic.xml`, xml: '<Routine Name="Logic" Type="ST"><STContent/></Routine>', supported: true },
+  ])('retains an empty ST descriptor and diagnoses an orphan sidecar at $path', async test => {
     const bytes = synthetic({ [`${root}/Programs/P/P.xml`]: '<Program Name="P"><Routines/></Program>', [test.path]: test.xml });
     const revision = await api.openExplodedPreview(source(bytes));
     expect(revision.integrity.status).toBe('valid');
-    expect(revision.parseResult.success).toBe(false);
-    expect(revision.diagnostics).toContainEqual(expect.objectContaining({ path: test.path }));
+    expect(revision.parseResult.success).toBe(test.supported);
+    if (!test.supported) expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ST_ROUTINE', path: test.path }));
+    else expect(revision.diagnostics).toEqual([]);
     expect(revision.readRaw(test.path)).toEqual(encode(test.xml));
   });
 

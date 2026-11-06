@@ -20,6 +20,15 @@ export interface XmlFileOrigin {
   /** Logical attributes restored by the producer; sourceElement remains physical. */
   readonly derivedAttributes?: readonly string[];
 }
+export interface StructuredTextFileOrigin {
+  readonly kind: 'structured-text';
+  readonly path: string;
+  /** One-based sidecar line under the producer's CRLF/LF split rule. */
+  readonly line?: number;
+  readonly onlineEditType?: string;
+  readonly derivedAttributes?: readonly string[];
+}
+export type PreviewFileOrigin = XmlFileOrigin | StructuredTextFileOrigin;
 export interface XmlFileRoot {
   path: string; decoded: DecodedXml; name: string; grouped: unknown; ordered: OrderedXmlNode;
 }
@@ -28,6 +37,9 @@ export interface XmlAssemblyState {
   files: Map<string, DecodedXml>;
   /** Ordered identity also covers empty/text-only grouped leaves, which have no object identity. */
   origins: Map<OrderedXmlNode, XmlFileOrigin>;
+  /** Generated logical elements point to real text coordinates, not fabricated XML. */
+  textOrigins?: Map<OrderedXmlNode, StructuredTextFileOrigin>;
+  sidecars?: Set<string>;
   diagnostics: PreviewDiagnostic[];
 }
 

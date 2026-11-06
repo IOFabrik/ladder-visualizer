@@ -8,7 +8,7 @@ const predefinedEntities: Record<string, string> = { '&amp;': '&', '&lt;': '<', 
 const isXmlCharacter = (point: number) => point === 9 || point === 10 || point === 13
   || point >= 0x20 && point <= 0xd7ff || point >= 0xe000 && point <= 0xfffd
   || point >= 0x10000 && point <= 0x10ffff;
-const groupedAttribute = (value: string) => value.replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;').trim();
+export const groupedAttribute = (value: string) => value.replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;').trim();
 
 /** Native serialization interprets inline declarations too; retain physical evidence unchanged. */
 export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot): void {

@@ -7,7 +7,7 @@ import { orderAois } from './order-aois';
 import { readOwners, type PreviewOwner } from './shared/read-owners';
 import {
   findXmlAttachment, findXmlChild, readXmlCollection, readXmlFile,
-  type XmlAssemblyState, type XmlAttachment, type XmlFileOrigin,
+  type XmlAssemblyState, type XmlAttachment, type XmlFileOrigin, type StructuredTextFileOrigin,
 } from './shared/read-xml-collection';
 
 export interface PreviewController {
@@ -18,6 +18,8 @@ export interface PreviewController {
   readonly aois: readonly PreviewOwner[];
   readonly files: ReadonlyMap<string, DecodedXml>;
   readonly origins: ReadonlyMap<OrderedXmlNode, XmlFileOrigin>;
+  readonly textOrigins: ReadonlyMap<OrderedXmlNode, StructuredTextFileOrigin>;
+  readonly sidecars: ReadonlySet<string>;
   readonly diagnostics: readonly PreviewDiagnostic[];
 }
 
@@ -66,5 +68,6 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
   const diagnostics = [...new Map(state.diagnostics.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()];
   return { available: layout.available && !!controller && diagnostics.length === 0,
     ...(decoded ? { decoded } : {}), ...(controller ? { controller } : {}),
-    programs, aois, files: state.files, origins: state.origins, diagnostics };
+    programs, aois, files: state.files, origins: state.origins,
+    textOrigins: state.textOrigins ?? new Map(), sidecars: state.sidecars ?? new Set(), diagnostics };
 }

@@ -89,7 +89,7 @@ describe('program descriptors and explicitly owned tag collections', () => {
     expect(first.result.decoded!.ordered).toEqual(reversed.result.decoded!.ordered);
   });
 
-  it('preserves intentionally empty versus omitted Tags while consuming owned routine XML and deferring ST', async () => {
+  it('preserves intentionally empty versus omitted Tags while consuming owned routine XML and ST separately', async () => {
     const routine = `${directory('Empty')}/Routines/Logic.xml`, sidecar = `${directory('Empty')}/Routines/Logic.Pending.st`;
     const { result } = await open({
       [descriptor('Empty')]: '<Program Name="Empty"><Tags/><Routines/></Program>',
@@ -103,6 +103,7 @@ describe('program descriptors and explicitly owned tag collections', () => {
     expect(result.programs[0].entries.map(entry => entry.path)).toEqual([sidecar, routine].sort());
     expect(result.files.has(routine)).toBe(true);
     expect(result.files.has(sidecar)).toBe(false);
+    expect(result.sidecars.has(sidecar)).toBe(true);
   });
 
   it.each(['<Program Name="P"/>', '<Program Name="P"><Tags/><Tags/></Program>'])

@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="AuthoredST" TargetType="Controller">
+  <Controller Name="AuthoredST" ProcessorType="1756-L73">
+    <DataTypes />
+    <Modules />
+    <AddOnInstructionDefinitions>
+      <AddOnInstructionDefinition Name="A" Revision="1.0">
+        <Parameters>
+          <Parameter Name="Enable" DataType="BOOL" Usage="Input" />
+        </Parameters>
+        <LocalTags>
+          <LocalTag Name="Count" DataType="DINT" />
+        </LocalTags>
+        <Routines>
+          <Routine Name="Logic" Type="ST">
+            <Description><![CDATA[Authored routine description]]></Description>
+            <STContent Marker="empty">
+              <Line Number="0"><![CDATA[]]></Line>
+            </STContent>
+          </Routine>
+        </Routines>
+      </AddOnInstructionDefinition>
+    </AddOnInstructionDefinitions>
+    <Tags />
+    <Programs />
+    <Tasks />
+  </Controller>
+</RSLogix5000Content>

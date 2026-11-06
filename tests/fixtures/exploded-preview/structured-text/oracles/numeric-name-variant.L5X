@@ -1,0 +1,27 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="AuthoredST" TargetType="Controller">
+  <Controller Name="AuthoredST" ProcessorType="1756-L73">
+    <DataTypes />
+    <Modules />
+    <AddOnInstructionDefinitions />
+    <Tags />
+    <Programs>
+      <Program Name="P" MainRoutineName="Logic">
+        <Description><![CDATA[Authored ST program]]></Description>
+        <Tags>
+          <Tag Name="Count" TagType="Base" DataType="DINT" />
+        </Tags>
+        <Routines>
+          <Routine Name="Logic" Type="ST">
+            <Description><![CDATA[Authored routine description]]></Description>
+            <STContent OnlineEditType="Pending" Marker="native-variant">
+              <Line Number="0"><![CDATA[Count := 6;]]></Line>
+              <Line Number="1"><![CDATA[]]></Line>
+            </STContent>
+          </Routine>
+        </Routines>
+      </Program>
+    </Programs>
+    <Tasks />
+  </Controller>
+</RSLogix5000Content>

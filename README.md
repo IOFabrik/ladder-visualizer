@@ -193,9 +193,9 @@ async function openPreview(files: ReadonlyMap<string, Uint8Array>) {
 The revision exposes `parseResult`, `integrity`, `layout`, `diagnostics`, observed
 `entries`, and `readRaw(path)` returning a fresh byte copy. Integrity and supported
 layout are separate results. Successful documents keep `source.format = 'l5x'`.
-The current end-to-end reference is the authored DayOfWeek controller/program/RLL
-pair. Entries requiring AOI owner or detached structured-text reconstruction
-report unavailable structured data while retaining readable originals. Existing
+The authored references cover the DayOfWeek controller/program/RLL pair and
+program/AOI-owned structured-text sidecars, including separate online edit bodies.
+Ambiguous sidecar attachments report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
 
 Run `npm run dev` and choose **Compare preview folders** to select previous and
@@ -221,7 +221,7 @@ if (rung?.kind === 'rung') {
 }
 ```
 
-Each origin gives its file, existing physical XML element `sourcePath`, precise
+Each XML origin gives its file, existing physical XML element `sourcePath`, precise
 `logicalPath` and optional relative `memberPath`. A restored rung Number has
 `derived: true` and points to its original rung even when Number was absent there.
 An optional `textSpan` is a half-open UTF-16 range in that rung's `raw` text; it is
@@ -231,6 +231,16 @@ Task fields resolve through their controller owner. Unknown or unavailable
 locations and metadata files produce empty lookup results. IDs and logical paths
 belong to the opened revision; opening another revision leaves its existing raw
 bytes and lookups intact.
+
+For an ST routine field such as `stContent.0.text`, a sidecar origin has
+`kind: 'structured-text'`, a one-based `line`, and `sourcePath: '#L1'` for the first
+physical line. `onlineEditType` retains its exact variant, including a present
+empty string; an absent variant omits the property. Regenerated line numbers have
+`derived: true`. A newly created edit body refers to the complete sidecar with an
+empty `sourcePath`. These text coordinates do not imply that regenerated XML
+elements exist in the `.st` file. Original descriptor attributes still resolve to
+their XML file. The demo's **Open original ST** opens the selected revision's
+sidecar separately from **Open original XML**.
 
 Compare an explicit pair of opened revisions synchronously, including revisions
 with different source ACD digests:

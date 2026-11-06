@@ -1,0 +1,504 @@
+[
+  {
+    "id": "owner-variants",
+    "routines": [
+      {
+        "owner": "A",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "aoi"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "  Count := Count \u002B 1;"
+              },
+              {
+                "number": "1",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": "Original",
+            "attributes": {
+              "OnlineEditType": "Original",
+              "Marker": "original"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "  Count := 1;"
+              },
+              {
+                "number": "1",
+                "text": ""
+              },
+              {
+                "number": "2",
+                "text": "(* Original comment *)"
+              },
+              {
+                "number": "3",
+                "text": ""
+              }
+            ]
+          },
+          {
+            "variant": "PendingEdits",
+            "attributes": {
+              "OnlineEditType": "PendingEdits",
+              "Marker": "pending"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": " Count := 2;"
+              },
+              {
+                "number": "1",
+                "text": ""
+              },
+              {
+                "number": "2",
+                "text": "(* Pending comment *)"
+              },
+              {
+                "number": "3",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "a47554f8d1a92826885ebef038bdffe052076054fba9d3bb7a3d61968b262831"
+  },
+  {
+    "id": "zero-byte-program",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "empty"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "a01c97533f400c2e8497a855fe75bab5167ff6b1f1b334c9c67a1340782fb868"
+  },
+  {
+    "id": "zero-byte-aoi",
+    "routines": [
+      {
+        "owner": "A",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "empty"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "e2c0fad74633fab0b9be0b92edb54b787687a6840383d6ae2c87ed4470bfbe81"
+  },
+  {
+    "id": "bom-lone-cr",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "bom-cr"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "A\nB"
+              },
+              {
+                "number": "1",
+                "text": "C"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "b0d440b9b5d36f0d1f9267ab5097f79cee61890a6ffcacfa8cbd03e1342b83d3"
+  },
+  {
+    "id": "missing-body-placeholder",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {},
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 3;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "c9fa8ddc9e4cf2e2b96e25a11112c079c2c3d8c77c84c889c140489df75d8db4"
+  },
+  {
+    "id": "present-empty-variant",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "absent"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 4;"
+              }
+            ]
+          },
+          {
+            "variant": "",
+            "attributes": {
+              "OnlineEditType": "",
+              "Marker": "empty"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 5;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "231f07cfa762f348d43b44b60c8b01122be1ef7ca6e658e748561d8c3f022ba0"
+  },
+  {
+    "id": "numeric-name-variant",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": "Pending",
+            "attributes": {
+              "OnlineEditType": "Pending",
+              "Marker": "native-variant"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 6;"
+              },
+              {
+                "number": "1",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "523a1c258c5c825f8f427b1b26c0adb3fa4fe5774c7d26e3f380ebd94ed3916d"
+  },
+  {
+    "id": "rll-with-sidecar",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "RLL",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {},
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 7;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "d8285cce45a248b1484a56e1d854516bd520a2a79e6de1d922b79fd68b05d3d7"
+  },
+  {
+    "id": "dotted-extra-variant",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": "Pending",
+            "attributes": {
+              "OnlineEditType": "Pending",
+              "Marker": "extra-parts"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 8;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "6f3aa1ee92f438ad9da17b6ef992e76d8ab0412da38b707e915840e7231e19d3"
+  },
+  {
+    "id": "namespace-routine-local-name",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "xmlns": "",
+              "Marker": "unqualified-body"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 9;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "6182061bb7f60260cbadb1b6ba25518882d8731730594add655205fa9cdcfc65"
+  },
+  {
+    "id": "xml-looking-st-text",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "literal-st"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Result := \u0027]]\u003E \u0026 \u003CLine Number=\u002299\u0022\u003E\u0027;"
+              },
+              {
+                "number": "1",
+                "text": "Text := \u0027\u0026#55;\u0027;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "7bdfa02ee512dd0fa078e7d707fb06c38ee0034ddd260573f5dce0ac53d65129"
+  },
+  {
+    "id": "case-sensitive-sidecar-variant",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": "Pending",
+            "attributes": {
+              "OnlineEditType": "Pending",
+              "Marker": "upper"
+            },
+            "lines": []
+          },
+          {
+            "variant": "pending",
+            "attributes": {
+              "OnlineEditType": "pending"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 10;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "5b1f89ec725e2a60c85079c14f37ba1dc9fab015935701f0ed76c7d1a3e5f946"
+  },
+  {
+    "id": "namespaced-line-preservation",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "Marker": "empty"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Count := 9;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "2fb47193cd7b9749dfb11172dc59970d65165cab2a08796560e5528ae533ad0f"
+  },
+  {
+    "id": "rll-literal-cdata",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "RLL",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {},
+            "lines": [
+              {
+                "number": "0",
+                "text": "Result := \u0027]]\u003E \u0026 \u003CLine Number=\u002299\u0022\u003E\u0027;"
+              },
+              {
+                "number": "1",
+                "text": "Text := \u0027\u0026#55;\u0027;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "f3099757611f6fc3f615fbb28ab0af1153dff99f2af11e4b2752e3500628091b"
+  },
+  {
+    "id": "unmodeled-literal-cdata",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "ST",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {
+              "xmlns": "",
+              "Marker": "unqualified-body"
+            },
+            "lines": [
+              {
+                "number": "0",
+                "text": "Result := \u0027]]\u003E \u0026 \u003CLine Number=\u002299\u0022\u003E\u0027;"
+              },
+              {
+                "number": "1",
+                "text": "Text := \u0027\u0026#55;\u0027;"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "045c4ad191dac63e1c6a0f0b1d054da920d49e3ba5dbf93a410d5889f2b53548"
+  },
+  {
+    "id": "rll-multiple-cdata",
+    "routines": [
+      {
+        "owner": "P",
+        "name": "Logic",
+        "type": "RLL",
+        "bodies": [
+          {
+            "variant": null,
+            "attributes": {},
+            "lines": [
+              {
+                "number": "0",
+                "text": "]]\u003E]]\u003Ex]]\u003E"
+              },
+              {
+                "number": "1",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sha256": "7a5e7f947b9c8965e596799d2012f52c03a8f275e5de163c765cbe24ae7b22c2"
+  }
+]
