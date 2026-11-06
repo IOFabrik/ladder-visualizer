@@ -3,6 +3,7 @@ import type { PreviewDiagnostic, PreviewSnapshot } from '../inventory';
 import { PreviewOperationError } from '../operation';
 import { V2_LAYOUT, type PreviewLayout } from './layout';
 import { readModules } from './modules';
+import { readPrograms, type PreviewProgramOwner } from './programs/read-programs';
 import {
   findXmlAttachment, readXmlCollection, readXmlFile,
   type XmlAssemblyState, type XmlAttachment, type XmlFileOrigin,
@@ -12,6 +13,7 @@ export interface PreviewController {
   readonly available: boolean;
   readonly decoded?: DecodedXml;
   readonly controller?: XmlAttachment;
+  readonly programs: readonly PreviewProgramOwner[];
   readonly files: ReadonlyMap<string, DecodedXml>;
   readonly origins: ReadonlyMap<OrderedXmlNode, XmlFileOrigin>;
   readonly diagnostics: readonly PreviewDiagnostic[];
@@ -19,9 +21,10 @@ export interface PreviewController {
 
 /** Assemble only the skeleton and simple controller families; normalize after later readers. */
 export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout): PreviewController {
-  const state: XmlAssemblyState = { files: new Map(), origins: new Map(), diagnostics: [...layout.diagnostics] };
+  const state: XmlAssemblyState = { files: new Map(), origins: new Map(), diagnostics: [...snapshot.diagnostics, ...layout.diagnostics] };
   let decoded: DecodedXml | undefined;
   let controller: XmlAttachment | undefined;
+  let programs: PreviewProgramOwner[] = [];
   try {
     snapshot.operation.check();
     if (layout.available) {
@@ -44,13 +47,15 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
         if (name === 'Modules') readModules(snapshot, entries, parent, state);
         else readXmlCollection(snapshot, entries, parent, state);
       }
+      programs = readPrograms(snapshot, layout.entries, findXmlAttachment(controller, 'Programs'), state);
       snapshot.operation.check();
     }
   } catch (error) {
     if (!(error instanceof PreviewOperationError)) throw error;
     state.diagnostics.push({ code: error.issue.code ?? 'PREVIEW_OPERATION_FAILED', path: error.issue.location?.path ?? '', message: error.issue.message });
   }
-  return { available: layout.available && !!controller && state.diagnostics.length === 0,
+  const diagnostics = [...new Map(state.diagnostics.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()];
+  return { available: layout.available && !!controller && diagnostics.length === 0,
     ...(decoded ? { decoded } : {}), ...(controller ? { controller } : {}),
-    files: state.files, origins: state.origins, diagnostics: state.diagnostics };
+    programs, files: state.files, origins: state.origins, diagnostics };
 }
