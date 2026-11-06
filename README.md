@@ -198,6 +198,13 @@ pair. Entries requiring AOI owner or detached structured-text reconstruction
 report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
 
+Run `npm run dev` and choose **Compare preview folders** to select previous and
+current folders. The demo separates supported project changes, original project
+files and packaging metadata. Open a file to inspect each revision's exact text,
+byte count, BOM and line endings, or download its original bytes. Readable files
+remain available when a revision fails; **Browse previous/current revision** opens
+a healthy captured revision and **Return to comparison** restores the pair.
+
 Use `revision.resolveSource(logicalPath)` for an element or source leaf, or pass
 `{ resourceId, field }` for an exact normalized field binding. An omitted resource
 ID refers only to `document.source`. Results retain every recorded binding rather

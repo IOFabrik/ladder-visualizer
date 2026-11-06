@@ -648,7 +648,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [showComparison, setShowComparison] = useState(false);
+  const [comparisonView, setComparisonView] = useState<'closed' | 'compare' | 'cached-browse'>('closed');
   const load = useRef<{ generation: number; abort?: AbortController }>({ generation: 0 });
   const { tabs, activeTabId, openTab, closeTab, selectTab, closeAllTabs } = useTabs();
 
@@ -661,7 +661,7 @@ export default function App() {
   const beginLoad = useCallback((): LoadJob => {
     const job = { generation: cancelBrowse(), abort: new AbortController() };
     load.current = job;
-    setShowComparison(false);
+    setComparisonView('closed');
     setIsLoading(true); setError(null); closeAllTabs();
     setController(null); setDocument(null); setPreviewRevision(null); setInstructionContext(undefined); setSelectedRung(null);
     return job;
@@ -674,6 +674,15 @@ export default function App() {
     setController(sourceDocument ? sourceDocument.resources.find(resource => resource.kind === 'controller')?.data ?? null : result.data as NormalizedController);
     setPreviewRevision(revision); setInstructionContext(result.context); setFileName(name);
   }, [isCurrent]);
+
+  const browseRevision = useCallback((revision: ExplodedPreviewRevision, name: string) => {
+    // Publish the captured, finalized document; keep the pair panel and its jobs alive.
+    const job = { generation: cancelBrowse(), abort: new AbortController() };
+    load.current = job;
+    closeAllTabs(); setSelectedRung(null); setError(null); setIsLoading(false);
+    publish(job, revision.parseResult, name, revision);
+    setComparisonView('cached-browse');
+  }, [cancelBrowse, closeAllTabs, publish]);
 
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -940,11 +949,12 @@ export default function App() {
       <header style={styles.header}>
         <div style={styles.headerLeft}>
           <h1 style={styles.title}>Ladder Logic Visualizer</h1>
-          <span style={styles.fileName}>{showComparison ? 'Preview comparison' : isLoading ? 'Loading project...' : fileName ?? 'Demo Data'}</span>
+          <span style={styles.fileName}>{comparisonView === 'compare' ? 'Preview comparison' : isLoading ? 'Loading project...' : fileName ?? 'Demo Data'}</span>
         </div>
         <div style={styles.headerRight}>
-          <button style={styles.headerButton} disabled={showComparison} onClick={() => {
-            cancelBrowse(); closeAllTabs(); setError(null); setIsLoading(false); setShowComparison(true);
+          {comparisonView === 'cached-browse' && <button style={styles.headerButton} onClick={() => setComparisonView('compare')}>Return to comparison</button>}
+          <button style={styles.headerButton} disabled={comparisonView === 'compare'} onClick={() => {
+            cancelBrowse(); closeAllTabs(); setError(null); setIsLoading(false); setComparisonView('compare');
           }}>Compare preview folders</button>
           <button style={styles.headerButton} onClick={handleLoadDemo}>
             Load Demo
@@ -969,7 +979,10 @@ export default function App() {
       </header>
 
       {/* Controls stay available while an older asynchronous load is pending. */}
-      {showComparison ? <PreviewComparisonPanel /> : error ? <div style={{ ...styles.errorContainer, flex: 1, height: 'auto' }}>
+      {comparisonView !== 'closed' && <div hidden={comparisonView !== 'compare'} style={comparisonView === 'compare' ? { display: 'flex', flex: 1, minHeight: 0 } : { display: 'none' }}>
+        <PreviewComparisonPanel onBrowse={browseRevision} />
+      </div>}
+      {comparisonView === 'compare' ? null : error ? <div style={{ ...styles.errorContainer, flex: 1, height: 'auto' }}>
         <h1 style={styles.errorTitle}>Error Loading Controller Data</h1>
         <p style={styles.errorMessage}>{error}</p>
       </div> : !controller || isLoading ? <div role="status" aria-label="Loading project" style={{ ...styles.loadingContainer, flex: 1, height: 'auto' }}>
