@@ -99,7 +99,6 @@ describe('public immutable exploded preview revision', () => {
   });
 
   it.each([
-    { path: `${root}/AddOnInstructionDefinitions/A/A.xml`, xml: '<AddOnInstructionDefinition Name="A"><Routines/></AddOnInstructionDefinition>' },
     { path: `${root}/Programs/P/Routines/Logic.st`, xml: '' },
     { path: `${root}/Programs/P/Routines/Logic.xml`, xml: '<Routine Name="Logic" Type="ST"><STContent/></Routine>' },
   ])('rejects unsupported reconstruction without dropping $path', async test => {
@@ -111,15 +110,16 @@ describe('public immutable exploded preview revision', () => {
     expect(revision.readRaw(test.path)).toEqual(encode(test.xml));
   });
 
-  it('keeps an unsupported AOI descriptor and owned routine available as raw files', async () => {
+  it('opens an AOI descriptor and owned routine while retaining original raw files', async () => {
     const descriptor = `${root}/AddOnInstructionDefinitions/A/A.xml`, routine = `${root}/AddOnInstructionDefinitions/A/Routines/Logic.xml`;
-    const bytes = synthetic({ [descriptor]: '<AddOnInstructionDefinition Name="A"><Routines/></AddOnInstructionDefinition>',
+    const bytes = synthetic({ [skeletonPath]: envelope('<AddOnInstructionDefinitions/><Programs/>'),
+      [descriptor]: '<AddOnInstructionDefinition Name="A"><Routines/></AddOnInstructionDefinition>',
       [routine]: '<Routine Name="Logic" Type="RLL"><RLLContent/></Routine>' });
     const revision = await api.openExplodedPreview(source(bytes));
     expect(revision.integrity.status).toBe('valid');
-    expect(revision.parseResult.success).toBe(false);
+    expect(revision.parseResult.success).toBe(true);
+    expect(revision.diagnostics).toEqual([]);
     for (const path of [descriptor, routine]) {
-      expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_PREVIEW_RECONSTRUCTION', path }));
       expect(revision.readRaw(path)).toEqual(bytes[path]);
     }
   });

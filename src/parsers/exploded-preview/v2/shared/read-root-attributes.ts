@@ -1,10 +1,108 @@
 import type { PreviewSnapshot } from '../../inventory';
 import type { XmlFileRoot } from './read-xml-collection';
+import type { OrderedXmlNode, XmlNode } from '../../../l5x/read-xml';
+import { SaxesParser } from 'saxes';
+import { L5X_STRUCTURE_MEMBER_ORDER, L5X_TAG_DATA_VALUE_ORDER } from '../../../l5x/l5x-types';
 
 const predefinedEntities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 const isXmlCharacter = (point: number) => point === 9 || point === 10 || point === 13
   || point >= 0x20 && point <= 0xd7ff || point >= 0xe000 && point <= 0xfffd
   || point >= 0x10000 && point <= 0x10ffff;
+const groupedAttribute = (value: string) => value.replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;').trim();
+
+/** Native serialization interprets inline declarations too; retain physical evidence unchanged. */
+export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot): void {
+  type OrderedValues = Array<{ kind: string; value: XmlNode }>;
+  type Target = { grouped?: XmlNode; atomic?: XmlNode; opaque: boolean;
+    text: string[]; segments: string[]; raw: string[]; assign(value: string): void };
+  const targets: Target[] = [];
+  const visit = (ordered: OrderedXmlNode[], parent: XmlNode | undefined, opaque = false, parentName?: string) => {
+    const counts = new Map<string, number>();
+    const metadata = parent as (XmlNode & { [L5X_TAG_DATA_VALUE_ORDER]?: OrderedValues; [L5X_STRUCTURE_MEMBER_ORDER]?: OrderedValues }) | undefined;
+    const atomicValues = (metadata?.[L5X_TAG_DATA_VALUE_ORDER] ?? metadata?.[L5X_STRUCTURE_MEMBER_ORDER])?.filter(item => {
+      snapshot.operation.check(root.path);
+      return item.kind === 'atomic';
+    });
+    for (const node of ordered) {
+      snapshot.operation.check(root.path);
+      const element = Object.entries(node).find(([name, value]) => name !== ':@' && !name.startsWith('#') && !name.startsWith('?') && Array.isArray(value));
+      if (!element) continue;
+      const [name, children] = element, index = counts.get(name) ?? 0;
+      counts.set(name, index + 1);
+      const siblings = parent?.[name], value = Array.isArray(siblings) ? siblings[index] : siblings;
+      const grouped = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as XmlNode : undefined;
+      const protectedContent = opaque || name === 'EncodedData';
+      const metadataFamily = name === 'DataValue' && (parentName === 'Data' || parentName === 'DefaultData')
+        || name === 'DataValueMember' && (parentName === 'Structure' || parentName === 'StructureMember');
+      const atomic = name === 'DataValue' || name === 'DataValueMember'
+        ? grouped ?? (metadataFamily ? atomicValues?.[index]?.value : undefined)
+        : undefined;
+      targets.push({ grouped, atomic, opaque: protectedContent, text: [], segments: [], raw: [], assign(text) {
+        if (Array.isArray(siblings)) siblings[index] = text;
+        else if (parent) parent[name] = text;
+      } });
+      visit(children as OrderedXmlNode[], grouped, protectedContent, name);
+    }
+  };
+  visit(root.decoded.ordered, root.decoded.xml);
+  // The file has already passed guarded XML decoding and strict validation.
+  // This event-only pass reads native values without another XML tree. It never
+  // interprets CDATA or opaque payload text as XML character references.
+  let index = 0;
+  const stack: Target[] = [];
+  const flush = (target: Target | undefined) => {
+    if (!target?.text.length) return;
+    // The existing grouped decoder trims each ordinary-text segment at actual
+    // element/CDATA boundaries, independently of streaming chunk boundaries.
+    target.segments.push(target.text.join('').replace(/\r\n?/g, '\n').trim());
+    target.text = [];
+  };
+  const parser = new SaxesParser({ xmlns: true });
+  parser.on('opentag', tag => {
+    snapshot.operation.check(root.path);
+    flush(stack[stack.length - 1]);
+    const target = targets[index++];
+    stack.push(target);
+    if (!target?.grouped || target.opaque) return;
+    for (const attribute of Object.values(tag.attributes)) {
+      snapshot.operation.check(root.path);
+      const key = `@_${attribute.name}`;
+      if (Object.prototype.hasOwnProperty.call(target.grouped, key)) target.grouped[key] = groupedAttribute(attribute.value);
+    }
+  });
+  parser.on('text', text => {
+    const target = stack[stack.length - 1];
+    if (target && !target.opaque) {
+      target.text.push(text);
+      if (target.atomic) target.raw.push(text);
+    }
+  });
+  parser.on('cdata', text => {
+    const target = stack[stack.length - 1];
+    flush(target);
+    if (target?.atomic && !target.opaque) target.raw.push(text);
+  });
+  parser.on('processinginstruction', () => flush(stack[stack.length - 1]));
+  parser.on('closetag', () => {
+    const target = stack.pop();
+    if (!target || target.opaque) return;
+    snapshot.operation.check(root.path);
+    flush(target);
+    if (target.segments.length) {
+      const text = target.segments.join('');
+      if (!target.grouped) target.assign(text);
+      else if (Object.prototype.hasOwnProperty.call(target.grouped, '#text')) target.grouped['#text'] = text;
+    }
+    // Atomic decorated metadata deliberately retains untrimmed concatenated
+    // text/CDATA, including when its object is separate from a primary scalar.
+    if (target.atomic && target.raw.length) target.atomic['#text'] = target.raw.join('').replace(/\r\n?/g, '\n');
+  });
+  for (let offset = 0; offset < root.decoded.content.length; offset += 8192) {
+    snapshot.operation.check(root.path);
+    parser.write(root.decoded.content.slice(offset, offset + 8192));
+  }
+  parser.close();
+}
 
 /**
  * Interpret selected physical root attributes once and project only their grouped
@@ -43,8 +141,7 @@ export function readRootAttributes<Key extends string>(
     if (typeof root.grouped === 'object' && root.grouped !== null) {
       for (const name of names) {
         const value = keys[name];
-        if (value !== undefined) (root.grouped as Record<string, unknown>)[`@_${name}`] = value
-          .replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;').trim();
+        if (value !== undefined) (root.grouped as Record<string, unknown>)[`@_${name}`] = groupedAttribute(value);
       }
     }
     return keys;
