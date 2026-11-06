@@ -36,6 +36,53 @@ describes dynamic attributes, exact-text comparison, navigation and coverage lim
 
 “Supported” applies only to the declared fixture shapes and versions. “Partial” means useful content is returned but at least one declared construct is preserved without full normalization, recovered, or rejected. “Unsupported” means the profile must not be advertised as a successful parse contract.
 
+## Manifest-backed exploded preview v2
+
+`openExplodedPreview` supports the pinned producer's manifest schema 2 XML
+layout as a separate physical input profile. It assembles controller families,
+program/AOI owners, routines and sidecars before using the shared L5X normalizer.
+The opened revision has `format: 'exploded-preview'`; its structured document
+retains `source.format: 'l5x'`. Existing L5X string/buffer APIs and parser plugins
+retain their contracts. This profile does not add Studio versions or fixtures to
+the standalone L5X matrix below.
+
+The supported `export-options.yaml` profile is `schema_version: 2`,
+`serialization_format: Xml`, `xml_attribute_per_line: false`,
+`omit_export_date: true`, and `unsafe_skip_dependency_check: false`.
+Other layouts/options and unrecognized physical routes report unavailable
+structured data with path-specific diagnostics. They are not guessed into a
+supported project. The [folder example](../examples/exploded-preview.ts) and
+[README run command](../README.md#run-the-folder-example) need no ACD.
+
+| Result | What it establishes |
+| --- | --- |
+| `integrity.status` (`valid` / `invalid`) | Observed files agree with the manifest's inventory, sizes, SHA-256 and configuration digest. This does not authenticate a publisher or pair the preview with an ACD. |
+| `layout.available` | Physical routes and serialization options have a supported reader. It is independent of inventory integrity. |
+| `parseResult.success` and `status` | A usable normalized document and its complete/partial/failed content status. Unsupported or protected content can keep a successful parse partial. |
+| `coverage` from comparison | Supported change details and explicit limits; `complete` remains false. It does not certify whole-project equivalence or Studio importability. |
+
+A failed revision retains each original that was captured successfully through
+`readRaw`; a healthy comparison side remains browsable. Cancellation or a limit
+can stop capture before all originals exist. Files, UTF-8 bytes and XML nodes
+share one operation budget across the revision, including generated ST lines and
+CDATA segments: defaults are 2,048 files including the manifest, 10 MiB of source,
+100,000 nodes and depth 64. Limits can be configured without treating an abort as
+an empty project.
+
+[ST origins](#structured-text-boundary) identify the physical sidecar's one-based
+line and exact edit variant; normalized line numbers restart at zero per body.
+Resolve `stContent.N.text` for that line, and the whole routine for its XML
+original. [SFC raw-source spans](#sfc-raw-source-boundary) identify the originating
+XML file and half-open UTF-16 offsets in that file's decoded text, including
+inline routines. RLL instruction `textSpan` is instead relative to `rung.raw`.
+Encoded bodies remain opaque; captured bytes and wrapper metadata are inspectable
+without inventing decoded implementations.
+
+The authorized evidence is the [64-project parser gate](exploded-preview-corpus.md)
+and [two-revision comparison gate](exploded-preview-corpus.md#two-revision-comparison-gate),
+with release results recorded in [parent issue #127](https://github.com/IOFabrik/ladder-visualizer/issues/127).
+Ordinary CI uses authored native references and needs no private corpus or SDK.
+
 ## Corpus matrix
 
 The core corpus contains every required artifact target for each matrix version (v33–v35). Each cell is backed by a separate fixture rather than inferring compatibility from a different version.
