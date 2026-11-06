@@ -1,0 +1,61 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Fixture" TargetType="Controller">
+  <Controller Name="Fixture">
+    <Tags>
+      <Tag Name="Shared" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+        <Data Format="Decorated">
+          <DataValue DataType="DINT" Radix="Decimal" Value="100" />
+        </Data>
+      </Tag>
+    </Tags>
+    <Programs>
+      <Program Name="SemanticBeta" MainRoutineName="OtherDeclared" TestEdits="false" Disabled="false">
+        <Description><![CDATA[Descriptor metadata stays attached]]></Description>
+        <Tags>
+          <Tag Name="FirstInline" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="19" />
+            </Data>
+          </Tag>
+          <Tag Name="SecondDetached" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="21" />
+            </Data>
+          </Tag>
+          <Tag Name="Shared" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="20" />
+            </Data>
+          </Tag>
+        </Tags>
+        <Routines />
+      </Program>
+      <Program Name="SemanticAlpha" MainRoutineName="DeclaredMain" TestEdits="false" Disabled="false">
+        <Description><![CDATA[Descriptor metadata stays attached]]></Description>
+        <Tags>
+          <Tag Name="ZInline" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="9" />
+            </Data>
+          </Tag>
+          <Tag Name="AInline" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="8" />
+            </Data>
+          </Tag>
+          <Tag Name="Shared" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="10" />
+            </Data>
+          </Tag>
+          <Tag Name="ZDetached" TagType="Base" DataType="DINT" Radix="Decimal" Constant="false" ExternalAccess="Read/Write">
+            <Data Format="Decorated">
+              <DataValue DataType="DINT" Radix="Decimal" Value="11" />
+            </Data>
+          </Tag>
+        </Tags>
+        <Routines />
+      </Program>
+    </Programs>
+  </Controller>
+</RSLogix5000Content>

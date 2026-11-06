@@ -248,7 +248,10 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
     const { findXmlAttachment, readXmlCollection } = await import('../../src/parsers/exploded-preview/v2/shared/read-xml-collection');
     const path = `${root}/Programs/P/Tags/Local.xml`;
     const snapshot = await capture({ [path]: '<Tag Name="Local"/>' });
-    const result = readController(snapshot, classifyPreviewLayout(snapshot));
+    // The shared reader can target a separate explicit owner; this controller
+    // fixture has no program descriptor and must not claim its orphan tag.
+    const controllerSnapshot = await capture({});
+    const result = readController(controllerSnapshot, classifyPreviewLayout(controllerSnapshot));
     expect(result.available).toBe(true);
     expect(array((result.controller!.grouped.Tags as XmlNode)?.Tag)).toEqual([]);
     const owner = snapshot.operation.decodeXml('<Program Name="P"><Tags/></Program>', 'owner.xml').data!;
