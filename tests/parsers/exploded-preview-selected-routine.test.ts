@@ -121,6 +121,25 @@ describe('on-demand exploded preview routines', () => {
     }
   });
 
+  it('resolves symbolic references inside ladder expressions and preserves the original operand', async () => {
+    const expression = 'Count + Missing * 2';
+    const { source, reads } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(`CPT(Count,${expression});`)}</RLLContent>`),
+    });
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, ladder);
+    expect(result.routine!.rungs[0].instructions[0].operands).toEqual(['Count', expression]);
+    expect(result.references).toEqual(expect.arrayContaining([
+      expect.objectContaining({ operand: 'Count', dataType: 'DINT' }),
+      expect.objectContaining({ operand: 'Missing' }),
+    ]));
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: 'UNRESOLVED_PREVIEW_REFERENCE', path: ladder, message: expect.stringContaining('Missing') }),
+    ]);
+    expect(reads.map(({ path }) => path)).toEqual([ladder]);
+  });
+
   it('uses the same-stem ST file in the selected owner and preserves its text', async () => {
     const { source, reads } = syntheticPreview();
     const index = await indexExplodedPreview(source);
@@ -137,6 +156,16 @@ describe('on-demand exploded preview routines', () => {
     expect(addon).toMatchObject({ sourcePath: aoiSt, structuredTextPath: aoiSidecar, structuredText: '',
       routine: { name: 'ReadCode', stContent: [{ number: 0, text: '' }] } });
     expect(reads.map(({ path }) => path)).toEqual([aoiSt, aoiSidecar]);
+  });
+
+  it('skips C-style block comments when resolving Structured Text references', async () => {
+    const text = '/* This is a sample.\r\n   MissingComment */\r\nCount := Count + 1;';
+    const { source } = syntheticPreview({ [stSidecar]: text });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, st);
+    expect(result.structuredText).toBe(text);
+    expect(result.references).toEqual([expect.objectContaining({ operand: 'Count', dataType: 'DINT' })]);
+    expect(result.diagnostics).toEqual([]);
   });
 
   it('leaves the original source available when the routine has no renderer or invalid XML', async () => {

@@ -42,7 +42,7 @@ const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
 const subscript = /\[([^[\]]*)\]/g;
 
 const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY DO END_FOR WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT RETURN VAR VAR_INPUT VAR_OUTPUT VAR_IN_OUT VAR_TEMP VAR_GLOBAL END_VAR CONSTANT RETAIN AT PROGRAM END_PROGRAM FUNCTION END_FUNCTION FUNCTION_BLOCK END_FUNCTION_BLOCK TYPE END_TYPE STRUCT END_STRUCT ARRAY AND OR XOR NOT MOD BOOL BYTE WORD DWORD LWORD SINT INT DINT LINT USINT UINT UDINT ULINT REAL LREAL TIME DATE TIME_OF_DAY TOD DATE_AND_TIME DT STRING WSTRING CHAR WCHAR'.split(' '));
-const stToken = /\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*/gi;
+const stToken = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*/gi;
 
 /** Skip labels, routine names and the class/instance/attribute operands of system instructions. */
 function ladderOperands(routine: NormalizedRoutine): string[] {
@@ -51,20 +51,22 @@ function ladderOperands(routine: NormalizedRoutine): string[] {
     const mnemonic = instruction.mnemonic.toUpperCase();
     const skip = mnemonic === 'GSV' || mnemonic === 'SSV' ? 3 : ['JSR', 'JMP', 'LBL', 'JXR'].includes(mnemonic) ? 1 : 0;
     for (const operand of instruction.operands.slice(skip)) {
-      addSymbolicOperand(operand, names);
+      if (!addSymbolicOperand(operand, names)) collectExpressionReferences(operand, names);
     }
   }
   return [...names];
 }
 
-function addSymbolicOperand(operand: string, names: Set<string>): void {
-  if (!referencePath.test(operand.replace(subscript, '')) || literalWord.test(operand) || names.has(operand)) return;
+function addSymbolicOperand(operand: string, names: Set<string>): boolean {
+  if (!referencePath.test(operand.replace(subscript, ''))) return false;
+  if (literalWord.test(operand) || names.has(operand)) return true;
   names.add(operand);
-  for (const [, indexExpression] of operand.matchAll(subscript)) collectStructuredTextOperands(indexExpression, names);
+  for (const [, indexExpression] of operand.matchAll(subscript)) collectExpressionReferences(indexExpression, names);
+  return true;
 }
 
-/** Scan references without interpreting Structured Text, comments or literal values. */
-function collectStructuredTextOperands(source: string, names: Set<string>): void {
+/** Find symbolic references in source expressions and skip comments and literals. */
+function collectExpressionReferences(source: string, names: Set<string>): void {
   for (const match of source.matchAll(stToken)) {
     const operand = match[0];
     if (stReserved.has(nameKey(operand))) continue;
@@ -76,7 +78,7 @@ function collectStructuredTextOperands(source: string, names: Set<string>): void
 
 function structuredTextOperands(routine: NormalizedRoutine): string[] {
   const names = new Set<string>();
-  collectStructuredTextOperands((routine.stContent ?? []).map(line => line.text).join('\n'), names);
+  collectExpressionReferences((routine.stContent ?? []).map(line => line.text).join('\n'), names);
   return [...names];
 }
 
