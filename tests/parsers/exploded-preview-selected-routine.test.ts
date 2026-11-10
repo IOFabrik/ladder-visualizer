@@ -102,6 +102,25 @@ describe('on-demand exploded preview routines', () => {
     expect(reads.map(({ path }) => path)).toEqual([ladder, dataType]);
   });
 
+  it('resolves an indexed member and its index tag in ladder and ST', async () => {
+    const { source, reads } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung('XIC(Records[Count].Ready)OTE(Count.0);')}</RLLContent>`),
+      [stSidecar]: 'Records[Count].Ready := TRUE;',
+      [`${program}/Tags/Records.xml`]: '<Tag Name="Records" DataType="Record" Dimensions="4" TagType="Base"/>',
+    });
+    const index = await indexExplodedPreview(source);
+    for (const [path, expectedReads] of [[ladder, [ladder, dataType]], [st, [st, stSidecar, dataType]]] as const) {
+      reads.length = 0;
+      const result = await loadExplodedPreviewRoutine(source, index, path);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.references).toEqual(expect.arrayContaining([
+        expect.objectContaining({ operand: 'Records[Count].Ready', dataType: 'BOOL' }),
+        expect.objectContaining({ operand: 'Count', dataType: 'DINT' }),
+      ]));
+      expect(reads.map(({ path }) => path)).toEqual(expectedReads);
+    }
+  });
+
   it('uses the same-stem ST file in the selected owner and preserves its text', async () => {
     const { source, reads } = syntheticPreview();
     const index = await indexExplodedPreview(source);

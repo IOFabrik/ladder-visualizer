@@ -39,9 +39,10 @@ const referencePath = /^(?:Program:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z
 const nameKey = (name: string) => name.toUpperCase();
 const literalWord = /^(?:true|false|null|nan|infinity)$/i;
 const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
+const subscript = /\[([^[\]]*)\]/g;
 
 const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY DO END_FOR WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT RETURN VAR VAR_INPUT VAR_OUTPUT VAR_IN_OUT VAR_TEMP VAR_GLOBAL END_VAR CONSTANT RETAIN AT PROGRAM END_PROGRAM FUNCTION END_FUNCTION FUNCTION_BLOCK END_FUNCTION_BLOCK TYPE END_TYPE STRUCT END_STRUCT ARRAY AND OR XOR NOT MOD BOOL BYTE WORD DWORD LWORD SINT INT DINT LINT USINT UINT UDINT ULINT REAL LREAL TIME DATE TIME_OF_DAY TOD DATE_AND_TIME DT STRING WSTRING CHAR WCHAR'.split(' '));
-const stToken = /\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+))*/gi;
+const stToken = /\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*/gi;
 
 /** Skip labels, routine names and the class/instance/attribute operands of system instructions. */
 function ladderOperands(routine: NormalizedRoutine): string[] {
@@ -50,24 +51,32 @@ function ladderOperands(routine: NormalizedRoutine): string[] {
     const mnemonic = instruction.mnemonic.toUpperCase();
     const skip = mnemonic === 'GSV' || mnemonic === 'SSV' ? 3 : ['JSR', 'JMP', 'LBL', 'JXR'].includes(mnemonic) ? 1 : 0;
     for (const operand of instruction.operands.slice(skip)) {
-      if (referencePath.test(operand.replace(/\[[^\]]*\]/g, '')) && !literalWord.test(operand)) names.add(operand);
+      addSymbolicOperand(operand, names);
     }
   }
   return [...names];
 }
 
+function addSymbolicOperand(operand: string, names: Set<string>): void {
+  if (!referencePath.test(operand.replace(subscript, '')) || literalWord.test(operand) || names.has(operand)) return;
+  names.add(operand);
+  for (const [, indexExpression] of operand.matchAll(subscript)) collectStructuredTextOperands(indexExpression, names);
+}
+
 /** Scan references without interpreting Structured Text, comments or literal values. */
-function structuredTextOperands(routine: NormalizedRoutine): string[] {
-  const source = (routine.stContent ?? []).map(line => line.text).join('\n');
-  const names = new Set<string>();
+function collectStructuredTextOperands(source: string, names: Set<string>): void {
   for (const match of source.matchAll(stToken)) {
     const operand = match[0];
-    if (!referencePath.test(operand) || stReserved.has(nameKey(operand)) || literalWord.test(operand)) continue;
-    const after = (match.index ?? 0) + operand.length;
-    let next = after;
+    if (stReserved.has(nameKey(operand))) continue;
+    let next = (match.index ?? 0) + operand.length;
     while (/\s/.test(source[next] ?? '')) next++;
-    if (source[next] !== '(') names.add(operand);
+    if (source[next] !== '(') addSymbolicOperand(operand, names);
   }
+}
+
+function structuredTextOperands(routine: NormalizedRoutine): string[] {
+  const names = new Set<string>();
+  collectStructuredTextOperands((routine.stContent ?? []).map(line => line.text).join('\n'), names);
   return [...names];
 }
 
@@ -105,7 +114,7 @@ async function resolveReferences(
     return qualified || scoped.length ? unique(scoped) : unique(matching.filter(item => item.scope === 'controller'));
   };
   const parseReference = (operand: string, scope?: string) => {
-    const match = referencePath.exec(operand.replace(/\[[^\]]*\]/g, ''));
+    const match = referencePath.exec(operand.replace(subscript, ''));
     if (!match) return undefined;
     const [, programName, root, memberPath] = match;
     const programs = programName ? index.programs.filter(program => nameKey(program.name) === nameKey(programName)) : [];
