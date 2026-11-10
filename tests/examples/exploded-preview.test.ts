@@ -72,19 +72,35 @@ describe('executable package-root preview folder example', () => {
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   });
 
+  it('exports the Organizer index through both package entry points', () => {
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import { createRequire } from 'node:module';
+      import { indexExplodedPreview } from 'ladder-visualizer';
+      const cjs = createRequire(import.meta.url)('ladder-visualizer');
+      for (const index of [indexExplodedPreview, cjs.indexExplodedPreview]) {
+        const result = await index({ entries: [], readBytes() { throw new Error('unexpected read'); } });
+        if (result.available || result.diagnostics[0]?.code !== 'MISSING_PREVIEW_OPTIONS') process.exit(1);
+      }
+    `], { cwd: new URL('../../', import.meta.url), encoding: 'utf8', timeout: 15_000 });
+    expect(child.status, child.stderr).toBe(0);
+  });
+
   it('compiles a CommonJS Node16 consumer through the package root declarations', () => {
     const generated = new URL('../../examples/dist/', import.meta.url).pathname;
     mkdirSync(generated, { recursive: true });
     const temporary = mkdtempSync(join(generated, 'types-'));
     try {
       const entry = join(temporary, 'consumer.cts');
-      writeFileSync(entry, `import { openExplodedPreview, compareExplodedPreviews, type PreviewSource, type ExplodedPreviewRevision, type ExplodedPreviewComparison } from 'ladder-visualizer';
+      writeFileSync(entry, `import { openExplodedPreview, compareExplodedPreviews, indexExplodedPreview, type PreviewSource, type VerifiedExplodedPreviewSource, type ExplodedPreviewIndex, type ExplodedPreviewRevision, type ExplodedPreviewComparison } from 'ladder-visualizer';
 const source: PreviewSource = { entries: [], readBytes: async () => new Uint8Array() };
 async function inspect(): Promise<ExplodedPreviewComparison> {
   const previous: ExplodedPreviewRevision = await openExplodedPreview(source);
   return compareExplodedPreviews(previous, previous);
 }
 void inspect;
+const verified: VerifiedExplodedPreviewSource = { entries: [], readBytes: async () => new Uint8Array() };
+const organizer: Promise<ExplodedPreviewIndex> = indexExplodedPreview(verified);
+void organizer;
 `);
       const compiler = new URL('../../node_modules/typescript/bin/tsc', import.meta.url).pathname;
       const child = spawnSync(process.execPath, [compiler, '--noEmit', '--strict', '--skipLibCheck', '--target', 'ES2022',

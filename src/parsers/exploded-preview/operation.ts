@@ -140,7 +140,7 @@ export class PreviewOperation {
     this.chargeNodes(count, path);
   }
 
-  private chargeNodes(count: number, path: string): void {
+  chargeNodes(count: number, path: string): void {
     this.count(count, path);
     this.counts.xmlNodes += count;
     if (this.counts.xmlNodes > this.limits.maxXmlNodes) {

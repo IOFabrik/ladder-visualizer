@@ -60,7 +60,7 @@ export function canonicalPreviewPath(path: string): string | undefined {
 const comparePaths = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
 /** Shared path accounting for observed and declared inventories; never performs I/O. */
-function indexPreviewEntries(sourceEntries: readonly PreviewSourceEntry[], operation: PreviewOperation) {
+export function indexPreviewEntries(sourceEntries: readonly PreviewSourceEntry[], operation: PreviewOperation) {
   const diagnostics: PreviewDiagnostic[] = [];
   const candidates: Array<{ path: string; supplierPath: string; sizeBytes: number; key: string }> = [];
   const byCase = new Map<string, typeof candidates>();
