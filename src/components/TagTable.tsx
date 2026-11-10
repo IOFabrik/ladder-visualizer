@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type {
   NormalizedArrayTagValue,
   NormalizedDataType,
@@ -49,6 +49,8 @@ interface TagTableRow {
 const COMPOSITE_VALUE = '{...}';
 const EMPTY_VALUE = '-';
 const EMPTY_DATA_TYPES: readonly NormalizedDataType[] = [];
+const SEARCH_PAGE_SIZE = 250;
+const pageButtonStyle: CSSProperties = { ...tableStyles.filterInput, width: 'auto' };
 
 function childRows(row: TagTableRow): TagTableRow[] {
   if (typeof row.children === 'function') row.children = row.children();
@@ -415,16 +417,18 @@ function filterTree(row: TagTableRow, filter: string): TagTableRow | undefined {
 function flattenRows(
   rows: TagTableRow[],
   expanded: ReadonlySet<string>,
-  forceExpanded: boolean
+  searching: boolean
 ): TagTableRow[] {
   const result: TagTableRow[] = [];
-  for (const row of rows) {
-    result.push(row);
-    if (forceExpanded || expanded.has(row.id)) {
-      const children = childRows(row);
-      if (children.length) result.push(...flattenRows(children, expanded, forceExpanded));
+  function appendRows(branch: TagTableRow[]): void {
+    for (const row of branch) {
+      result.push(row);
+      // During search, leave unopened raw children for explicit expansion.
+      const canExpand = searching ? Array.isArray(row.children) : expanded.has(row.id);
+      if (canExpand) appendRows(childRows(row));
     }
   }
+  appendRows(rows);
   return result;
 }
 
@@ -449,6 +453,8 @@ export function TagTable({
   const [sortField, setSortField] = useState('name');
   const [sortAscending, setSortAscending] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [searchPage, setSearchPage] = useState(0);
+  const tableContainerRef = useRef<HTMLDivElement>(null);
 
   const dataTypeMap = useMemo(
     () => new Map(dataTypes.map((dataType) => [dataType.name, dataType])),
@@ -456,6 +462,7 @@ export function TagTable({
   );
   const tagTrees = useMemo(() => tags.map((tag) => buildTagRow(tag, dataTypeMap)), [dataTypeMap, tags]);
   const normalizedFilter = filter.trim().toLowerCase();
+  const searching = normalizedFilter.length > 0;
   const filteredTrees = useMemo(() => {
     const matching = normalizedFilter
       ? tagTrees
@@ -472,10 +479,22 @@ export function TagTable({
       return sortAscending ? comparison : -comparison;
     });
   }, [normalizedFilter, sortAscending, sortField, tagTrees]);
-  const visibleRows = useMemo(
-    () => flattenRows(filteredTrees, expanded, normalizedFilter.length > 0),
-    [expanded, filteredTrees, normalizedFilter]
+  const flattenedRows = useMemo(
+    () => flattenRows(filteredTrees, expanded, searching),
+    [expanded, filteredTrees, searching]
   );
+  const pageCount = Math.ceil(flattenedRows.length / SEARCH_PAGE_SIZE);
+  const page = Math.min(searchPage, Math.max(0, pageCount - 1));
+  const pageStart = page * SEARCH_PAGE_SIZE;
+  const paginated = searching && pageCount > 1;
+  const visibleRows = searching
+    ? flattenedRows.slice(pageStart, pageStart + SEARCH_PAGE_SIZE)
+    : flattenedRows;
+
+  useEffect(() => setSearchPage(0), [filteredTrees]);
+  useEffect(() => {
+    if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+  }, [page, filteredTrees]);
 
   const toggleExpanded = (id: string) => {
     setExpanded((current) => {
@@ -496,7 +515,7 @@ export function TagTable({
 
   return (
     <div className={`tag-table-container ${className}`} style={tableStyles.wrapper}>
-      <div style={tableStyles.filterContainer}>
+      <div style={{ ...tableStyles.filterContainer, flexWrap: 'wrap' }}>
         <input
           type="text"
           placeholder="Filter tags..."
@@ -504,12 +523,23 @@ export function TagTable({
           onChange={(event) => setFilter(event.target.value)}
           style={tableStyles.filterInput}
         />
-        <span style={tableStyles.countText}>
+        <span role="status" style={tableStyles.countText}>
           {filteredTrees.length} of {tags.length} tags
+          {paginated && ` · Rows ${pageStart + 1} to ${pageStart + visibleRows.length} of ${flattenedRows.length}`}
         </span>
+        {paginated && (
+          <div role="group" aria-label="Tag search pages" style={{ display: 'flex', gap: '8px' }}>
+            <button type="button" aria-label="Previous tag results" disabled={page === 0}
+              style={{ ...pageButtonStyle, opacity: page === 0 ? 0.5 : 1 }}
+              onClick={() => setSearchPage(page - 1)}>Previous</button>
+            <button type="button" aria-label="Next tag results" disabled={page === pageCount - 1}
+              style={{ ...pageButtonStyle, opacity: page === pageCount - 1 ? 0.5 : 1 }}
+              onClick={() => setSearchPage(page + 1)}>Next</button>
+          </div>
+        )}
       </div>
 
-      <div style={tableStyles.tableContainer}>
+      <div ref={tableContainerRef} style={tableStyles.tableContainer}>
         <table style={tableStyles.table}>
           <thead style={tableStyles.stickyThead}>
             <tr>
@@ -555,7 +585,8 @@ export function TagTable({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row, index) => {
+            {visibleRows.map((row, visibleIndex) => {
+              const index = searching ? pageStart + visibleIndex : visibleIndex;
               const isExpanded = expanded.has(row.id);
               const hasChildren = typeof row.children === 'function' || row.children.length > 0;
               return (
@@ -578,7 +609,7 @@ export function TagTable({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {hasChildren && !normalizedFilter ? (
+                      {hasChildren && !searching ? (
                         <button
                           type="button"
                           aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${row.name}`}
