@@ -12,7 +12,7 @@ const serializedAttribute = (value: string) => value.replace(/\t/g, '&#x9;').rep
 export const groupedAttribute = (value: string) => serializedAttribute(value).trim();
 
 /** Project the native load/save values for one physical file before attachment. */
-export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot, nativeRootDepth: 0 | 3 | 5): void {
+export function projectInlineValues(root: XmlFileRoot, snapshot: Pick<PreviewSnapshot, 'operation'>, nativeRootDepth: 0 | 3 | 5): void {
   type OrderedValues = Array<{ kind: string; value: XmlNode }>;
   type Target = { grouped?: XmlNode; atomic?: XmlNode; attributes: Record<string, string>; preserveSpace?: boolean;
     text: string[]; segments: string[]; raw: string[]; rawText: string[]; mixed?: boolean; markup?: boolean; assign(value: string): void };
@@ -150,7 +150,7 @@ export function projectInlineValues(root: XmlFileRoot, snapshot: PreviewSnapshot
  * values to the existing decoder's native-serialized view. Physical evidence stays intact.
  */
 export function readRootAttributes<Key extends string>(
-  root: XmlFileRoot, snapshot: PreviewSnapshot, names: readonly Key[],
+  root: XmlFileRoot, snapshot: Pick<PreviewSnapshot, 'operation'>, names: readonly Key[],
 ): Partial<Record<Key, string>> | undefined {
   const source = root.decoded.content;
   let offset = source.startsWith('\uFEFF') ? 1 : 0;

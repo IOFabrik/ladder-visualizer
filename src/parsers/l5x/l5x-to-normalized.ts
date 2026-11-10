@@ -1169,9 +1169,9 @@ function normalizeRoutines(
   return ensureArray(routines?.Routine).map((routine) => normalizeRoutine(routine, fbdContext));
 }
 
-function normalizeRoutine(
+export function normalizeRoutine(
   routine: L5XRoutine,
-  fbdContext: FBDNormalizationContext
+  fbdContext?: FBDNormalizationContext
 ): NormalizedRoutine {
   const type = routine['@_Type'] as NormalizedRoutineType;
 
@@ -1189,7 +1189,7 @@ function normalizeRoutine(
           )
         : undefined,
     fbd:
-      type === 'FBD' && routine.FBDContent !== undefined
+      type === 'FBD' && routine.FBDContent !== undefined && fbdContext
         ? normalizeFBDContent(ensureArray(routine.FBDContent)[0], fbdContext)
         : undefined,
     description: extractText(routine.Description),

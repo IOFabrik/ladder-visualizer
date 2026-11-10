@@ -1,0 +1,270 @@
+import { createPredefinedDataTypes } from '../../data-types/predefined';
+import { createInstructionRegistry, getRLLResolutionContext, type InstructionContext } from '../../types/instruction-registry';
+import type { NormalizedRoutine } from '../../types/normalized';
+import type { RLLAOIDefinition, RLLAOIParameter, RLLResolutionContext } from '../../rll';
+import { bindRoutineInstructions } from '../aoi-registration';
+import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
+import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
+import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
+import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
+import { readRootAttributes } from './v2/shared/read-root-attributes';
+import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
+import { restoreRllNumbers } from './v2/shared/routines/read-routines';
+import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
+
+export interface ExplodedPreviewRoutineReference {
+  /** Exact operand or Structured Text reference. */
+  readonly operand: string;
+  /** The selected root declaration, when it resolves uniquely in scope. */
+  readonly declaration?: ExplodedPreviewDeclaration;
+  /** Type at the end of the resolved member path. */
+  readonly dataType?: string;
+}
+
+export type LoadExplodedPreviewRoutineOptions = PreviewOperationOptions;
+
+export interface ExplodedPreviewRoutineResult {
+  readonly routine?: NormalizedRoutine;
+  readonly instructionContext?: InstructionContext;
+  readonly sourcePath?: string;
+  readonly structuredTextPath?: string;
+  /** Original decoded sidecar text, including any BOM and unchanged line endings. */
+  readonly structuredText?: string;
+  readonly diagnostics: readonly PreviewDiagnostic[];
+  readonly references: readonly ExplodedPreviewRoutineReference[];
+}
+
+const referencePath = /^(?:Program:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*)((?:\.(?:[A-Za-z_][A-Za-z_0-9]*|[0-9]+))*)$/i;
+const nameKey = (name: string) => name.toUpperCase();
+const literalWord = /^(?:true|false|null|nan|infinity)$/i;
+const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
+
+const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY DO END_FOR WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT RETURN VAR VAR_INPUT VAR_OUTPUT VAR_IN_OUT VAR_TEMP VAR_GLOBAL END_VAR CONSTANT RETAIN AT PROGRAM END_PROGRAM FUNCTION END_FUNCTION FUNCTION_BLOCK END_FUNCTION_BLOCK TYPE END_TYPE STRUCT END_STRUCT ARRAY AND OR XOR NOT MOD BOOL BYTE WORD DWORD LWORD SINT INT DINT LINT USINT UINT UDINT ULINT REAL LREAL TIME DATE TIME_OF_DAY TOD DATE_AND_TIME DT STRING WSTRING CHAR WCHAR'.split(' '));
+const stToken = /\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+))*/gi;
+
+/** Skip labels, routine names and the class/instance/attribute operands of system instructions. */
+function ladderOperands(routine: NormalizedRoutine): string[] {
+  const names = new Set<string>();
+  for (const rung of routine.rungs) for (const instruction of rung.instructions) {
+    const mnemonic = instruction.mnemonic.toUpperCase();
+    const skip = mnemonic === 'GSV' || mnemonic === 'SSV' ? 3 : ['JSR', 'JMP', 'LBL', 'JXR'].includes(mnemonic) ? 1 : 0;
+    for (const operand of instruction.operands.slice(skip)) {
+      if (referencePath.test(operand.replace(/\[[^\]]*\]/g, '')) && !literalWord.test(operand)) names.add(operand);
+    }
+  }
+  return [...names];
+}
+
+/** Scan references without interpreting Structured Text, comments or literal values. */
+function structuredTextOperands(routine: NormalizedRoutine): string[] {
+  const source = (routine.stContent ?? []).map(line => line.text).join('\n');
+  const names = new Set<string>();
+  for (const match of source.matchAll(stToken)) {
+    const operand = match[0];
+    if (!referencePath.test(operand) || stReserved.has(nameKey(operand)) || literalWord.test(operand)) continue;
+    const after = (match.index ?? 0) + operand.length;
+    let next = after;
+    while (/\s/.test(source[next] ?? '')) next++;
+    if (source[next] !== '(') names.add(operand);
+  }
+  return [...names];
+}
+
+function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine): RLLAOIDefinition[] {
+  const mnemonics = new Set(routine.rungs.flatMap(rung => rung.instructions.map(instruction => nameKey(instruction.mnemonic))));
+  return index.aois.filter(aoi => mnemonics.has(nameKey(aoi.name))).map(aoi => ({
+    name: aoi.name,
+    parameters: index.declarations.filter(item => item.ownerPath === aoi.sourcePath && item.kind === 'parameter').map(parameter => {
+      const usage = parameter.attributes.Usage;
+      const optionalBool = (value?: string) => value === undefined ? undefined : /^(?:true|1)$/i.test(value);
+      return { name: parameter.name, dataType: parameter.dataType, usage: usage === 'Output' || usage === 'InOut' ? usage : 'Input',
+        required: optionalBool(parameter.attributes.Required), visible: optionalBool(parameter.attributes.Visible) } satisfies RLLAOIParameter;
+    }),
+  }));
+}
+
+async function resolveReferences(
+  index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, operands: readonly string[],
+  readDataType: (declaration: ExplodedPreviewDeclaration) => Promise<L5XDataType | undefined>,
+  references: ExplodedPreviewRoutineReference[],
+): Promise<void> {
+  const declarations = new Map<string, ExplodedPreviewDeclaration[]>();
+  for (const declaration of index.declarations) {
+    const key = nameKey(declaration.name);
+    const group = declarations.get(key);
+    if (group) group.push(declaration);
+    else declarations.set(key, [declaration]);
+  }
+  const dataTypes = new Map<string, L5XDataType | undefined>();
+  let predefined: ReturnType<typeof createPredefinedDataTypes> | undefined;
+  const unique = (values: readonly ExplodedPreviewDeclaration[]) => values.length === 1 ? values[0] : undefined;
+  const lookup = (name: string, ownerPath: string | undefined, qualified = false) => {
+    const matching = (declarations.get(nameKey(name)) ?? []).filter(item => item.kind !== 'dataType');
+    const scoped = ownerPath === undefined ? [] : matching.filter(item => item.ownerPath === ownerPath);
+    return qualified || scoped.length ? unique(scoped) : unique(matching.filter(item => item.scope === 'controller'));
+  };
+  const parseReference = (operand: string, scope?: string) => {
+    const match = referencePath.exec(operand.replace(/\[[^\]]*\]/g, ''));
+    if (!match) return undefined;
+    const [, programName, root, memberPath] = match;
+    const programs = programName ? index.programs.filter(program => nameKey(program.name) === nameKey(programName)) : [];
+    const ownerPath = programName ? programs.length === 1 ? programs[0].sourcePath : undefined : scope;
+    return { declaration: lookup(root, ownerPath, programName !== undefined), members: memberPath.split('.').slice(1) };
+  };
+  for (const operand of operands) {
+    const reference = parseReference(operand, owner.sourcePath);
+    if (!reference) continue;
+    const { declaration } = reference;
+    let { members } = reference;
+    let target = declaration;
+    const visited = new Set<ExplodedPreviewDeclaration>();
+    while (target?.attributes.AliasFor) {
+      if (visited.has(target)) { target = undefined; break; }
+      visited.add(target);
+      const alias = parseReference(target.attributes.AliasFor, target.ownerPath);
+      if (alias?.members.length) members = alias.members.concat(members);
+      target = alias?.declaration;
+    }
+    let dataType = target?.dataType;
+    for (const member of members) {
+      if (dataType === undefined) break;
+      if (/^\d+$/.test(member) && bitContainer.test(dataType)) { dataType = 'BOOL'; continue; }
+      const candidates = (declarations.get(nameKey(dataType)) ?? []).filter(item => item.kind === 'dataType');
+      const type = unique(candidates);
+      if (type) {
+        if (!dataTypes.has(type.sourcePath)) dataTypes.set(type.sourcePath, await readDataType(type));
+        const definitions = ensureArray(dataTypes.get(type.sourcePath)?.Members?.Member).filter(item => nameKey(item['@_Name'] ?? '') === nameKey(member));
+        dataType = definitions.length === 1 ? definitions[0]['@_DataType'] : undefined;
+      } else {
+        const typeName = dataType;
+        const definitions = candidates.length ? [] : (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
+        const aoi = index.aois.filter(item => nameKey(item.name) === nameKey(typeName));
+        const parameters = aoi.length === 1 ? index.declarations.filter(item => item.kind === 'parameter' && item.ownerPath === aoi[0].sourcePath) : [];
+        const matching = [...definitions, ...parameters].filter(item => nameKey(item.name) === nameKey(member));
+        dataType = matching.length === 1 ? matching[0].dataType : undefined;
+      }
+    }
+    references.push({ operand, declaration, dataType });
+  }
+}
+
+/** Open one selected routine from an index and its verified, immutable source. */
+export async function loadExplodedPreviewRoutine(
+  source: VerifiedExplodedPreviewSource, index: ExplodedPreviewIndex, routineId: string, options?: LoadExplodedPreviewRoutineOptions,
+): Promise<ExplodedPreviewRoutineResult> {
+  const diagnostics: PreviewDiagnostic[] = [];
+  const references: ExplodedPreviewRoutineReference[] = [];
+  const owner = [...index.programs, ...index.aois].find(item => item.routines.some(candidate => candidate.id === routineId));
+  const selected = owner?.routines.find(candidate => candidate.id === routineId);
+  const paths = { sourcePath: selected?.sourcePath, structuredTextPath: selected?.structuredTextPath };
+  const fail = (code: string, path: string, message: string) => diagnostics.push({ code, path, message });
+  if (!owner || !selected) {
+    fail('UNKNOWN_PREVIEW_ROUTINE', '', 'The selected routine is absent from the preview index.');
+    return { ...paths, diagnostics, references };
+  }
+  const { sourcePath, structuredTextPath, type } = selected;
+  if (type !== 'RLL' && type !== 'ST') {
+    fail('UNSUPPORTED_PREVIEW_ROUTINE', sourcePath, 'A graphical preview is unavailable for this routine.');
+    return { ...paths, diagnostics, references };
+  }
+  const operation = createPreviewOperation(options);
+  const bytesByPath = new Map<string, Uint8Array>();
+  const inventory = new Map<string, PreviewSourceEntry & { supplierPath: string }>();
+  const state: XmlAssemblyState = { diagnostics, files: new Map(), origins: new Map() };
+  const snapshot = { operation, readRaw: (path: string) => bytesByPath.get(path) };
+  const read = async (path: string) => {
+    const entry = inventory.get(path);
+    if (!entry || !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
+      fail('UNREADABLE_PREVIEW_ENTRY', path, 'The entry is absent or ambiguous in the verified inventory.');
+      return false;
+    }
+    const { supplierPath, sizeBytes } = entry;
+    operation.chargeBytes(sizeBytes, path);
+    try {
+      const bytes = await operation.wait(() => source.readBytes(supplierPath, { offset: 0, length: sizeBytes }), path);
+      if (!(bytes instanceof Uint8Array) || bytes.length !== sizeBytes) throw new TypeError('Unexpected preview read length');
+      bytesByPath.set(path, bytes);
+      return true;
+    } catch (error) {
+      if (error instanceof PreviewOperationError) throw error;
+      fail('UNREADABLE_PREVIEW_ENTRY', path, 'The entry could not supply its verified bytes.');
+      return false;
+    }
+  };
+  const reportOperationFailure = (error: PreviewOperationError, path: string) =>
+    fail(error.issue.code ?? 'INVALID_PREVIEW_XML', error.issue.location?.path ?? path, error.issue.message);
+  let routine: NormalizedRoutine | undefined;
+  let instructionContext: InstructionContext | undefined;
+  let structuredText: string | undefined;
+  try {
+    const entries = source.entries;
+    operation.checkFileCount(entries.length);
+    const indexed = indexPreviewEntries(entries, operation);
+    for (const entry of indexed.entries) inventory.set(entry.path, entry);
+    if (await read(sourcePath)) {
+      const root = readXmlFile(snapshot, sourcePath, state, 5);
+      const grouped = root?.grouped as L5XRoutine | undefined;
+      const attributes = root && readRootAttributes(root, snapshot, ['Name', 'Type']);
+      if (!root || root.name !== 'Routine' || !grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type || !attributes) {
+        fail('INVALID_PREVIEW_ROUTINE', sourcePath, 'The routine descriptor does not match the selected routine.');
+        return { ...paths, diagnostics, references };
+      }
+      if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
+      if (type === 'ST' && structuredTextPath) {
+        if (!await read(structuredTextPath)) return { ...paths, diagnostics, references };
+        structuredText = restoreStructuredTextBody(snapshot, root, structuredTextPath, state);
+        if (structuredText === undefined) return { ...paths, diagnostics, references };
+      }
+      if (type === 'RLL' ? grouped.RLLContent === undefined : grouped.STContent === undefined) {
+        fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
+        return { ...paths, diagnostics, references };
+      }
+      routine = normalizeRoutine(grouped);
+      operation.check(sourcePath);
+      if (routine.rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0)) {
+        fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
+        return { ...paths, diagnostics, references };
+      }
+      // Selected XML and ST bytes are no longer needed after normalization.
+      bytesByPath.clear();
+      state.files.clear();
+      state.origins.clear();
+      state.textOrigins?.clear();
+      const readDataType = async (declaration: ExplodedPreviewDeclaration): Promise<L5XDataType | undefined> => {
+        const path = declaration.sourcePath;
+        if (declaration.inline || !await read(path)) return undefined;
+        try {
+          const detail = readXmlFile(snapshot, path, state, 3);
+          const grouped = detail?.grouped as L5XDataType | undefined;
+          return detail?.name === 'DataType' && grouped?.['@_Name'] === declaration.name ? grouped : undefined;
+        } finally {
+          bytesByPath.delete(path);
+          state.files.delete(path);
+          state.origins.clear();
+        }
+      };
+      const operands = type === 'RLL' ? ladderOperands(routine) : structuredTextOperands(routine);
+      await resolveReferences(index, owner, operands, readDataType, references);
+      operation.check(sourcePath);
+    }
+  } catch (error) {
+    if (!(error instanceof PreviewOperationError)) throw error;
+    reportOperationFailure(error, sourcePath);
+  } finally {
+    operation.dispose();
+  }
+  for (const reference of references) if (!reference.dataType) {
+    fail('UNRESOLVED_PREVIEW_REFERENCE', sourcePath, `Could not resolve ${reference.operand} in this routine.`);
+  }
+  if (routine?.type === 'RLL') {
+    const types = new Map(references.map(reference => [reference.operand, reference.dataType]));
+    const rll: RLLResolutionContext = {
+      softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine),
+      lookupOperandType: operand => types.get(operand),
+    };
+    instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };
+    bindRoutineInstructions(routine, getRLLResolutionContext(instructionContext));
+  }
+  return { ...paths, routine, structuredText, instructionContext, diagnostics, references };
+}
