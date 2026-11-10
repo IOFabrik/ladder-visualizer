@@ -69,6 +69,14 @@ async function clickExpansion(container: ParentNode, path: string): Promise<void
   });
 }
 
+async function setFilter(container: ParentNode, query: string): Promise<void> {
+  const input = container.querySelector<HTMLInputElement>('input[placeholder="Filter tags..."]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, query);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 describe('TagTable', () => {
   it('matches the Studio 5000 tag column names and order', () => {
     const markup = renderToStaticMarkup(<TagTable tags={fixtureTags('33')} />);
@@ -208,30 +216,28 @@ describe('TagTable', () => {
       },
     };
     const tag: NormalizedTag = {
-      name: 'Events', tagType: 'Base', dataType: 'SOE_Data', dimensions: [2000], scope: 'Program',
+      name: 'Events', tagType: 'Base', dataType: 'SOE_Data', dimensions: [300], scope: 'Program',
     };
     const { container, root } = await renderInteractive([tag], undefined, [dataType]);
-    const input = container.querySelector<HTMLInputElement>('input[placeholder="Filter tags..."]')!;
 
     // Inspect the schema once to distinguish an empty exported definition from
     // a structure. Member rows still wait until an array element is expanded.
     expect(memberReads).toBe(1);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'Events');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await setFilter(container, 'Events');
     expect(memberReads).toBe(1);
     expect(visiblePaths(container)).toEqual(['Events']);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await setFilter(container, '');
     await clickExpansion(container, 'Events');
     expect(memberReads).toBe(1);
-    expect(visiblePaths(container)).toHaveLength(2001);
+    expect(visiblePaths(container)).toHaveLength(301);
     await clickExpansion(container, 'Events[0]');
     expect(memberReads).toBe(2);
     expect(findRow(container, 'Events[0].EventData')).toBeDefined();
+
+    await setFilter(container, 'Events');
+    expect(memberReads).toBe(2);
+    expect(findRow(container, 'Events[0].EventData')).toBeDefined();
+    expect(findRow(container, 'Events[1].EventData')).toBeUndefined();
     await act(async () => root.unmount());
   });
 
@@ -357,15 +363,91 @@ describe('TagTable', () => {
   it('does not show ineffective expansion controls while filtering', async () => {
     const recipe = fixtureTags('33').find((tag) => tag.name === 'Recipe')!;
     const { container, root } = await renderInteractive([recipe]);
-    const input = container.querySelector<HTMLInputElement>('input[placeholder="Filter tags..."]')!;
 
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'Count');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
+    await setFilter(container, 'Count');
     expect(visiblePaths(container)).toEqual(['Recipe', 'Recipe.Count']);
     expect(container.querySelector('button')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it('limits broad searches of decorated tags and lets users refine the results', async () => {
+    const recipe = fixtureTags('33').find((tag) => tag.name === 'Recipe')!;
+    const tags = Array.from({ length: 40 }, (_, index) => ({ ...recipe, name: `Recipe${index}` }));
+    const { container, root } = await renderInteractive(tags);
+    expect(visiblePaths(container)).toHaveLength(40);
+
+    await setFilter(container, 'Recipe');
+    expect(visiblePaths(container)).toHaveLength(250);
+    expect(findRow(container, 'Recipe9.Count')).toBeUndefined();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Rows 1 to 250 of 280');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Next tag results"]')!.click());
+    expect(visiblePaths(container)).toHaveLength(30);
+
+    await setFilter(container, 'Recipe9.Count');
+    expect(visiblePaths(container)).toEqual(['Recipe9', 'Recipe9.Count']);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('1 of 40 tags');
+    await setFilter(container, 'Recipe');
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Previous tag results"]')!.disabled).toBe(true);
+    await setFilter(container, '');
+    expect(visiblePaths(container)).toHaveLength(40);
+    await act(async () => root.unmount());
+  });
+
+  it('keeps exact-name matches reachable behind matching array descriptions', async () => {
+    const decoys: NormalizedTag[] = ['A_Decoy', 'Z_Decoy'].map(name => ({
+      name, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
+      description: 'Uses ExactTargetMarker',
+      data: [{ format: 'Decorated', values: [{
+        kind: 'array', dataType: 'DINT', dimensions: [300],
+        elements: Array.from({ length: 300 }, (_, index) => ({
+          index: [index], value: String(index), structures: [],
+        })),
+      }] }],
+    }));
+    const target: NormalizedTag = {
+      name: 'ExactTargetMarker', tagType: 'Base', dataType: 'DINT', scope: 'Controller',
+    };
+    const { container, root } = await renderInteractive([...decoys, target]);
+    await setFilter(container, target.name);
+    expect(visiblePaths(container)).toHaveLength(250);
+
+    const next = container.querySelector<HTMLButtonElement>('button[aria-label="Next tag results"]');
+    expect(next).not.toBeNull();
+    await act(async () => next!.click());
+    expect(visiblePaths(container)).toHaveLength(250);
+    expect(findRow(container, target.name)).toBeDefined();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Rows 251 to 500 of 603');
+
+    await act(async () => next!.click());
+    expect(visiblePaths(container)).toHaveLength(103);
+    expect(next!.disabled).toBe(true);
+    const previous = container.querySelector<HTMLButtonElement>('button[aria-label="Previous tag results"]')!;
+    await act(async () => previous.click());
+    expect(findRow(container, target.name)).toBeDefined();
+
+    await act(async () => container.querySelector<HTMLTableCellElement>('th')!.click());
+    expect(visiblePaths(container)[0]).toBe('Z_Decoy');
+    expect(previous.disabled).toBe(true);
+    await act(async () => next!.click());
+    expect(findRow(container, target.name)).toBeDefined();
+    await act(async () => root.unmount());
+  });
+
+  it('preserves the full result index for custom styles on later search pages', async () => {
+    const tags: NormalizedTag[] = Array.from({ length: 300 }, (_, index) => ({
+      name: `Tag${String(index).padStart(3, '0')}`, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
+    }));
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    await act(async () => root.render(<TagTable tags={tags}
+      getRowStyle={(_tag, index) => ({ backgroundColor: index === 250 ? 'red' : undefined })} />));
+    expect(findRow(container, 'Tag250')?.style.backgroundColor).toBe('red');
+
+    await setFilter(container, 'Tag');
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Next tag results"]')!.click());
+    expect(findRow(container, 'Tag250')?.style.backgroundColor).toBe('red');
+    await setFilter(container, '');
+    expect(findRow(container, 'Tag250')?.style.backgroundColor).toBe('red');
     await act(async () => root.unmount());
   });
 
