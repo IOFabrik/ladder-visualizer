@@ -98,12 +98,14 @@ describe('verified exploded preview Organizer index', () => {
     const logic = index.programs.find(owner => owner.name === 'Logic')!;
     expect(logic.routines).toEqual(expect.arrayContaining([
       { id: largeRoutine, name: 'Network', type: 'RLL', sourcePath: largeRoutine },
-      { id: programSt, name: 'Shared', type: 'ST', sourcePath: programSt, structuredTextPath: programSt.replace(/xml$/, 'st') },
+      { id: programSt, name: 'Shared', type: 'ST', sourcePath: programSt, structuredTextPath: programSt.replace(/xml$/, 'st'),
+        structuredTextSources: [{ path: programSt.replace(/xml$/, 'st') }] },
       expect.objectContaining({ name: 'Blocks', type: 'FBD' }),
       expect.objectContaining({ name: 'Chart', type: 'SFC' }),
     ]));
     expect(index.aois[0].routines).toEqual([
-      { id: aoiSt, name: 'Shared', type: 'ST', sourcePath: aoiSt, structuredTextPath: aoiSt.replace(/xml$/, 'st') },
+      { id: aoiSt, name: 'Shared', type: 'ST', sourcePath: aoiSt, structuredTextPath: aoiSt.replace(/xml$/, 'st'),
+        structuredTextSources: [{ path: aoiSt.replace(/xml$/, 'st') }] },
     ]);
     expect(index.declarations).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'LargeValue', scope: 'controller', dataType: 'DINT', sourcePath: hugeTag,
@@ -140,6 +142,70 @@ describe('verified exploded preview Organizer index', () => {
     expect(headers).toEqual([tag]);
     expect(reads.map(read => read.path)).toEqual([options, skeleton]);
     expect(index.controllerName).toBe('Project');
+  });
+
+  it.each([undefined, 'Pending', 'Original', ''])('pairs the %s ST edit variant without reading its body', async variant => {
+    const owner = `${root}/Programs/P`;
+    const routine = `${owner}/Routines/Logic.xml`;
+    const sidecar = `${owner}/Routines/Logic${variant === undefined ? '' : '.' + variant}.st`;
+    const { source, reads } = recordingSource({
+      [`${owner}/P.xml`]: '<Program Name="P"/>',
+      [routine]: `<Routine Name="Logic" Type="ST"><STContent${variant === undefined ? '' : ` OnlineEditType="${variant}"`}/></Routine>`,
+      [sidecar]: '',
+    });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.programs[0].routines[0]).toMatchObject({
+      structuredTextPath: sidecar,
+      structuredTextSources: [{ path: sidecar, ...(variant === undefined ? {} : { onlineEditType: variant }) }],
+    });
+    expect(reads.some(read => read.path.endsWith('.st'))).toBe(false);
+  });
+
+  it('keeps multiple semantic ST sources in their owner when the descriptor filename differs', async () => {
+    const program = `${root}/Programs/P`;
+    const aoi = `${root}/AddOnInstructionDefinitions/A`;
+    const original = `${program}/Routines/Logic.Original.st`;
+    const pending = `${program}/Routines/Logic.PendingEdits.st`;
+    const aoiSource = `${aoi}/Routines/Logic.st`;
+    const { source, reads } = recordingSource({
+      [`${program}/P.xml`]: '<Program Name="P"/>',
+      [`${program}/Routines/Physical.xml`]: '<Routine Name="Logic" Type="ST"><STContent OnlineEditType="Original"/><STContent OnlineEditType="PendingEdits"/></Routine>',
+      [original]: 'Count := 1;', [pending]: 'Count := 2;',
+      [`${aoi}/A.xml`]: '<AddOnInstructionDefinition Name="A"/>',
+      [`${aoi}/Routines/Logic.xml`]: '<Routine Name="Logic" Type="ST"><STContent/></Routine>',
+      [aoiSource]: 'Count := 3;',
+    });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.programs[0].routines[0].structuredTextSources).toEqual([
+      { path: original, onlineEditType: 'Original' }, { path: pending, onlineEditType: 'PendingEdits' },
+    ]);
+    expect(index.programs[0].routines[0].structuredTextPath).toBeUndefined();
+    expect(index.aois[0].routines[0]).toMatchObject({ structuredTextPath: aoiSource, structuredTextSources: [{ path: aoiSource }] });
+    expect(reads.some(read => read.path.endsWith('.st'))).toBe(false);
+  });
+
+  it('diagnoses duplicate semantic ST owners and duplicate edit variants', async () => {
+    const owner = `${root}/Programs/P`;
+    const ambiguous = `${owner}/Routines/Duplicate.Original.st`;
+    const duplicate = `${owner}/Routines/Physical.st`;
+    const { source } = recordingSource({
+      [`${owner}/P.xml`]: '<Program Name="P"/>',
+      [`${owner}/Routines/First.xml`]: '<Routine Name="Duplicate" Type="ST"/>',
+      [`${owner}/Routines/Second.xml`]: '<Routine Name="Duplicate" Type="ST"/>',
+      [ambiguous]: 'Count := 1;',
+      [`${owner}/Routines/Physical.xml`]: '<Routine Name="Semantic" Type="ST"/>',
+      [`${owner}/Routines/Semantic.st`]: 'Count := 2;', [duplicate]: 'Count := 3;',
+    });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_ST_ROUTINE', path: ambiguous }),
+      expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_ST_SIDECAR' }),
+    ]));
+    for (const routine of index.programs[0].routines.filter(routine => routine.name === 'Duplicate')) {
+      expect(routine.structuredTextSources).toBeUndefined();
+    }
   });
 
   it('streams owner declarations before and after a large inline default', async () => {
