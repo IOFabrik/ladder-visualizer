@@ -98,7 +98,10 @@ async function inspect(): Promise<ExplodedPreviewComparison> {
   return compareExplodedPreviews(previous, previous);
 }
 void inspect;
-const verified: VerifiedExplodedPreviewSource = { entries: [], readBytes: async () => new Uint8Array() };
+const verified: VerifiedExplodedPreviewSource = {
+  entries: [], readBytes: async () => new Uint8Array(),
+  readXmlMetadata: async (_path, _selectedPaths, _maxBytes) => new Uint8Array(),
+};
 const organizer: Promise<ExplodedPreviewIndex> = indexExplodedPreview(verified);
 void organizer;
 `);

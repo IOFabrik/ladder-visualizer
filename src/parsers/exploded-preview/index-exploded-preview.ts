@@ -19,6 +19,11 @@ export interface VerifiedExplodedPreviewSource {
   readBytes(path: string, range: ExplodedPreviewByteRange): Promise<Uint8Array>;
   /** Optionally return the exact UTF-8 XML prefix through the first opening tag, at most maxBytes. */
   readXmlHeader?(path: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Optionally return at most maxBytes of UTF-8 XML containing the root,
+   * selected paths and their ancestors, with attributes and no text.
+   */
+  readXmlMetadata?(path: string, selectedPaths: readonly string[], maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ExplodedPreviewRoutineEntry {
@@ -76,22 +81,22 @@ type Metadata = ReadonlyMap<string, readonly Attributes[]>;
 type LayoutFile = PreviewLayoutEntry & { readonly sizeBytes: number; readonly supplierPath: string };
 type ReadRange = (entry: LayoutFile, offset: number, length: number) => Promise<Uint8Array>;
 type ReadHeader = (entry: LayoutFile, maxBytes: number) => Promise<Uint8Array>;
+type ReadMetadataProjection = (entry: LayoutFile, selectedPaths: readonly string[], maxBytes: number) => Promise<Uint8Array>;
 
 const maxHeaderBytes = 16 * 1024;
-const maxMetadataFileBytes = 256 * 1024;
+const maxMetadataProjectionBytes = 256 * 1024;
 const routineTypes = new Set<string>(['RLL', 'ST', 'FBD', 'SFC', 'Typeless', 'External', 'Encrypted']);
 const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
 const rootReadComplete = Symbol('root read complete');
 
 /** Read XML events without building trees or normalizing values. An empty selection reads only the root start tag. */
 async function readMetadata(
-  read: ReadRange, readHeader: ReadHeader | undefined, operation: PreviewOperation,
+  read: ReadRange, readHeader: ReadHeader | undefined, readProjection: ReadMetadataProjection | undefined, operation: PreviewOperation,
   entry: LayoutFile, root: string, paths: readonly string[], stopAt?: string,
 ): Promise<Metadata> {
   const headerOnly = paths.length === 0;
-  const limit = stopAt !== undefined ? maxHeaderBytes : maxMetadataFileBytes;
   const chunkSize = stopAt !== undefined ? 256 : 16 * 1024;
-  const end = Math.min(entry.sizeBytes, limit);
+  const end = stopAt !== undefined ? Math.min(entry.sizeBytes, maxHeaderBytes) : entry.sizeBytes;
   const selected = new Map<string, Attributes[]>(['', ...paths].map(path => [path, []]));
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const parser = new SaxesParser({ xmlns: true });
@@ -109,22 +114,28 @@ async function readMetadata(
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
     const matches = selected.get(path);
-    if (matches) matches.push(Object.freeze(Object.fromEntries(Object.values(tag.attributes)
-      .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)]))));
+    if (matches) {
+      const attributes = Object.fromEntries(Object.values(tag.attributes)
+        .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)]));
+      matches.push(Object.freeze(attributes));
+    }
     if (path === stopAt) throw rootReadComplete;
   });
   parser.on('closetag', () => { stack.pop(); });
   try {
-    if (headerOnly && readHeader) {
+    if (readProjection && stopAt === undefined && paths.length > 0) {
+      parser.write(decoder.decode(await readProjection(entry, paths, maxMetadataProjectionBytes))).close();
+    } else if (headerOnly && readHeader) {
       parser.write(decoder.decode(await readHeader(entry, end)));
       throw new Error('The XML header is missing an opening tag.');
+    } else {
+      for (let offset = 0; offset < end; offset += chunkSize) {
+        const bytes = await read(entry, offset, Math.min(chunkSize, end - offset));
+        parser.write(decoder.decode(bytes, { stream: true }));
+      }
+      if (end !== entry.sizeBytes) throw new Error(`Preview metadata exceeds the ${maxHeaderBytes} byte header limit.`);
+      parser.write(decoder.decode()).close();
     }
-    for (let offset = 0; offset < end; offset += chunkSize) {
-      const bytes = await read(entry, offset, Math.min(chunkSize, end - offset));
-      parser.write(decoder.decode(bytes, { stream: true }));
-    }
-    if (end !== entry.sizeBytes) throw new Error(`Preview metadata exceeds the ${limit} byte limit.`);
-    parser.write(decoder.decode()).close();
   } catch (error) {
     if (error !== rootReadComplete) throw error;
   }
@@ -187,9 +198,18 @@ export async function indexExplodedPreview(
     operation.chargeBytes(bytes.byteLength, path);
     return bytes;
   });
+  const readXmlMetadata = source.readXmlMetadata?.bind(source);
+  const readProjection: ReadMetadataProjection | undefined = readXmlMetadata && (async ({ path, supplierPath }, selectedPaths, maxBytes) => {
+    const bytes = await operation.wait(() => readXmlMetadata(supplierPath, selectedPaths, maxBytes), path);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
+      throw new Error('The preview adapter returned an invalid XML metadata length.');
+    }
+    operation.chargeBytes(bytes.byteLength, path);
+    return bytes;
+  });
   const metadata = async (entry: LayoutFile, root: string, paths: readonly string[] = [], stopAt = paths.length === 0 ? '' : undefined) => {
     try {
-      return await readMetadata(read, readHeader, operation, entry, root, paths, stopAt);
+      return await readMetadata(read, readHeader, readProjection, operation, entry, root, paths, stopAt);
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
       report('INVALID_PREVIEW_METADATA', entry.path, error instanceof Error ? error.message : 'The preview metadata could not be read.');
