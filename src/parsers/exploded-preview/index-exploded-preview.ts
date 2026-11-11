@@ -33,6 +33,7 @@ export interface ExplodedPreviewRoutineEntry {
   readonly type: NormalizedRoutineType;
   readonly sourcePath: string;
   readonly structuredTextPath?: string;
+  readonly structuredTextSources?: readonly { readonly path: string; readonly onlineEditType?: string }[];
 }
 
 export interface ExplodedPreviewOwner {
@@ -319,14 +320,51 @@ export async function indexExplodedPreview(
       }
       const attributes = rootAttributes(descriptor);
       const owner = { kind, name: attributes?.Name || stem(descriptor.path), sourcePath: descriptor.path };
-      const sidecars = new Map(entries.filter(entry => entry.role === 'structured-text')
-        .map(entry => [entry.path.slice(0, -3).toUpperCase(), entry.path]));
       const routines = entries.filter(entry => entry.role === 'routine').map(entry => {
         const attributes = rootAttributes(entry);
         const type = routineTypes.has(attributes?.Type ?? '') ? attributes!.Type as NormalizedRoutineType : 'Typeless';
-        const structuredTextPath = type === 'ST' ? sidecars.get(entry.path.slice(0, -4).toUpperCase()) : undefined;
-        return Object.freeze({ id: entry.path, name: attributes?.Name || stem(entry.path), type, sourcePath: entry.path,
-          ...(structuredTextPath ? { structuredTextPath } : {}) });
+        return { id: entry.path, name: attributes?.Name || stem(entry.path), type, sourcePath: entry.path };
+      });
+      type StructuredTextSource = NonNullable<ExplodedPreviewRoutineEntry['structuredTextSources']>[number];
+      type SidecarMatch = { routine: (typeof routines)[number]; variant: string | undefined };
+      const sourcesByRoutine = new Map<string, StructuredTextSource[]>();
+      const sidecars = entries.filter(entry => entry.role === 'structured-text')
+        .sort((left, right) => compareProducerNames(left.path, right.path));
+      for (const sidecar of sidecars) {
+        operation.check(sidecar.path);
+        const name = sidecar.path.slice(sidecar.path.lastIndexOf('/') + 1, -3);
+        const parts = name.split('.');
+        const variant = parts.length > 1 ? parts[1] : undefined;
+        const semantic = routines.filter(routine => routine.type === 'ST' && compareProducerNames(routine.name, parts[0]) === 0);
+        const matching = semantic.length ? semantic.map(routine => ({ routine, variant })) : routines.flatMap<SidecarMatch>(routine => {
+          if (routine.type !== 'ST') return [];
+          const physicalName = stem(routine.sourcePath);
+          if (compareProducerNames(name, physicalName) === 0) return [{ routine, variant: undefined }];
+          if (name[physicalName.length] === '.' && compareProducerNames(name.slice(0, physicalName.length), physicalName) === 0) {
+            return [{ routine, variant: name.slice(physicalName.length + 1).split('.')[0] }];
+          }
+          return [];
+        });
+        if (matching.length !== 1) {
+          report(matching.length ? 'AMBIGUOUS_PREVIEW_ST_ROUTINE' : 'MISSING_PREVIEW_ST_ROUTINE', sidecar.path,
+            'A structured-text sidecar requires one routine descriptor in its physical owner directory.');
+          continue;
+        }
+        const match = matching[0];
+        const sources = sourcesByRoutine.get(match.routine.id) ?? [];
+        if (sources.some(source => source.onlineEditType === match.variant)) {
+          report('AMBIGUOUS_PREVIEW_ST_SIDECAR', sidecar.path, 'Multiple sidecar filenames select the same routine and edit variant.');
+          continue;
+        }
+        sources.push(Object.freeze({ path: sidecar.path, ...(match.variant === undefined ? {} : { onlineEditType: match.variant }) }));
+        sourcesByRoutine.set(match.routine.id, sources);
+      }
+      const routineEntries = routines.map(routine => {
+        const sources = sourcesByRoutine.get(routine.id);
+        return Object.freeze({ ...routine,
+          ...(sources ? { structuredTextSources: Object.freeze(sources) } : {}),
+          ...(sources?.length === 1 ? { structuredTextPath: sources[0].path } : {}),
+        });
       });
       for (const [path, kind] of Object.entries(ownerDeclarations)) {
         for (const attributes of byPath.get(descriptor.path)?.get(path) ?? []) {
@@ -341,7 +379,7 @@ export async function indexExplodedPreview(
           if (item) declarations.push(item);
         }
       }
-      (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routines) }));
+      (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries) }));
     }
     available = true;
     return finish();
