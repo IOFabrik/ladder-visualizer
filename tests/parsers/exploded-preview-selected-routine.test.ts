@@ -208,6 +208,50 @@ describe('on-demand exploded preview routines', () => {
     ]);
   });
 
+  it.each(['RLL', 'ST'])('distinguishes MAS options from its tag operands in %s', async type => {
+    const units = type === 'RLL' ? ['% of Maximum', '% of Time'] : ['ofMaximum', 'ofTime'];
+    const text = `MAS(Axis,MotionControl,All,No,DecelRate,${units[0]},Yes,DecelJerk,${units[1]});`;
+    const { source, reads } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+      [stSidecar]: text,
+      ...Object.fromEntries(Object.entries({ Axis: 'AXIS_VIRTUAL', MotionControl: 'MOTION_INSTRUCTION', DecelRate: 'REAL', DecelJerk: 'REAL' }).map(([name, dataType]) => [
+        `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="${dataType}" TagType="Base"/>`,
+      ])),
+    });
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, type === 'RLL' ? ladder : st);
+    expect(result.references.map(reference => reference.operand)).toEqual(['Axis', 'MotionControl', 'DecelRate', 'DecelJerk']);
+    expect(result.diagnostics).toEqual([]);
+    if (type === 'RLL') {
+      expect(result.routine!.rungs[0].raw).toBe(text);
+      expect(result.routine!.rungs[0].instructions[0].operands).toEqual([
+        'Axis', 'MotionControl', 'All', 'No', 'DecelRate', '% of Maximum', 'Yes', 'DecelJerk', '% of Time',
+      ]);
+    } else expect(result.structuredText).toBe(text);
+    expect(reads.map(read => read.path)).toEqual(type === 'RLL' ? [ladder] : [st, stSidecar]);
+  });
+
+  it.each(['RLL', 'ST'])('preserves MAS option words as tags in %s reference positions', async type => {
+    const text = type === 'RLL'
+      ? 'MAS(Axis,MotionControl,All,No,Maximum,% of Maximum,Yes,Yes,% of Time)XIC(All)XIC(No)CPT(Count,Maximum+Yes);'
+      : 'MAS(Axis,MotionControl,All,No,Maximum,ofMaximum,Yes,Yes,ofTime); All := No+Maximum+Yes;';
+    const { source } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+      [stSidecar]: text,
+      ...Object.fromEntries(Object.entries({ Axis: 'AXIS_VIRTUAL', MotionControl: 'MOTION_INSTRUCTION', All: 'BOOL', No: 'BOOL', Maximum: 'REAL', Yes: 'REAL' }).map(([name, dataType]) => [
+        `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="${dataType}" TagType="Base"/>`,
+      ])),
+    });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, type === 'RLL' ? ladder : st);
+    expect(result.references.map(reference => reference.operand).sort()).toEqual([
+      'Axis', 'MotionControl', 'Maximum', 'Yes', 'All', 'No', ...(type === 'RLL' ? ['Count'] : []),
+    ].sort());
+    expect(result.references.every(reference => reference.dataType && reference.declaration)).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it.each(['RLL', 'ST'])('types exact built-in system Boolean operands in %s without source declarations', async type => {
     const statuses = ['S:FS', 's:fs', 's:z', 'S:V', 's:n', 'S:c'];
     const unknown = ['S:Unknown', 'S:FS.Member', 'S:FS[0]'];
@@ -305,6 +349,23 @@ const projects = [
 ] as const;
 
 describe.skipIf(!corpus)('on-demand routines from AB-samples', () => {
+  it('recognizes the native SynchLink MAS options without changing its ladder text', async () => {
+    const directory = join(corpus!, 'ACD files/v34/SynchLink_System_PowerFlex700S.preview');
+    const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
+    const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
+    } };
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, `${root}/Programs/MainProgram/Routines/MainRoutine.xml`);
+    const text = 'XIC(StopMaster)MAS(Master,MAS00,All,No,90,% of Maximum,Yes,100.0,% of Time);';
+    expect(result.routine!.rungs.find(rung => rung.raw.includes('MAS('))?.raw).toBe(text);
+    expect(result.references.some(reference => /^(?:All|No|Maximum|Yes)$/i.test(reference.operand))).toBe(false);
+    for (const operand of ['StopMaster', 'Master', 'MAS00']) {
+      expect(result.references.find(reference => reference.operand === operand)?.dataType).toBeDefined();
+    }
+  });
+
   it.each([
     ['CPU_Chassis_Info_MSG', 'MainProgram', 'MainRoutine', ['S:FS']],
     ['SLC_status', '_Status', 'S1_S2_S33_Processor_Status', ['s:fs']],

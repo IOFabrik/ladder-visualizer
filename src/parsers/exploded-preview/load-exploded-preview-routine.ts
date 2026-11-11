@@ -64,6 +64,7 @@ const instructionOperandRules: Readonly<Record<string, Readonly<Record<number, O
   MAG: { 7: 'immediate', 8: 'immediate', 9: 'immediate', 11: 'immediate' },
   MAM: { 5: 'immediate', 7: 'immediate', 9: 'immediate', 10: 'immediate', 13: 'immediate', 14: 'immediate', 15: 'immediate', 17: 'immediate' },
   MAJ: { 4: 'immediate', 6: 'immediate', 8: 'immediate', 9: 'immediate', 12: 'immediate', 13: 'immediate', 14: 'immediate', 16: ['NONE'] },
+  MAS: { 2: 'immediate', 3: 'immediate', 5: 'immediate', 6: 'immediate', 8: 'immediate' },
 };
 
 interface ExpressionFrame {
