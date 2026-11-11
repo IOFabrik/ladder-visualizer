@@ -89,6 +89,7 @@ type Attributes = Readonly<Record<string, string>>;
 interface Metadata {
   get(path: string): readonly Attributes[] | undefined;
   readonly moduleTags: readonly ExplodedPreviewDeclaration[];
+  readonly moduleAddressIssue?: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS' | 'INVALID_PREVIEW_MODULE_ADDRESS';
 }
 type LayoutFile = PreviewLayoutEntry & { readonly sizeBytes: number; readonly supplierPath: string };
 type ReadRange = (entry: LayoutFile, offset: number, length: number) => Promise<Uint8Array>;
@@ -179,7 +180,24 @@ async function readMetadata(
   } catch (error) {
     if (error !== rootReadComplete) throw error;
   }
-  return { get: path => selected.get(path), moduleTags };
+  let moduleAddressIssue: Metadata['moduleAddressIssue'];
+  let tags: readonly ExplodedPreviewDeclaration[] = moduleTags;
+  if (root === 'Module' && moduleTags.length) {
+    const ports = (selected.get('Ports/Port') ?? []).filter(port => /^(?:true|1|yes)$/i.test(port.Upstream ?? '')
+      && /^(?:ICP|Compact|Backplane)$/i.test(port.Type ?? ''));
+    if (ports.length > 1) moduleAddressIssue = 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS';
+    else if (ports.length === 1) {
+      const parent = selected.get('')?.[0]?.ParentModule;
+      const address = ports[0].Address ?? '';
+      if (!parent || !/^\d+$/.test(address) || !Number.isSafeInteger(Number(address))) moduleAddressIssue = 'INVALID_PREVIEW_MODULE_ADDRESS';
+      else tags = moduleTags.map(item => {
+        const name = `${parent}:${Number(address)}:${item.moduleTag!.suffix}`;
+        return Object.freeze({ ...item, name, attributes: Object.freeze({ ...item.attributes, Name: name }) });
+      });
+    }
+    if (moduleAddressIssue) tags = [];
+  }
+  return { get: path => selected.get(path), moduleTags: tags, ...(moduleAddressIssue ? { moduleAddressIssue } : {}) };
 }
 
 const ownerDeclarations = {
@@ -188,7 +206,7 @@ const ownerDeclarations = {
   'LocalTags/LocalTag': 'localTag',
 } as const;
 const moduleTagPaths = ['Communications/ConfigTag', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'];
-const moduleMetadataPaths = moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)]);
+const moduleMetadataPaths = ['Ports/Port', ...moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)])];
 
 function declaration(
   attributes: Attributes, kind: ExplodedPreviewDeclaration['kind'], sourcePath: string,
@@ -349,7 +367,9 @@ export async function indexExplodedPreview(
         const item = declaration(attributes, entry.collection === 'Tags' ? 'tag' : 'dataType', entry.path);
         if (item) declarations.push(item);
       } else if (entry.collection === 'Modules') {
-        declarations.push(...(byPath.get(entry.path)?.moduleTags ?? []));
+        const module = byPath.get(entry.path);
+        if (module?.moduleAddressIssue) report(module.moduleAddressIssue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
+        declarations.push(...(module?.moduleTags ?? []));
       }
     }
     for (const [directory, entries] of ownerGroups) {
