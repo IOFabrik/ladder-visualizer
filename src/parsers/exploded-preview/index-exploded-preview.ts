@@ -24,6 +24,8 @@ export interface VerifiedExplodedPreviewSource {
    * selected paths and their ancestors, with attributes and no text.
    */
   readXmlMetadata?(path: string, selectedPaths: readonly string[], maxBytes: number): Promise<Uint8Array>;
+  /** Optionally return a bounded module schema projection without text, I/O values, or scalar array elements. */
+  readXmlSchema?(path: string, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ExplodedPreviewRoutineEntry {
@@ -58,6 +60,12 @@ export interface ExplodedPreviewDeclaration {
   readonly sourcePath: string;
   /** The declaration shares its source file with other declarations. */
   readonly inline?: true;
+  readonly moduleTag?: {
+    readonly moduleName: string;
+    readonly direction: 'I' | 'O' | 'C';
+    readonly suffix: string;
+    readonly connectionName?: string;
+  };
   readonly attributes: Readonly<Record<string, string>>;
 }
 
@@ -78,7 +86,10 @@ export interface ExplodedPreviewIndex {
 export type IndexExplodedPreviewOptions = PreviewOperationOptions;
 
 type Attributes = Readonly<Record<string, string>>;
-type Metadata = ReadonlyMap<string, readonly Attributes[]>;
+interface Metadata {
+  get(path: string): readonly Attributes[] | undefined;
+  readonly moduleTags: readonly ExplodedPreviewDeclaration[];
+}
 type LayoutFile = PreviewLayoutEntry & { readonly sizeBytes: number; readonly supplierPath: string };
 type ReadRange = (entry: LayoutFile, offset: number, length: number) => Promise<Uint8Array>;
 type ReadHeader = (entry: LayoutFile, maxBytes: number) => Promise<Uint8Array>;
@@ -102,6 +113,9 @@ async function readMetadata(
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const parser = new SaxesParser({ xmlns: true });
   const stack: string[] = [];
+  const attributeStack: Attributes[] = [];
+  const moduleTags: ExplodedPreviewDeclaration[] = [];
+  let moduleTag: { depth: number; attributes: Attributes; metadata: NonNullable<ExplodedPreviewDeclaration['moduleTag']>; types: Set<string> } | undefined;
   parser.on('doctype', () => { throw new Error('XML document type declarations are unsupported.'); });
   parser.on('xmldecl', ({ version, encoding }) => {
     if (version !== '1.0' || (encoding && !/^utf-8$/i.test(encoding))) {
@@ -114,15 +128,40 @@ async function readMetadata(
     if (stack.length === 0 && tag.local !== root) throw new Error(`Expected a ${root} XML element.`);
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
+    const attributes = Object.freeze(Object.fromEntries(Object.values(tag.attributes)
+      .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)])));
+    attributeStack.push(attributes);
     const matches = selected.get(path);
-    if (matches) {
-      const attributes = Object.fromEntries(Object.values(tag.attributes)
-        .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)]));
-      matches.push(Object.freeze(attributes));
+    if (matches) matches.push(attributes);
+    if (root === 'Module') {
+      const direction = path === 'Communications/ConfigTag' ? 'C'
+        : path === 'Communications/Connections/Connection/InputTag' ? 'I'
+          : path === 'Communications/Connections/Connection/OutputTag' ? 'O' : undefined;
+      const moduleName = attributeStack[0].Name;
+      if (direction && moduleName) {
+        const connection = direction === 'C' ? undefined : attributeStack[attributeStack.length - 2];
+        const suffix = attributes.Suffix ?? connection?.[direction === 'I' ? 'InputTagSuffix' : 'OutputTagSuffix'] ?? direction;
+        moduleTag = { depth: stack.length, attributes, types: new Set(), metadata: {
+          moduleName, direction, suffix, ...(connection?.Name ? { connectionName: connection.Name } : {}),
+        } };
+      } else if (moduleTag && (tag.local === 'Structure' || tag.local === 'Array') && stack.length === moduleTag.depth + 2
+        && attributeStack[attributeStack.length - 2].Format === 'Decorated' && attributes.DataType) {
+        moduleTag.types.add(attributes.DataType);
+      }
     }
     if (path === stopAt) throw rootReadComplete;
   });
-  parser.on('closetag', () => { stack.pop(); });
+  parser.on('closetag', () => {
+    if (moduleTag?.depth === stack.length) {
+      const { metadata, attributes, types } = moduleTag;
+      const dataType = attributes.DataType ?? (types.size === 1 ? [...types][0] : undefined);
+      const item = declaration({ ...attributes, Name: `${metadata.moduleName}:${metadata.suffix}`, ...(dataType ? { DataType: dataType } : {}) }, 'tag', entry.path, undefined, true);
+      if (item) moduleTags.push(Object.freeze({ ...item, moduleTag: Object.freeze(metadata) }));
+      moduleTag = undefined;
+    }
+    stack.pop();
+    attributeStack.pop();
+  });
   try {
     if (readProjection && stopAt === undefined && paths.length > 0) {
       parser.write(decoder.decode(await readProjection(entry, paths, maxMetadataProjectionBytes))).close();
@@ -140,7 +179,7 @@ async function readMetadata(
   } catch (error) {
     if (error !== rootReadComplete) throw error;
   }
-  return selected;
+  return { get: path => selected.get(path), moduleTags };
 }
 
 const ownerDeclarations = {
@@ -148,6 +187,8 @@ const ownerDeclarations = {
   'Parameters/Parameter': 'parameter',
   'LocalTags/LocalTag': 'localTag',
 } as const;
+const moduleTagPaths = ['Communications/ConfigTag', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'];
+const moduleMetadataPaths = moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)]);
 
 function declaration(
   attributes: Attributes, kind: ExplodedPreviewDeclaration['kind'], sourcePath: string,
@@ -282,11 +323,12 @@ export async function indexExplodedPreview(
     processorType = controller.ProcessorType;
 
     const metadataFiles = files.filter(entry => entry.role === 'descriptor'
-      || entry.role === 'routine' || entry.collection === 'Tasks' || entry.collection === 'Tags' || entry.collection === 'DataTypes');
+      || entry.role === 'routine' || entry.collection === 'Tasks' || entry.collection === 'Tags' || entry.collection === 'DataTypes' || entry.collection === 'Modules');
     const parsed = await scan(metadataFiles, async entry => {
       if (entry.role === 'descriptor') return metadata(entry, entry.owner?.kind === 'program' ? 'Program' : 'AddOnInstructionDefinition', Object.keys(ownerDeclarations));
       if (entry.role === 'routine') return metadata(entry, 'Routine');
       if (entry.collection === 'Tasks') return metadata(entry, 'Task', ['ScheduledPrograms/ScheduledProgram']);
+      if (entry.collection === 'Modules') return metadata(entry, 'Module', moduleMetadataPaths);
       return metadata(entry, entry.collection === 'Tags' ? 'Tag' : 'DataType');
     });
     const byPath = new Map(metadataFiles.map((entry, index) => [entry.path, parsed[index]]));
@@ -306,6 +348,8 @@ export async function indexExplodedPreview(
       } else if ((entry.collection === 'Tags' || entry.collection === 'DataTypes') && attributes) {
         const item = declaration(attributes, entry.collection === 'Tags' ? 'tag' : 'dataType', entry.path);
         if (item) declarations.push(item);
+      } else if (entry.collection === 'Modules') {
+        declarations.push(...(byPath.get(entry.path)?.moduleTags ?? []));
       }
     }
     for (const [directory, entries] of ownerGroups) {
@@ -380,6 +424,14 @@ export async function indexExplodedPreview(
         }
       }
       (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries) }));
+    }
+    const moduleNames = new Map<string, ExplodedPreviewDeclaration[]>();
+    for (const item of declarations.filter(item => item.moduleTag)) {
+      const key = item.name.toUpperCase();
+      moduleNames.set(key, [...(moduleNames.get(key) ?? []), item]);
+    }
+    for (const group of moduleNames.values()) if (group.length > 1) {
+      report('AMBIGUOUS_PREVIEW_MODULE_TAG', group[0].sourcePath, `The module tag ${group[0].name} has more than one declaration.`);
     }
     available = true;
     return finish();

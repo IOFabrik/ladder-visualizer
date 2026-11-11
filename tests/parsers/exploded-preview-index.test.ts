@@ -50,6 +50,51 @@ function fixtureSource(directory: string) {
 }
 
 describe('verified exploded preview Organizer index', () => {
+  it('indexes module I/O declarations and explicit suffixes without retaining member values', async () => {
+    const module = `${root}/Modules/physical.xml`;
+    const { source } = recordingSource({ [module]: `<Module Name="Drive"><Communications>
+      <ConfigTag Suffix="Config"><Data Format="Decorated"><Structure DataType="AB:Drive:C:0"/></Data></ConfigTag>
+      <Connections><Connection Name="Standard" InputTagSuffix="Feedback" OutputTagSuffix="Command">
+        <InputTag><Data Format="Decorated"><Structure DataType="AB:Drive:I:0"><DataValueMember Name="Secret" DataType="DINT" Value="456"/></Structure></Data></InputTag>
+        <OutputTag Suffix="ActualCommand" DataType="AB:Drive:O:0"/>
+      </Connection></Connections></Communications></Module>` });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.declarations).toEqual([
+      expect.objectContaining({ name: 'Drive:Config', dataType: 'AB:Drive:C:0', kind: 'tag', scope: 'controller', sourcePath: module, inline: true,
+        moduleTag: { moduleName: 'Drive', direction: 'C', suffix: 'Config' } }),
+      expect.objectContaining({ name: 'Drive:Feedback', dataType: 'AB:Drive:I:0', moduleTag: { moduleName: 'Drive', direction: 'I', suffix: 'Feedback', connectionName: 'Standard' } }),
+      expect.objectContaining({ name: 'Drive:ActualCommand', dataType: 'AB:Drive:O:0', moduleTag: { moduleName: 'Drive', direction: 'O', suffix: 'ActualCommand', connectionName: 'Standard' } }),
+    ]);
+    expect(JSON.stringify(index.declarations)).not.toContain('Secret');
+    expect(JSON.stringify(index.declarations)).not.toContain('456');
+  });
+
+  it('requests module root metadata while excluding I/O bodies from transport', async () => {
+    const module = `${root}/Modules/Drive.xml`;
+    const { source, reads } = recordingSource({ [module]: '<Module Name="Drive"><Communications><Connections><Connection Name="Standard"><InputTag><Data Format="Decorated"><Structure DataType="AB:Drive:I:0"><ArrayMember Name="Data" DataType="DINT" Dimensions="500000">' + '<Element Index="[0]" Value="987654321"/>'.repeat(10000) + '</ArrayMember></Structure></Data></InputTag></Connection></Connections></Communications></Module>' });
+    const projections: string[] = [];
+    const index = await api.indexExplodedPreview({ ...source, async readXmlMetadata(path, paths, maxBytes) {
+      expect(path).toBe(module);
+      expect(maxBytes).toBe(256 * 1024);
+      expect(paths).toContain('Communications/Connections/Connection/InputTag/Data/Structure');
+      expect(paths.some(path => path.includes('Member') || path.includes('Element'))).toBe(false);
+      projections.push(path);
+      return new TextEncoder().encode('<Module Name="Drive"><Communications><Connections><Connection Name="Standard"><InputTag><Data Format="Decorated"><Structure DataType="AB:Drive:I:0"/></Data></InputTag></Connection></Connections></Communications></Module>');
+    } });
+    expect(index.declarations).toEqual([expect.objectContaining({ name: 'Drive:I', dataType: 'AB:Drive:I:0' })]);
+    expect(projections).toEqual([module]);
+    expect(reads.some(read => read.path === module)).toBe(false);
+  });
+
+  it('keeps duplicate module tag names ambiguous rather than choosing a connection', async () => {
+    const module = `${root}/Modules/Drive.xml`;
+    const { source } = recordingSource({ [module]: '<Module Name="Drive"><Communications><Connections><Connection Name="One"><InputTag DataType="AB:One:I:0"/></Connection><Connection Name="Two"><InputTag DataType="AB:Two:I:0"/></Connection></Connections></Communications></Module>' });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.declarations.filter(item => item.name === 'Drive:I')).toHaveLength(2);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_MODULE_TAG', path: module }));
+  });
+
   it('matches the shipped DayOfWeek fixture and retains its original paths', async () => {
     const index = await api.indexExplodedPreview(fixtureSource(dayOfWeek));
     expect(index.diagnostics).toEqual([]);
