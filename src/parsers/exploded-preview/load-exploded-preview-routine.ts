@@ -1,10 +1,10 @@
 import { createPredefinedDataTypes } from '../../data-types/predefined';
 import { createInstructionRegistry, getRLLResolutionContext, type InstructionContext } from '../../types/instruction-registry';
-import type { NormalizedRoutine } from '../../types/normalized';
+import type { NormalizedDataType, NormalizedRoutine } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
-import { normalizeRoutine } from '../l5x/l5x-to-normalized';
-import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
+import { l5xToNormalized, normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { ensureArray, type L5XDataType, type L5XModule, type L5XRoutine } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
@@ -12,6 +12,7 @@ import { readRootAttributes } from './v2/shared/read-root-attributes';
 import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
 import { restoreRllNumbers } from './v2/shared/routines/read-routines';
 import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
+import { readModuleSchema } from './module-schema';
 
 export interface ExplodedPreviewRoutineReference {
   /** Exact operand or Structured Text reference. */
@@ -172,6 +173,7 @@ function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine): 
 async function resolveReferences(
   index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, operands: readonly string[],
   readDataType: (declaration: ExplodedPreviewDeclaration) => Promise<L5XDataType | undefined>,
+  readModuleTypes: (declaration: ExplodedPreviewDeclaration) => Promise<readonly NormalizedDataType[]>,
   references: ExplodedPreviewRoutineReference[],
 ): Promise<void> {
   const declarations = new Map<string, ExplodedPreviewDeclaration[]>();
@@ -228,7 +230,10 @@ async function resolveReferences(
         dataType = definitions.length === 1 ? definitions[0]['@_DataType'] : undefined;
       } else {
         const typeName = dataType;
-        const definitions = candidates.length ? [] : (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
+        const moduleTypes = target?.moduleTag && !candidates.length ? await readModuleTypes(target) : [];
+        const moduleType = moduleTypes.find(item => nameKey(item.name) === nameKey(typeName));
+        const definitions = candidates.length || moduleType?.resolution === 'Conflict' ? [] : moduleType?.members
+          ?? (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
         const aoi = index.aois.filter(item => nameKey(item.name) === nameKey(typeName));
         const parameters = aoi.length === 1 ? index.declarations.filter(item => item.kind === 'parameter' && item.ownerPath === aoi[0].sourcePath) : [];
         const matching = [...definitions, ...parameters].filter(item => nameKey(item.name) === nameKey(member));
@@ -348,7 +353,38 @@ export async function loadExplodedPreviewRoutine(
         }
       };
       const operands = routineOperands(index, routine);
-      await resolveReferences(index, owner, operands, readDataType, references);
+      const moduleTypes = new Map<string, readonly NormalizedDataType[]>();
+      const readModuleTypes = async (declaration: ExplodedPreviewDeclaration): Promise<readonly NormalizedDataType[]> => {
+        const path = declaration.sourcePath;
+        const cached = moduleTypes.get(path);
+        if (cached) return cached;
+        moduleTypes.set(path, []);
+        const entry = inventory.get(path);
+        if (!entry || !declaration.moduleTag) return [];
+        try {
+          bytesByPath.set(path, await readModuleSchema(source, entry, operation));
+          const detail = readXmlFile(snapshot, path, state, 3);
+          const module = detail?.grouped as L5XModule | undefined;
+          if (detail?.name !== 'Module' || module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
+          const normalized = l5xToNormalized({ RSLogix5000Content: {
+            '@_SchemaRevision': '1.0', '@_SoftwareRevision': index.softwareRevision ?? '',
+            '@_TargetName': index.controllerName ?? '', '@_TargetType': 'Controller',
+            Controller: { '@_Name': index.controllerName ?? '', Modules: { Module: module } },
+          } });
+          const inferred = (normalized.dataTypeCatalog ?? []).filter(type => type.provenance?.some(origin => origin.startsWith('Modules/')));
+          moduleTypes.set(path, inferred);
+          return inferred;
+        } catch (error) {
+          if (error instanceof PreviewOperationError) throw error;
+          fail('INVALID_PREVIEW_MODULE_SCHEMA', path, 'The module member schema could not be read.');
+          return [];
+        } finally {
+          bytesByPath.delete(path);
+          state.files.delete(path);
+          state.origins.clear();
+        }
+      };
+      await resolveReferences(index, owner, operands, readDataType, readModuleTypes, references);
       operation.check(sourcePath);
     }
   } catch (error) {
