@@ -208,6 +208,54 @@ describe('on-demand exploded preview routines', () => {
     ]);
   });
 
+  it.each(['RLL', 'ST'])('types exact built-in system Boolean operands in %s without source declarations', async type => {
+    const statuses = ['S:FS', 's:fs', 's:z', 'S:V', 's:n', 'S:c'];
+    const unknown = ['S:Unknown', 'S:FS.Member', 'S:FS[0]'];
+    const operands = [...statuses, ...unknown];
+    const text = type === 'RLL'
+      ? operands.map(operand => `XIC(${operand})`).join('') + ';'
+      : operands.map(operand => `Count := ${operand};`).join('\r\n');
+    const selected = type === 'RLL' ? ladder : st;
+    const { source, reads } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+      [stSidecar]: text,
+    });
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, selected);
+    for (const operand of statuses) {
+      expect(result.references.find(reference => reference.operand === operand)).toEqual({ operand, dataType: 'BOOL' });
+    }
+    expect(result.diagnostics.map(diagnostic => diagnostic.message)).toEqual(
+      unknown.map(operand => `Could not resolve ${operand} in this routine.`),
+    );
+    if (type === 'RLL') {
+      expect(result.routine!.rungs[0].raw).toBe(text);
+      expect(result.instructionContext?.rll?.lookupOperandType?.('s:FS', 0)).toBe('BOOL');
+      expect(result.instructionContext?.rll?.lookupOperandType?.('S:Z', 0)).toBe('BOOL');
+      expect(result.instructionContext?.rll?.lookupOperandType?.('S:Unknown', 0)).toBeUndefined();
+    } else expect(result.structuredText).toBe(text);
+    expect(reads.map(read => read.path)).toEqual(type === 'RLL' ? [ladder] : [st, stSidecar]);
+  });
+
+  it('types the undeclared first-scan bit in the pinned SDK evidence rung', async () => {
+    const evidence = JSON.parse(readFileSync(new URL('../fixtures/rll/sdk-v34.json', import.meta.url), 'utf8')) as {
+      cases: { raw: string; tagTypes: Record<string, string> }[];
+    };
+    const sample = evidence.cases.find(item => item.raw.includes('XIC(S:FS)'))!;
+    expect(sample).toBeDefined();
+    const { source } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(sample.raw)}</RLLContent>`),
+      ...Object.fromEntries(Object.entries(sample.tagTypes).map(([name, dataType]) => [
+        `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="${dataType}" TagType="Base"/>`,
+      ])),
+    });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, ladder);
+    expect(result.references.find(reference => reference.operand === 'S:FS')).toEqual({ operand: 'S:FS', dataType: 'BOOL' });
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('uses the same-stem ST file in the selected owner and preserves its text', async () => {
     const { source, reads } = syntheticPreview();
     const index = await indexExplodedPreview(source);
@@ -257,6 +305,26 @@ const projects = [
 ] as const;
 
 describe.skipIf(!corpus)('on-demand routines from AB-samples', () => {
+  it.each([
+    ['CPU_Chassis_Info_MSG', 'MainProgram', 'MainRoutine', ['S:FS']],
+    ['SLC_status', '_Status', 'S1_S2_S33_Processor_Status', ['s:fs']],
+    ['SLC_status', '_Status', 'S0_Arithmetic_Flags', ['s:z', 's:v', 's:n', 's:c']],
+  ] as const)('types controller status operands in %s/%s/%s', async (project, owner, name, statuses) => {
+    const directory = join(corpus!, 'ACD files/v34', `${project}.preview`);
+    const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
+    const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
+    } };
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, `${root}/Programs/${owner}/Routines/${name}.xml`);
+    expect(result.routine?.type).toBe('RLL');
+    for (const operand of statuses) {
+      expect(result.references.find(reference => reference.operand === operand)).toEqual({ operand, dataType: 'BOOL' });
+    }
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it.each(['WriteCoils', 'DataPack', 'ClearBuffer'])('keeps non-tag operands out of the ModbusSlave %s reference list', async name => {
     const directory = join(corpus!, 'ACD files/v34/ModbusSlave.preview');
     const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())

@@ -40,6 +40,7 @@ const referencePath = /^(?:Program:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z
 const nameKey = (name: string) => name.toUpperCase();
 const literalWord = /^(?:true|false|null|nan|infinity)$/i;
 const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
+const systemBooleanOperand = /^S:(?:FS|Z|V|N|C)$/i;
 const subscript = /\[([^[\]]*)\]/g;
 
 const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY DO END_FOR WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT RETURN VAR VAR_INPUT VAR_OUTPUT VAR_IN_OUT VAR_TEMP VAR_GLOBAL END_VAR CONSTANT RETAIN AT PROGRAM END_PROGRAM FUNCTION END_FUNCTION FUNCTION_BLOCK END_FUNCTION_BLOCK TYPE END_TYPE STRUCT END_STRUCT ARRAY AND OR XOR NOT MOD BOOL BYTE WORD DWORD LWORD SINT INT DINT LINT USINT UINT UDINT ULINT REAL LREAL TIME DATE TIME_OF_DAY TOD DATE_AND_TIME DT STRING WSTRING CHAR WCHAR'.split(' '));
@@ -197,6 +198,11 @@ async function resolveReferences(
     return { declaration: lookup(root, ownerPath, programName !== undefined), members: memberPath.split('.').slice(1) };
   };
   for (const operand of operands) {
+    // Controller status flags have no physical declaration in an exported preview.
+    if (systemBooleanOperand.test(operand)) {
+      references.push({ operand, dataType: 'BOOL' });
+      continue;
+    }
     const reference = parseReference(operand, owner.sourcePath);
     if (!reference) continue;
     const { declaration } = reference;
@@ -358,7 +364,7 @@ export async function loadExplodedPreviewRoutine(
     const types = new Map(references.map(reference => [reference.operand, reference.dataType]));
     const rll: RLLResolutionContext = {
       softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine),
-      lookupOperandType: operand => types.get(operand),
+      lookupOperandType: operand => types.get(operand) ?? (systemBooleanOperand.test(operand) ? 'BOOL' : undefined),
     };
     instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };
     bindRoutineInstructions(routine, getRLLResolutionContext(instructionContext));
