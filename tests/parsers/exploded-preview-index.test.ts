@@ -50,6 +50,46 @@ function fixtureSource(directory: string) {
 }
 
 describe('verified exploded preview Organizer index', () => {
+  it.each([
+    ['ICP', 'Local', '2'], ['ICP', 'remote_enbt', '13'], ['Compact', 'Local', '3'],
+  ])('uses the %s chassis address under %s without changing the schema owner', async (type, parent, slot) => {
+    const module = `${root}/Modules/Physical.xml`;
+    const { source } = recordingSource({ [module]: `<Module Name="PhysicalName" ParentModule="${parent}"><Communications><Connections><Connection Name="Standard"><InputTag DataType="AB:Input:I:0"/><OutputTag Suffix="Command" DataType="AB:Output:O:0"/></Connection></Connections></Communications><Ports><Port Type="${type}" Address="${slot}" Upstream="true"/></Ports></Module>` });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.declarations.map(item => item.name)).toEqual([`${parent}:${slot}:I`, `${parent}:${slot}:Command`]);
+    expect(index.declarations.every(item => item.sourcePath === module && item.moduleTag?.moduleName === 'PhysicalName')).toBe(true);
+    expect(index.declarations.map(item => item.attributes.Name)).toEqual([`${parent}:${slot}:I`, `${parent}:${slot}:Command`]);
+  });
+
+  it('keeps network module names and downstream chassis ports out of the prefix', async () => {
+    const module = `${root}/Modules/Drive.xml`;
+    const { source } = recordingSource({ [module]: '<Module Name="Drive" ParentModule="ENet"><Ports><Port Type="ICP" Address="7" Upstream="false"/><Port Type="Ethernet" Address="10.0.0.1" Upstream="true"/></Ports><Communications><Connections><Connection Name="Standard"><InputTag DataType="AB:Drive:I:0"/></Connection></Connections></Communications></Module>' });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.declarations.map(item => item.name)).toEqual(['Drive:I']);
+  });
+
+  it('reports ambiguous upstream chassis ports and leaves their declarations unresolved', async () => {
+    const module = `${root}/Modules/Drive.xml`;
+    const { source } = recordingSource({ [module]: '<Module Name="Drive" ParentModule="Local"><Ports><Port Type="ICP" Address="2" Upstream="true"/><Port Type="ICP" Address="3" Upstream="true"/></Ports><Communications><Connections><Connection Name="Standard"><InputTag DataType="AB:Drive:I:0"/></Connection></Connections></Communications></Module>' });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.declarations).toEqual([]);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS', path: module }));
+  });
+
+  it('derives the chassis prefix from bounded metadata without reading original values', async () => {
+    const module = `${root}/Modules/Drive.xml`;
+    const { source, reads } = recordingSource({ [module]: '<Module Name="Drive"/>' });
+    const index = await api.indexExplodedPreview({ ...source, async readXmlMetadata(path, selectedPaths) {
+      expect(path).toBe(module);
+      expect(selectedPaths).toContain('Ports/Port');
+      return new TextEncoder().encode('<Module Name="Drive" ParentModule="Local"><Ports><Port Type="ICP" Address="2" Upstream="true"/></Ports><Communications><Connections><Connection Name="Standard"><InputTag DataType="AB:Drive:I:0"/></Connection></Connections></Communications></Module>');
+    } });
+    expect(index.declarations.map(item => item.name)).toEqual(['Local:2:I']);
+    expect(reads.some(item => item.path === module)).toBe(false);
+  });
+
   it('indexes module I/O declarations and explicit suffixes without retaining member values', async () => {
     const module = `${root}/Modules/physical.xml`;
     const { source } = recordingSource({ [module]: `<Module Name="Drive"><Communications>
