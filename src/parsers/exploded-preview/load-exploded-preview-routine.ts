@@ -44,13 +44,15 @@ const subscript = /\[([^[\]]*)\]/g;
 const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY DO END_FOR WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT RETURN VAR VAR_INPUT VAR_OUTPUT VAR_IN_OUT VAR_TEMP VAR_GLOBAL END_VAR CONSTANT RETAIN AT PROGRAM END_PROGRAM FUNCTION END_FUNCTION FUNCTION_BLOCK END_FUNCTION_BLOCK TYPE END_TYPE STRUCT END_STRUCT ARRAY AND OR XOR NOT MOD BOOL BYTE WORD DWORD LWORD SINT INT DINT LINT USINT UINT UDINT ULINT REAL LREAL TIME DATE TIME_OF_DAY TOD DATE_AND_TIME DT STRING WSTRING CHAR WCHAR'.split(' '));
 const stToken = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*/gi;
 
-/** Skip labels, routine names and the class/instance/attribute operands of system instructions. */
+/** Skip labels, routine names, system instruction identifiers, and array instruction mode literals. */
 function ladderOperands(routine: NormalizedRoutine): string[] {
   const names = new Set<string>();
   for (const rung of routine.rungs) for (const instruction of rung.instructions) {
     const mnemonic = instruction.mnemonic.toUpperCase();
     const skip = mnemonic === 'GSV' || mnemonic === 'SSV' ? 3 : ['JSR', 'JMP', 'LBL', 'JXR'].includes(mnemonic) ? 1 : 0;
-    for (const operand of instruction.operands.slice(skip)) {
+    const hasArrayMode = mnemonic === 'FAL' || mnemonic === 'FSC';
+    for (const [position, operand] of instruction.operands.entries()) {
+      if (position < skip || hasArrayMode && position === 3 && /^(?:ALL|INC)$/i.test(operand.trim())) continue;
       if (!addSymbolicOperand(operand, names)) collectExpressionReferences(operand, names);
     }
   }

@@ -140,6 +140,35 @@ describe('on-demand exploded preview routines', () => {
     expect(reads.map(({ path }) => path)).toEqual([ladder]);
   });
 
+  it.each(['FAL', 'FSC'])('treats %s mode constants as instruction literals', async mnemonic => {
+    for (const mode of ['ALL', 'INC', 'all', 'Inc', '3']) {
+      const text = mnemonic === 'FAL'
+        ? `FAL(Control,1,0,${mode},Count,Count+1);`
+        : `FSC(Control,1,0,${mode},Count>0);`;
+      const { source } = syntheticPreview({
+        [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+        [`${program}/Tags/Control.xml`]: '<Tag Name="Control" DataType="CONTROL" TagType="Base"/>',
+      });
+      const index = await indexExplodedPreview(source);
+      const result = await loadExplodedPreviewRoutine(source, index, ladder);
+      expect(result.routine!.rungs[0].instructions[0].operands[3]).toBe(mode);
+      expect(result.references.map(reference => reference.operand)).toEqual(['Control', 'Count']);
+      expect(result.diagnostics).toEqual([]);
+    }
+  });
+
+  it('resolves ALL and INC as tags in tag and expression operand positions', async () => {
+    const { source } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung('XIC(ALL)XIC(INC)CPT(Count,ALL+INC);')}</RLLContent>`),
+      [`${program}/Tags/ALL.xml`]: '<Tag Name="ALL" DataType="BOOL" TagType="Base"/>',
+      [`${program}/Tags/INC.xml`]: '<Tag Name="INC" DataType="BOOL" TagType="Base"/>',
+    });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, ladder);
+    expect(result.references.map(reference => reference.operand)).toEqual(['ALL', 'INC', 'Count']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('uses the same-stem ST file in the selected owner and preserves its text', async () => {
     const { source, reads } = syntheticPreview();
     const index = await indexExplodedPreview(source);
@@ -189,6 +218,20 @@ const projects = [
 ] as const;
 
 describe.skipIf(!corpus)('on-demand routines from AB-samples', () => {
+  it('does not report the FSC mode in the barcode sample as an unresolved reference', async () => {
+    const directory = join(corpus!, 'ACD files/v34/Look_Up_a_Bar_Code.preview');
+    const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
+    const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
+    } };
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, `${root}/Programs/MainProgram/Routines/MainRoutine.xml`);
+    expect(result.routine?.type).toBe('RLL');
+    expect(result.references.some(reference => /^(?:ALL|INC)$/i.test(reference.operand))).toBe(false);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it.each(projects)('matches eager v2 routine normalization for %s', async (project, rllPath, stPath) => {
     const directory = join(corpus!, 'ACD files/v34', `${project}.preview`);
     const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
