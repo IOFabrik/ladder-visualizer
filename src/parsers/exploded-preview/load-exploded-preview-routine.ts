@@ -6,7 +6,7 @@ import { bindRoutineInstructions } from '../aoi-registration';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
-import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
+import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { readRootAttributes } from './v2/shared/read-root-attributes';
 import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
@@ -29,7 +29,8 @@ export interface ExplodedPreviewRoutineResult {
   readonly instructionContext?: InstructionContext;
   readonly sourcePath?: string;
   readonly structuredTextPath?: string;
-  /** Original decoded sidecar text, including any BOM and unchanged line endings. */
+  readonly structuredTextSources?: ExplodedPreviewRoutineEntry['structuredTextSources'];
+  /** Original decoded text when there is one sidecar, including any BOM and unchanged line endings. */
   readonly structuredText?: string;
   readonly diagnostics: readonly PreviewDiagnostic[];
   readonly references: readonly ExplodedPreviewRoutineReference[];
@@ -240,13 +241,23 @@ export async function loadExplodedPreviewRoutine(
   const references: ExplodedPreviewRoutineReference[] = [];
   const owner = [...index.programs, ...index.aois].find(item => item.routines.some(candidate => candidate.id === routineId));
   const selected = owner?.routines.find(candidate => candidate.id === routineId);
-  const paths = { sourcePath: selected?.sourcePath, structuredTextPath: selected?.structuredTextPath };
+  let structuredTextSources = selected?.structuredTextSources;
+  if (structuredTextSources === undefined && selected?.structuredTextPath) {
+    const path = selected.structuredTextPath;
+    const parts = path.slice(path.lastIndexOf('/') + 1, -3).split('.');
+    structuredTextSources = [{ path, ...(parts.length > 1 ? { onlineEditType: parts[1] } : {}) }];
+  }
+  const paths = {
+    sourcePath: selected?.sourcePath,
+    structuredTextPath: structuredTextSources?.length === 1 ? structuredTextSources[0].path : undefined,
+    ...(structuredTextSources?.length ? { structuredTextSources } : {}),
+  };
   const fail = (code: string, path: string, message: string) => diagnostics.push({ code, path, message });
   if (!owner || !selected) {
     fail('UNKNOWN_PREVIEW_ROUTINE', '', 'The selected routine is absent from the preview index.');
     return { ...paths, diagnostics, references };
   }
-  const { sourcePath, structuredTextPath, type } = selected;
+  const { sourcePath, type } = selected;
   if (type !== 'RLL' && type !== 'ST') {
     fail('UNSUPPORTED_PREVIEW_ROUTINE', sourcePath, 'A graphical preview is unavailable for this routine.');
     return { ...paths, diagnostics, references };
@@ -294,10 +305,13 @@ export async function loadExplodedPreviewRoutine(
         return { ...paths, diagnostics, references };
       }
       if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
-      if (type === 'ST' && structuredTextPath) {
-        if (!await read(structuredTextPath)) return { ...paths, diagnostics, references };
-        structuredText = restoreStructuredTextBody(snapshot, root, structuredTextPath, state);
-        if (structuredText === undefined) return { ...paths, diagnostics, references };
+      if (type === 'ST') {
+        for (const sidecar of structuredTextSources ?? []) {
+          if (!await read(sidecar.path)) return { ...paths, diagnostics, references };
+          const text = restoreStructuredTextBody(snapshot, root, sidecar.path, state, sidecar.onlineEditType);
+          if (text === undefined) return { ...paths, diagnostics, references };
+          if (structuredTextSources?.length === 1) structuredText = text;
+        }
       }
       if (type === 'RLL' ? grouped.RLLContent === undefined : grouped.STContent === undefined) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
