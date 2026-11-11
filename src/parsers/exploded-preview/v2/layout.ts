@@ -49,11 +49,11 @@ export interface PreviewLayout {
   readonly diagnostics: readonly PreviewLayoutDiagnostic[];
 }
 
-const optionsPath = Object.keys(V2_LAYOUT.files).find(path => V2_LAYOUT.files[path as keyof typeof V2_LAYOUT.files] === 'options')!;
+export const optionsPath = Object.keys(V2_LAYOUT.files).find(path => V2_LAYOUT.files[path as keyof typeof V2_LAYOUT.files] === 'options')!;
 const namedKey = <T extends object>(map: T, name: string): keyof T | undefined =>
   (Object.keys(map) as Array<keyof T>).find(key => String(key).toUpperCase() === name.toUpperCase());
 
-function classifyPath(path: string): { entry: PreviewLayoutEntry; diagnostic?: PreviewLayoutDiagnostic } {
+export function classifyPath(path: string): { entry: PreviewLayoutEntry; diagnostic?: PreviewLayoutDiagnostic } {
   const metadata = namedKey(V2_LAYOUT.files, path);
   if (metadata) return { entry: { path, role: V2_LAYOUT.files[metadata] } };
   const parts = path.split('/');
@@ -125,12 +125,13 @@ function parseOptions(bytes: Uint8Array, operation: PreviewOperation, path: stri
   return Object.keys(fields).length === 0 ? undefined : fields;
 }
 
-function readOptions(snapshot: PreviewSnapshot, path: string, diagnostics: PreviewLayoutDiagnostic[]): PreviewV2Options | undefined {
+export function readPreviewV2Options(
+  bytes: Uint8Array | undefined, operation: PreviewOperation, path: string, diagnostics: PreviewLayoutDiagnostic[],
+): PreviewV2Options | undefined {
   const fail = (code: string, message: string) => { diagnostics.push({ code, path, message }); return undefined; };
-  const bytes = snapshot.readRaw(path);
   if (!bytes) return fail('UNREADABLE_PREVIEW_OPTIONS', 'The export options could not be read.');
   let fields: Record<string, string> | undefined;
-  try { fields = parseOptions(bytes, snapshot.operation, path); }
+  try { fields = parseOptions(bytes, operation, path); }
   catch (error) {
     if (error instanceof PreviewOperationError) throw error;
     return fail('MALFORMED_PREVIEW_OPTIONS', 'The export options require a UTF-8 flat scalar mapping.');
@@ -165,8 +166,9 @@ export function classifyPreviewLayout(snapshot: PreviewSnapshot): PreviewLayout 
       if (classified.diagnostic) diagnostics.push(classified.diagnostic);
     }
     const observedOptions = entries.find(entry => entry.role === 'options');
-    if (observedOptions) options = readOptions(snapshot, observedOptions.path, diagnostics);
-    else diagnostics.push({ code: 'MISSING_PREVIEW_OPTIONS', path: optionsPath, message: 'The v2 layout requires export-options.yaml.' });
+    if (observedOptions) {
+      options = readPreviewV2Options(snapshot.readRaw(observedOptions.path), snapshot.operation, observedOptions.path, diagnostics);
+    } else diagnostics.push({ code: 'MISSING_PREVIEW_OPTIONS', path: optionsPath, message: 'The v2 layout requires export-options.yaml.' });
     snapshot.operation.check();
   } catch (error) {
     if (!(error instanceof PreviewOperationError)) throw error;

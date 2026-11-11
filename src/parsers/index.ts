@@ -116,3 +116,9 @@ export type {
 } from './exploded-preview/inventory';
 export type { PreviewResourceLimits } from './exploded-preview/operation';
 export type { PreviewLayout as ExplodedPreviewLayout } from './exploded-preview/v2/layout';
+
+export { indexExplodedPreview } from './exploded-preview/index-exploded-preview';
+export type {
+  ExplodedPreviewByteRange, VerifiedExplodedPreviewSource, ExplodedPreviewIndex, IndexExplodedPreviewOptions,
+  ExplodedPreviewRoutineEntry, ExplodedPreviewOwner, ExplodedPreviewTask, ExplodedPreviewDeclaration,
+} from './exploded-preview/index-exploded-preview';
