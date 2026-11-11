@@ -142,6 +142,64 @@ describe('verified exploded preview Organizer index', () => {
     expect(index.controllerName).toBe('Project');
   });
 
+  it('streams owner declarations before and after a large inline default', async () => {
+    const owner = `${root}/AddOnInstructionDefinitions/PathAOI`;
+    const descriptor = `${owner}/PathAOI.xml`;
+    const { source, reads } = recordingSource({
+      [descriptor]: '<AddOnInstructionDefinition Name="ActualAOI"><Parameters><Parameter Name="Input" DataType="DINT"/></Parameters>'
+        + '<LocalTags><LocalTag Name="Before" DataType="BOOL"/><LocalTag Name="Huge" DataType="DINT"><Data><![CDATA['
+        + '0,'.repeat(180_000) + ']]></Data></LocalTag><LocalTag Name="After" DataType="REAL"/></LocalTags></AddOnInstructionDefinition>',
+      [`${owner}/Routines/Logic.xml`]: '<Routine Name="Logic" Type="RLL"/>',
+    });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.aois[0]).toMatchObject({ name: 'ActualAOI', sourcePath: descriptor });
+    expect(index.declarations.map(declaration => [declaration.name, declaration.dataType])).toEqual([
+      ['Input', 'DINT'], ['Before', 'BOOL'], ['Huge', 'DINT'], ['After', 'REAL'],
+    ]);
+    expect(reads.filter(read => read.path === descriptor).every(read => read.length <= 16 * 1024)).toBe(true);
+  });
+
+  it('indexes projected owner metadata without transferring inline defaults', async () => {
+    const owner = `${root}/AddOnInstructionDefinitions/PathAOI`;
+    const descriptor = `${owner}/PathAOI.xml`;
+    const projection = '<AddOnInstructionDefinition Name="ActualAOI"><LocalTags><LocalTag Name="Before" DataType="BOOL"/>'
+      + '<LocalTag Name="Huge" DataType="DINT"/><LocalTag Name="After" DataType="REAL"/></LocalTags></AddOnInstructionDefinition>';
+    const { source, reads } = recordingSource({
+      [descriptor]: projection.replace('<LocalTag Name="Huge" DataType="DINT"/>',
+        '<LocalTag Name="Huge" DataType="DINT"><Data><![CDATA[' + '0,'.repeat(180_000) + ']]></Data></LocalTag>'),
+      [`${owner}/Routines/Logic.xml`]: '<Routine Name="Logic" Type="RLL"/>',
+    });
+    const requests: { path: string; selectedPaths: readonly string[]; maxBytes: number }[] = [];
+    const projectedSource = {
+      ...source,
+      async readXmlMetadata(path: string, selectedPaths: readonly string[], maxBytes: number) {
+        requests.push({ path, selectedPaths, maxBytes });
+        return new TextEncoder().encode(projection);
+      },
+    };
+    const index = await api.indexExplodedPreview(projectedSource);
+    expect(index.diagnostics).toEqual([]);
+    expect(index.aois[0]).toMatchObject({ name: 'ActualAOI', sourcePath: descriptor });
+    expect(index.declarations.map(declaration => declaration.name)).toEqual(['Before', 'Huge', 'After']);
+    expect(requests).toEqual([{ path: descriptor,
+      selectedPaths: ['Tags/Tag', 'Parameters/Parameter', 'LocalTags/LocalTag'], maxBytes: 256 * 1024 }]);
+    expect(reads.some(read => read.path === descriptor)).toBe(false);
+  });
+
+  it.each([
+    ['oversized', '<Program Name="' + 'x'.repeat(256 * 1024) + '"/>'],
+    ['wrong root', '<Wrong/>'],
+    ['document type', '<!DOCTYPE Program><Program Name="Program"/>'],
+  ])('rejects %s metadata projections without falling back to body reads', async (_, projection) => {
+    const descriptor = `${root}/Programs/Program/Program.xml`;
+    const { source, reads } = recordingSource({ [descriptor]: '<Program Name="Program"/>' });
+    const projectedSource = { ...source, async readXmlMetadata() { return new TextEncoder().encode(projection); } };
+    const index = await api.indexExplodedPreview(projectedSource);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_METADATA', path: descriptor }));
+    expect(reads.some(read => read.path === descriptor)).toBe(false);
+  });
+
   it('reports an unusable layout before reading any routine header', async () => {
     const { source, reads } = recordingSource({
       [skeleton]: '<RSLogix5000Content><Unknown/></RSLogix5000Content>',
