@@ -192,15 +192,22 @@ function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine): 
 async function resolveReferences(
   index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, operands: readonly string[],
   readDataType: (declaration: ExplodedPreviewDeclaration) => Promise<L5XDataType | undefined>,
-  readModuleTypes: (declaration: ExplodedPreviewDeclaration) => Promise<readonly NormalizedDataType[]>,
+  readModuleTypes: (declarations: readonly ExplodedPreviewDeclaration[]) => Promise<readonly NormalizedDataType[]>,
   references: ExplodedPreviewRoutineReference[],
 ): Promise<void> {
   const declarations = new Map<string, ExplodedPreviewDeclaration[]>();
+  const moduleProviders = new Map<string, Map<string, ExplodedPreviewDeclaration>>();
   for (const declaration of index.declarations) {
     const key = nameKey(declaration.name);
     const group = declarations.get(key);
     if (group) group.push(declaration);
     else declarations.set(key, [declaration]);
+    if (declaration.moduleTag && declaration.dataType) {
+      const type = nameKey(declaration.dataType);
+      const providers = moduleProviders.get(type) ?? new Map();
+      providers.set(declaration.sourcePath, declaration);
+      moduleProviders.set(type, providers);
+    }
   }
   const dataTypes = new Map<string, L5XDataType | undefined>();
   let predefined: ReturnType<typeof createPredefinedDataTypes> | undefined;
@@ -238,6 +245,8 @@ async function resolveReferences(
       target = alias?.declaration;
     }
     let dataType = target?.dataType;
+    const moduleSources = new Map<string, ExplodedPreviewDeclaration>(target?.moduleTag ? [[target.sourcePath, target]] : []);
+    let moduleCatalog: readonly NormalizedDataType[] | undefined;
     for (const member of members) {
       if (dataType === undefined) break;
       if (/^\d+$/.test(member) && bitContainer.test(dataType)) { dataType = 'BOOL'; continue; }
@@ -249,9 +258,21 @@ async function resolveReferences(
         dataType = definitions.length === 1 ? definitions[0]['@_DataType'] : undefined;
       } else {
         const typeName = dataType;
-        const moduleTypes = target?.moduleTag && !candidates.length ? await readModuleTypes(target) : [];
-        const moduleType = moduleTypes.find(item => nameKey(item.name) === nameKey(typeName));
-        const definitions = candidates.length || moduleType?.resolution === 'Conflict' ? [] : moduleType?.members
+        if (!candidates.length) {
+          let changed = moduleCatalog === undefined;
+          // Ordinary tags can use a module-defined type without naming its physical owner.
+          // Known module operands retain their specific schema owner throughout the chain.
+          if (!target?.moduleTag) for (const provider of moduleProviders.get(nameKey(typeName))?.values() ?? []) {
+            if (!moduleSources.has(provider.sourcePath)) {
+              moduleSources.set(provider.sourcePath, provider);
+              changed = true;
+            }
+          }
+          if (moduleSources.size && changed) moduleCatalog = await readModuleTypes([...moduleSources.values()]);
+        }
+        const moduleTypes = moduleCatalog?.filter(item => nameKey(item.name) === nameKey(typeName)) ?? [];
+        const moduleType = moduleTypes.length === 1 ? moduleTypes[0] : undefined;
+        const definitions = candidates.length || moduleTypes.length > 1 || moduleType?.resolution === 'Conflict' ? [] : moduleType?.members
           ?? (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
         const aoi = index.aois.filter(item => nameKey(item.name) === nameKey(typeName));
         const parameters = aoi.length === 1 ? index.declarations.filter(item => item.kind === 'parameter' && item.ownerPath === aoi[0].sourcePath) : [];
@@ -372,36 +393,54 @@ export async function loadExplodedPreviewRoutine(
         }
       };
       const operands = routineOperands(index, owner, routine);
-      const moduleTypes = new Map<string, readonly NormalizedDataType[]>();
-      const readModuleTypes = async (declaration: ExplodedPreviewDeclaration): Promise<readonly NormalizedDataType[]> => {
+      const moduleRoots = new Map<string, L5XModule | undefined>();
+      const moduleCatalogs = new Map<string, readonly NormalizedDataType[]>();
+      const readModuleRoot = async (declaration: ExplodedPreviewDeclaration): Promise<L5XModule | undefined> => {
         const path = declaration.sourcePath;
-        const cached = moduleTypes.get(path);
-        if (cached) return cached;
-        moduleTypes.set(path, []);
+        if (moduleRoots.has(path)) return moduleRoots.get(path);
+        moduleRoots.set(path, undefined);
         const entry = inventory.get(path);
-        if (!entry || !declaration.moduleTag) return [];
+        if (!entry || !declaration.moduleTag) return undefined;
         try {
           bytesByPath.set(path, await readModuleSchema(source, entry, operation));
           const detail = readXmlFile(snapshot, path, state, 3);
           const module = detail?.grouped as L5XModule | undefined;
           if (detail?.name !== 'Module' || module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
-          const normalized = l5xToNormalized({ RSLogix5000Content: {
-            '@_SchemaRevision': '1.0', '@_SoftwareRevision': index.softwareRevision ?? '',
-            '@_TargetName': index.controllerName ?? '', '@_TargetType': 'Controller',
-            Controller: { '@_Name': index.controllerName ?? '', Modules: { Module: module } },
-          } });
-          const inferred = (normalized.dataTypeCatalog ?? []).filter(type => type.provenance?.some(origin => origin.startsWith('Modules/')));
-          moduleTypes.set(path, inferred);
-          return inferred;
+          moduleRoots.set(path, module);
+          return module;
         } catch (error) {
           if (error instanceof PreviewOperationError) throw error;
           fail('INVALID_PREVIEW_MODULE_SCHEMA', path, 'The module member schema could not be read.');
-          return [];
+          return undefined;
         } finally {
           bytesByPath.delete(path);
           state.files.delete(path);
           state.origins.clear();
         }
+      };
+      const readModuleTypes = async (declarations: readonly ExplodedPreviewDeclaration[]): Promise<readonly NormalizedDataType[]> => {
+        const providers = [...new Map(declarations.map(item => [item.sourcePath, item])).values()]
+          .sort((left, right) => left.sourcePath < right.sourcePath ? -1 : left.sourcePath > right.sourcePath ? 1 : 0);
+        const key = providers.map(item => item.sourcePath).join('\0');
+        const cached = moduleCatalogs.get(key);
+        if (cached) return cached;
+        moduleCatalogs.set(key, []);
+        const modules: L5XModule[] = [];
+        for (const provider of providers) {
+          const module = await readModuleRoot(provider);
+          if (!module) return [];
+          modules.push(module);
+        }
+        // Normalize all matching providers together so ordinary tag types preserve
+        // the eager catalog's merge and conflict rules, including nested types.
+        const normalized = l5xToNormalized({ RSLogix5000Content: {
+          '@_SchemaRevision': '1.0', '@_SoftwareRevision': index.softwareRevision ?? '',
+          '@_TargetName': index.controllerName ?? '', '@_TargetType': 'Controller',
+          Controller: { '@_Name': index.controllerName ?? '', Modules: { Module: modules } },
+        } });
+        const inferred = (normalized.dataTypeCatalog ?? []).filter(type => type.provenance?.some(origin => origin.startsWith('Modules/')));
+        moduleCatalogs.set(key, inferred);
+        return inferred;
       };
       await resolveReferences(index, owner, operands, readDataType, readModuleTypes, references);
       operation.check(sourcePath);
