@@ -169,6 +169,45 @@ describe('on-demand exploded preview routines', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('distinguishes routine targets and instruction options from ladder tag operands', async () => {
+    const text = 'FOR(ChildRoutine,Count,Start,Stop,Step)EVENT(EventTask)SWPB(Input,REVERSE,Output)ACL(0,Yes,No);';
+    const { source, reads } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+      [`${program}/Routines/Child.xml`]: routine('ChildRoutine', 'RLL', '<RLLContent/>'),
+      ...Object.fromEntries(['Start', 'Stop', 'Step', 'Input', 'Output'].map(name => [
+        `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="DINT" TagType="Base"/>`,
+      ])),
+    });
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, ladder);
+    expect(result.routine!.rungs[0].raw).toBe(text);
+    expect(result.references.map(reference => reference.operand)).toEqual(['Count', 'Start', 'Stop', 'Step', 'Input', 'Output']);
+    expect(result.diagnostics).toEqual([]);
+    expect(reads.map(read => read.path)).toEqual([ladder]);
+  });
+
+  it('shares instruction operand roles with nested ST calls and preserves literal-like tags', async () => {
+    const text = 'JSR(LadderFile,0,Input,Output); SWPB(Reverse,REVERSE,Output); ACL(0,Yes,ClearWrite);\r\n'
+      + 'CPT(Count,MAX(Input,Output+Missing)); Actual := Disabled+Unitspersec+ofMaximum+ofTime+None;';
+    const tags = ['Input', 'Output', 'Reverse', 'ClearWrite', 'Actual', 'Disabled', 'Unitspersec', 'ofMaximum', 'ofTime', 'None'];
+    const { source } = syntheticPreview({
+      [stSidecar]: text,
+      ...Object.fromEntries(tags.map(name => [
+        `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="DINT" TagType="Base"/>`,
+      ])),
+    });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, st);
+    expect(result.structuredText).toBe(text);
+    expect(result.references.map(reference => reference.operand)).toEqual([
+      'Input', 'Output', 'Reverse', 'ClearWrite', 'Count', 'Missing', 'Actual', 'Disabled', 'Unitspersec', 'ofMaximum', 'ofTime', 'None',
+    ]);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: 'UNRESOLVED_PREVIEW_REFERENCE', message: 'Could not resolve Missing in this routine.' }),
+    ]);
+  });
+
   it('uses the same-stem ST file in the selected owner and preserves its text', async () => {
     const { source, reads } = syntheticPreview();
     const index = await indexExplodedPreview(source);
@@ -218,6 +257,38 @@ const projects = [
 ] as const;
 
 describe.skipIf(!corpus)('on-demand routines from AB-samples', () => {
+  it.each(['WriteCoils', 'DataPack', 'ClearBuffer'])('keeps non-tag operands out of the ModbusSlave %s reference list', async name => {
+    const directory = join(corpus!, 'ACD files/v34/ModbusSlave.preview');
+    const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
+    const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
+    } };
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, `${root}/Programs/Modbus_Slave/Routines/${name}.xml`);
+    expect(result.routine?.type).toBe('RLL');
+    expect(result.references.some(reference => /^(?:ShiftbitLeft|REVERSE|Yes)$/i.test(reference.operand))).toBe(false);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it.each([
+    ['ST_Motion_Example', 'Simple_Motion'],
+    ['ST_GearChange', 'ST_Gear_Change'],
+  ])('recognizes instruction names and options in the %s Structured Text sample', async (project, name) => {
+    const directory = join(corpus!, 'ACD files/v34', `${project}.preview`);
+    const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
+    const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
+    } };
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, `${root}/Programs/MainProgram/Routines/${name}.xml`);
+    expect(result.routine?.type).toBe('ST');
+    expect(result.structuredText).toBe(readFileSync(join(directory, `${root}/Programs/MainProgram/Routines/${name}.st`), 'utf8'));
+    expect(result.references.some(reference => /^(?:LadderFile|Actual|Disabled|Unitspersec|ofMaximum|ofTime|None)$/i.test(reference.operand))).toBe(false);
+    expect(result.references.some(reference => /^(?:Axis_?0|Axis_?1)$/i.test(reference.operand))).toBe(true);
+  });
+
   it('does not report the FSC mode in the barcode sample as an unresolved reference', async () => {
     const directory = join(corpus!, 'ACD files/v34/Look_Up_a_Bar_Code.preview');
     const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())

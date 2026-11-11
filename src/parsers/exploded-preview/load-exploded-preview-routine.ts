@@ -1,7 +1,7 @@
 import { createPredefinedDataTypes } from '../../data-types/predefined';
 import { createInstructionRegistry, getRLLResolutionContext, type InstructionContext } from '../../types/instruction-registry';
 import type { NormalizedRoutine } from '../../types/normalized';
-import type { RLLAOIDefinition, RLLAOIParameter, RLLResolutionContext } from '../../rll';
+import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
@@ -42,45 +42,115 @@ const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
 const subscript = /\[([^[\]]*)\]/g;
 
 const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY DO END_FOR WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT RETURN VAR VAR_INPUT VAR_OUTPUT VAR_IN_OUT VAR_TEMP VAR_GLOBAL END_VAR CONSTANT RETAIN AT PROGRAM END_PROGRAM FUNCTION END_FUNCTION FUNCTION_BLOCK END_FUNCTION_BLOCK TYPE END_TYPE STRUCT END_STRUCT ARRAY AND OR XOR NOT MOD BOOL BYTE WORD DWORD LWORD SINT INT DINT LINT USINT UINT UDINT ULINT REAL LREAL TIME DATE TIME_OF_DAY TOD DATE_AND_TIME DT STRING WSTRING CHAR WCHAR'.split(' '));
-const stToken = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*/gi;
+const stToken = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*|[(),]|\[|\]/gi;
 
-/** Skip labels, routine names, system instruction identifiers, and array instruction mode literals. */
-function ladderOperands(routine: NormalizedRoutine): string[] {
+type OperandReferenceRule = 'name' | 'immediate' | readonly string[];
+
+// Source-backed fallback for instructions outside the reviewed runtime subset.
+// Positions follow catalog/allen-bradley/v34/catalog.json operand tables and ST
+// signatures. ACL's Yes/No spellings also occur in the native ModbusSlave export.
+const instructionOperandRules: Readonly<Record<string, Readonly<Record<number, OperandReferenceRule>>>> = {
+  GSV: { 0: 'name', 1: 'name', 2: 'name' },
+  SSV: { 0: 'name', 1: 'name', 2: 'name' },
+  JSR: { 0: 'name' }, JMP: { 0: 'name' }, LBL: { 0: 'name' }, JXR: { 0: 'name' },
+  FOR: { 0: 'name' }, EVENT: { 0: 'name' },
+  FAL: { 1: 'immediate', 2: 'immediate', 3: 'immediate' },
+  FSC: { 1: 'immediate', 2: 'immediate', 3: 'immediate' },
+  SWPB: { 1: 'immediate' },
+  ACL: { 1: ['YES', 'NO'], 2: ['YES', 'NO'] },
+  MAG: { 7: 'immediate', 8: 'immediate', 9: 'immediate', 11: 'immediate' },
+  MAM: { 5: 'immediate', 7: 'immediate', 9: 'immediate', 10: 'immediate', 13: 'immediate', 14: 'immediate', 15: 'immediate', 17: 'immediate' },
+  MAJ: { 4: 'immediate', 6: 'immediate', 8: 'immediate', 9: 'immediate', 12: 'immediate', 13: 'immediate', 14: 'immediate', 16: ['NONE'] },
+};
+
+interface ExpressionFrame {
+  closer?: ')' | ']';
+  mnemonic?: string;
+  argumentStart: number;
+  operands: string[];
+  references: Set<string>[];
+}
+
+/** Collect tag references with the same instruction operand rules in ladder and ST. */
+function routineOperands(index: ExplodedPreviewIndex, routine: NormalizedRoutine): string[] {
   const names = new Set<string>();
-  for (const rung of routine.rungs) for (const instruction of rung.instructions) {
-    const mnemonic = instruction.mnemonic.toUpperCase();
-    const skip = mnemonic === 'GSV' || mnemonic === 'SSV' ? 3 : ['JSR', 'JMP', 'LBL', 'JXR'].includes(mnemonic) ? 1 : 0;
-    const hasArrayMode = mnemonic === 'FAL' || mnemonic === 'FSC';
-    for (const [position, operand] of instruction.operands.entries()) {
-      if (position < skip || hasArrayMode && position === 3 && /^(?:ALL|INC)$/i.test(operand.trim())) continue;
-      if (!addSymbolicOperand(operand, names)) collectExpressionReferences(operand, names);
+  const context: RLLResolutionContext = { softwareRevision: index.softwareRevision, processorType: index.processorType };
+  const aoiNames = new Set(index.aois.map(aoi => nameKey(aoi.name)));
+  const isComment = (token: string) => token.startsWith('/*') || token.startsWith('//') || token.startsWith('(*');
+
+  const referenceOperands = (mnemonic: string, operands: readonly string[]): boolean[] => {
+    mnemonic = nameKey(mnemonic);
+    if (aoiNames.has(mnemonic)) return operands.map(() => true);
+    const binding = resolveRLLInstruction({ mnemonic, operands }, context);
+    const fields = binding.definition?.signatures.flatMap(signature => signature.operands) ?? [];
+    return operands.map((operand, position) => {
+      const bound = binding.operands[position];
+      const matches = bound?.operandId ? fields.filter(field => field.id === bound.operandId) : [];
+      if (matches.length && matches.every(field => /^(?:name|label name|list item|immediate)$/i.test(field.format?.trim() ?? '')
+        || !!field.types?.length && field.types.every(type => /^(?:ROUTINE|TASK)$/i.test(type)))) return false;
+      const rule = instructionOperandRules[mnemonic]?.[position];
+      return rule === undefined || typeof rule !== 'string' && !rule.includes(nameKey(operand.trim()));
+    });
+  };
+
+  const addReference = (operand: string, destination: Set<string>) => {
+    if (!referencePath.test(operand.replace(subscript, '')) || literalWord.test(operand) || destination.has(operand)) return;
+    destination.add(operand);
+    for (const [, indexExpression] of operand.matchAll(subscript)) collectExpressionReferences(indexExpression, destination);
+  };
+
+  function collectExpressionReferences(source: string, destination: Set<string>): void {
+    const tokens = [...source.matchAll(stToken)];
+    const frames: ExpressionFrame[] = [{ argumentStart: 0, operands: [], references: [destination] }];
+    let pendingCall: { position: number; mnemonic: string } | undefined;
+    const finish = (frame: ExpressionFrame) => {
+      const included = frame.mnemonic ? referenceOperands(frame.mnemonic, frame.operands) : undefined;
+      const parent = frames[frames.length - 1].references;
+      const target = parent[parent.length - 1];
+      frame.references.forEach((references, position) => {
+        if (included && !included[position]) return;
+        for (const reference of references) target.add(reference);
+      });
+    };
+    for (let position = 0; position < tokens.length; position++) {
+      const token = tokens[position][0];
+      const start = tokens[position].index!;
+      const frame = frames[frames.length - 1];
+      if (token === '(' || token === '[') {
+        const mnemonic = pendingCall?.position === position ? pendingCall.mnemonic : undefined;
+        frames.push({ closer: token === '(' ? ')' : ']', mnemonic, argumentStart: start + 1, operands: [], references: [new Set()] });
+        pendingCall = undefined;
+      } else if (token === frame.closer && frames.length > 1) {
+        frame.operands.push(source.slice(frame.argumentStart, start));
+        frames.pop();
+        finish(frame);
+      } else if (token === ',' && frame.mnemonic) {
+        frame.operands.push(source.slice(frame.argumentStart, start));
+        frame.argumentStart = start + 1;
+        frame.references.push(new Set());
+      } else if (!stReserved.has(nameKey(token)) && referencePath.test(token.replace(subscript, ''))) {
+        let next = position + 1;
+        while (next < tokens.length && isComment(tokens[next][0])) next++;
+        if (tokens[next]?.[0] === '(') pendingCall = { position: next, mnemonic: token };
+        else addReference(token, frame.references[frame.references.length - 1]);
+      }
+    }
+    // Preserve references from incomplete source expressions for the Raw fallback.
+    while (frames.length > 1) {
+      const frame = frames.pop()!;
+      frame.mnemonic = undefined;
+      finish(frame);
     }
   }
-  return [...names];
-}
 
-function addSymbolicOperand(operand: string, names: Set<string>): boolean {
-  if (!referencePath.test(operand.replace(subscript, ''))) return false;
-  if (literalWord.test(operand) || names.has(operand)) return true;
-  names.add(operand);
-  for (const [, indexExpression] of operand.matchAll(subscript)) collectExpressionReferences(indexExpression, names);
-  return true;
-}
-
-/** Find symbolic references in source expressions and skip comments and literals. */
-function collectExpressionReferences(source: string, names: Set<string>): void {
-  for (const match of source.matchAll(stToken)) {
-    const operand = match[0];
-    if (stReserved.has(nameKey(operand))) continue;
-    let next = (match.index ?? 0) + operand.length;
-    while (/\s/.test(source[next] ?? '')) next++;
-    if (source[next] !== '(') addSymbolicOperand(operand, names);
-  }
-}
-
-function structuredTextOperands(routine: NormalizedRoutine): string[] {
-  const names = new Set<string>();
-  collectExpressionReferences((routine.stContent ?? []).map(line => line.text).join('\n'), names);
+  if (routine.type === 'RLL') {
+    for (const rung of routine.rungs) for (const instruction of rung.instructions) {
+      const included = referenceOperands(instruction.mnemonic, instruction.operands);
+      instruction.operands.forEach((operand, position) => {
+        if (included[position]) collectExpressionReferences(operand, names);
+      });
+    }
+  } else collectExpressionReferences((routine.stContent ?? []).map(line => line.text).join('\n'), names);
   return [...names];
 }
 
@@ -257,7 +327,7 @@ export async function loadExplodedPreviewRoutine(
           state.origins.clear();
         }
       };
-      const operands = type === 'RLL' ? ladderOperands(routine) : structuredTextOperands(routine);
+      const operands = routineOperands(index, routine);
       await resolveReferences(index, owner, operands, readDataType, references);
       operation.check(sourcePath);
     }
