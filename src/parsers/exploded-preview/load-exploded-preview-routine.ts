@@ -48,6 +48,7 @@ const stReserved = new Set('IF THEN ELSE ELSIF END_IF CASE OF END_CASE FOR TO BY
 const stToken = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|\(\*[\s\S]*?(?:\*\)|$)|'(?:(?:\$|\\)[\s\S]|[^'])*?(?:'|$)|"(?:(?:\$|\\)[\s\S]|[^"])*?(?:"|$)|(?:\b[A-Za-z_][A-Za-z_0-9]*|\d+)#[A-Za-z_0-9.:-]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?|(?:Program:[A-Za-z_][A-Za-z_0-9]*\.)?[A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*(?:\[[^[\]]*\])*(?:\.(?:[A-Za-z_][A-Za-z_0-9]*|\d+)(?:\[[^[\]]*\])*)*|[(),]|\[|\]/gi;
 
 type OperandReferenceRule = 'name' | 'immediate' | readonly string[];
+const lockDirectionOptions = ['NONE', 'IMMEDIATE FORWARD ONLY', 'IMMEDIATEFORWARDONLY', 'IMMEDIATE REVERSE ONLY', 'IMMEDIATEREVERSEONLY', 'POSITION FORWARD ONLY', 'POSITIONFORWARD', 'POSITION REVERSE ONLY', 'POSITIONREVERSE'];
 
 // Source-backed fallback for instructions outside the reviewed runtime subset.
 // Positions follow catalog/allen-bradley/v34/catalog.json operand tables and ST
@@ -65,6 +66,17 @@ const instructionOperandRules: Readonly<Record<string, Readonly<Record<number, O
   MAM: { 5: 'immediate', 7: 'immediate', 9: 'immediate', 10: 'immediate', 13: 'immediate', 14: 'immediate', 15: 'immediate', 17: 'immediate' },
   MAJ: { 4: 'immediate', 6: 'immediate', 8: 'immediate', 9: 'immediate', 12: 'immediate', 13: 'immediate', 14: 'immediate', 16: ['NONE'] },
   MAS: { 2: 'immediate', 3: 'immediate', 5: 'immediate', 6: 'immediate', 8: 'immediate' },
+  MCLM: { 5: 'immediate', 7: 'immediate', 9: 'immediate', 10: 'immediate', 13: 'immediate', 15: 'immediate', 16: 'immediate', 19: 'immediate' },
+  MCCM: { 8: 'immediate', 10: 'immediate', 12: 'immediate', 13: 'immediate',
+    16: ['UNITS PER SEC3', 'UNITSPERSEC3', '% OF MAXIMUM', '%OFMAXIMUM', 'OFMAXIMUM', '% OF TIME', '%OFTIME', 'OFTIME', 'UNITS PER MASTERUNIT3', 'UNITSPERMASTERUNIT3', '% OF TIME-MASTER DRIVEN'],
+    18: 'immediate', 19: 'immediate', 22: lockDirectionOptions },
+  MCS: { 2: 'immediate', 3: 'immediate', 5: 'immediate', 6: 'immediate', 8: 'immediate' },
+  MRP: { 2: 'immediate', 3: 'immediate' },
+  MAR: { 2: 'immediate', 3: 'immediate', 6: 'immediate' },
+  PCMD: { 0: 'name', 1: 'immediate' },
+  MDCC: { 3: ['ACTUAL', 'COMMAND'] },
+  MCPM: { 6: lockDirectionOptions },
+  MCTPO: { 5: ['FORWARD', 'INVERSE'] },
 };
 
 interface ExpressionFrame {
@@ -76,10 +88,12 @@ interface ExpressionFrame {
 }
 
 /** Collect tag references with the same instruction operand rules in ladder and ST. */
-function routineOperands(index: ExplodedPreviewIndex, routine: NormalizedRoutine): string[] {
+function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: NormalizedRoutine): string[] {
   const names = new Set<string>();
   const context: RLLResolutionContext = { softwareRevision: index.softwareRevision, processorType: index.processorType };
   const aoiNames = new Set(index.aois.map(aoi => nameKey(aoi.name)));
+  const visibleNames = new Set(index.declarations.filter(declaration => declaration.kind !== 'dataType'
+    && (declaration.scope === 'controller' || declaration.ownerPath === owner.sourcePath)).map(declaration => nameKey(declaration.name)));
   const isComment = (token: string) => token.startsWith('/*') || token.startsWith('//') || token.startsWith('(*');
 
   const referenceOperands = (mnemonic: string, operands: readonly string[]): boolean[] => {
@@ -93,7 +107,11 @@ function routineOperands(index: ExplodedPreviewIndex, routine: NormalizedRoutine
       if (matches.length && matches.every(field => /^(?:name|label name|list item|immediate)$/i.test(field.format?.trim() ?? '')
         || !!field.types?.length && field.types.every(type => /^(?:ROUTINE|TASK)$/i.test(type)))) return false;
       const rule = instructionOperandRules[mnemonic]?.[position];
-      return rule === undefined || typeof rule !== 'string' && !rule.includes(nameKey(operand.trim()));
+      if (rule === undefined) return true;
+      if (typeof rule === 'string') return false;
+      const value = nameKey(operand.trim().replace(/\s+/g, ' '));
+      // Enum aliases may also be visible tags in fields documented as tag-capable.
+      return !rule.includes(value) || visibleNames.has(value);
     });
   };
 
@@ -353,7 +371,7 @@ export async function loadExplodedPreviewRoutine(
           state.origins.clear();
         }
       };
-      const operands = routineOperands(index, routine);
+      const operands = routineOperands(index, owner, routine);
       const moduleTypes = new Map<string, readonly NormalizedDataType[]>();
       const readModuleTypes = async (declaration: ExplodedPreviewDeclaration): Promise<readonly NormalizedDataType[]> => {
         const path = declaration.sourcePath;

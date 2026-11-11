@@ -252,6 +252,103 @@ describe('on-demand exploded preview routines', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it.each([
+    ['MCLM', 'MCLM(Coord,Control,MoveType,Position[Count],Speed,Units per sec,Accel,Units per sec2,Decel,Units per sec2,Trapezoidal,AccelJerk,DecelJerk,% of Time,TermType,Disabled,Current,Tolerance,Lock,None,Events[Count],Calculated[0]);',
+      ['Coord', 'Control', 'MoveType', 'Position[Count]', 'Count', 'Speed', 'Accel', 'Decel', 'AccelJerk', 'DecelJerk', 'TermType', 'Tolerance', 'Lock', 'Events[Count]', 'Calculated[0]']],
+    ['MCCM', 'MCCM(Coord,Control,MoveType,Position[Count],CircleType,Via[0],Direction,Speed,Units per sec,Accel,Units per sec2,Decel,Units per sec2,Trapezoidal,AccelJerk,DecelJerk,% of Time,TermType,Disabled,Current,Tolerance,Lock,None,Events[Count],Calculated[0]);',
+      ['Coord', 'Control', 'MoveType', 'Position[Count]', 'Count', 'CircleType', 'Via[0]', 'Direction', 'Speed', 'Accel', 'Decel', 'AccelJerk', 'DecelJerk', 'TermType', 'Tolerance', 'Lock', 'Events[Count]', 'Calculated[0]']],
+    ['MCS', 'MCS(Coord,Control,Coordinated Transform,No,Decel,Units per sec2,Yes,DecelJerk,Units per sec3);',
+      ['Coord', 'Control', 'Decel', 'DecelJerk']],
+    ['MRP', 'MRP(Axis,Control,Absolute,Actual,Position);', ['Axis', 'Control', 'Position']],
+    ['MAR', 'MAR(Axis,Control,Positive_Edge,Disabled,Minimum,Maximum,1);', ['Axis', 'Control', 'Minimum', 'Maximum']],
+    ['PCMD', 'PCMD(EquipmentPhase,Reset,Result[Count]);', ['Result[Count]', 'Count']],
+    ['MDCC', 'MDCC(Coord,Axis,Control,Command,Velocity);', ['Coord', 'Axis', 'Control', 'Velocity']],
+    ['MCPM', 'MCPM(Coord,Control,Path[Count],Length,Dynamics,Lock,Immediate Forward Only);', ['Coord', 'Control', 'Path[Count]', 'Count', 'Length', 'Dynamics', 'Lock']],
+    ['MCTPO', 'MCTPO(Cart,Robot,Control,Work,Tool,Forward,Reference[Count],Position[0],Config,Turns[0]);', ['Cart', 'Robot', 'Control', 'Work', 'Tool', 'Reference[Count]', 'Count', 'Position[0]', 'Config', 'Turns[0]']],
+  ] as const)('uses source-backed %s operand roles in ladder and ST', async (_mnemonic, original, expected) => {
+    for (const type of ['RLL', 'ST']) {
+      const text = type === 'RLL' ? original : original.replaceAll('Units per sec', 'Unitspersec').replaceAll('% of Time', '%ofTime')
+        .replaceAll('Coordinated Transform', 'CoordinatedTransform').replaceAll('Immediate Forward Only', 'immediateforwardonly');
+      const names = [...new Set(expected.map(operand => operand.replace(/\[[^\]]*\]/g, '')))];
+      const { source, reads } = syntheticPreview({
+        [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+        [stSidecar]: text,
+        ...Object.fromEntries(names.map(name => [
+          `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="DINT" TagType="Base"/>`,
+        ])),
+      });
+      const index = await indexExplodedPreview(source);
+      reads.length = 0;
+      const result = await loadExplodedPreviewRoutine(source, index, type === 'RLL' ? ladder : st);
+      expect(result.references.map(reference => reference.operand)).toEqual(expected);
+      expect(result.diagnostics).toEqual([]);
+      if (type === 'RLL') expect(result.routine!.rungs[0].raw).toBe(text);
+      else expect(result.structuredText).toBe(text);
+      expect(reads.map(read => read.path)).toEqual(type === 'RLL' ? [ladder] : [st, stSidecar]);
+    }
+  });
+
+  const tagCapableOptions = [
+    ['MCCM jerk units', 'MCCM(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,$OPTION,0,0,0,0,0,0,0,0);', 'ofTime'],
+    ['MCCM lock direction', 'MCCM(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,$OPTION,0,0);', 'None'],
+    ['MCPM lock direction', 'MCPM(0,0,0,0,0,0,$OPTION);', 'None'],
+    ['MCTPO transform direction', 'MCTPO(0,0,0,0,0,$OPTION,0,0,0,0);', 'Forward'],
+    ['MDCC master reference', 'MDCC(0,0,0,$OPTION,0);', 'Command'],
+  ] as const;
+
+  it.each(tagCapableOptions)('keeps visible tags in the %s field', async (_field, template, alias) => {
+    for (const scope of ['controller', 'program', 'aoi']) for (const name of [alias, 'ConfiguredOption']) {
+      const declaration = `<Tag Name="${name}" DataType="DINT" TagType="Base"/>`;
+      const text = template.replace('$OPTION', name);
+      const { source } = syntheticPreview({
+        [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+        [stSidecar]: text,
+        [aoiLadder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+        [aoiSidecar]: text,
+        ...(scope === 'aoi' ? {
+          [`${aoi}/A.xml`]: `<AddOnInstructionDefinition Name="A"><Parameters/><LocalTags><LocalTag Name="${name}" DataType="DINT"/></LocalTags><Routines/></AddOnInstructionDefinition>`,
+        } : { [`${scope === 'controller' ? root : program}/Tags/${name}.xml`]: declaration }),
+      });
+      const index = await indexExplodedPreview(source);
+      for (const path of scope === 'aoi' ? [aoiLadder, aoiSt] : [ladder, st]) {
+        const result = await loadExplodedPreviewRoutine(source, index, path);
+        expect(result.references).toEqual([expect.objectContaining({ operand: name, dataType: 'DINT', declaration: expect.objectContaining({ name, scope }) })]);
+        expect(result.diagnostics).toEqual([]);
+      }
+    }
+  });
+
+  it.each(tagCapableOptions)('ignores another owner when classifying the %s option', async (_field, template, alias) => {
+    const text = template.replace('$OPTION', alias);
+    const other = `${root}/Programs/Q`;
+    const { source } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+      [stSidecar]: text,
+      [`${other}/Q.xml`]: '<Program Name="Q"><Tags/><Routines/></Program>',
+      [`${other}/Tags/${alias}.xml`]: `<Tag Name="${alias}" DataType="DINT" TagType="Base"/>`,
+    });
+    const index = await indexExplodedPreview(source);
+    for (const path of [ladder, st]) {
+      const result = await loadExplodedPreviewRoutine(source, index, path);
+      expect(result.references).toEqual([]);
+      expect(result.diagnostics).toEqual([]);
+    }
+  });
+
+  it('keeps declared words out of immediate-only motion and phase fields', async () => {
+    const text = 'MRP(0,0,Absolute,Actual,0)MAR(0,0,Positive_Edge,Disabled,0,0,1)PCMD(EquipmentPhase,Reset,Count);';
+    const { source } = syntheticPreview({
+      [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung(text)}</RLLContent>`),
+      ...Object.fromEntries(['Absolute', 'Actual', 'Positive_Edge', 'Disabled', 'EquipmentPhase', 'Reset'].map(name => [
+        `${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="DINT" TagType="Base"/>`,
+      ])),
+    });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, ladder);
+    expect(result.references.map(reference => reference.operand)).toEqual(['Count']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it.each(['RLL', 'ST'])('types exact built-in system Boolean operands in %s without source declarations', async type => {
     const statuses = ['S:FS', 's:fs', 's:z', 'S:V', 's:n', 'S:c'];
     const unknown = ['S:Unknown', 'S:FS.Member', 'S:FS[0]'];
@@ -349,6 +446,29 @@ const projects = [
 ] as const;
 
 describe.skipIf(!corpus)('on-demand routines from AB-samples', () => {
+  it.each([
+    ['Smart_Belt', 'MainProgram', 'Initialization_Routine'],
+    ['Smart_Belt', 'MainProgram', 'Smart_Belt_Correction'],
+    ['Equipment_Phase_Sequencer', 'Recipe_Ops', 'ResetAll'],
+    ['Coord_Motion_Blend_Circle_Diamond_Square', 'Example_XY_Coordinate_Motion', 'DrawAlongPath2D'],
+    ['Kinematics_SCARA_Independent', 'MainProgram', 'Transform_Routine'],
+    ['Articulated_DependentJ1J2J3J6_Sample', 'P00_MainControl', 'R3_Art_Dep_Pick_n_Place'],
+  ])('resolves motion and phase operands in %s/%s/%s', async (project, owner, name) => {
+    const directory = join(corpus!, 'ACD files/v34', `${project}.preview`);
+    const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
+    const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
+    } };
+    const path = `${root}/Programs/${owner}/Routines/${name}.xml`;
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, path);
+    const original = readFileSync(join(directory, path), 'utf8');
+    expect(result.routine?.type).toBe('RLL');
+    expect(result.routine!.rungs.map(rung => rung.raw)).toEqual([...original.matchAll(/<Text><!\[CDATA\[([\s\S]*?)\]\]><\/Text>/g)].map(match => match[1]));
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('recognizes the native SynchLink MAS options without changing its ladder text', async () => {
     const directory = join(corpus!, 'ACD files/v34/SynchLink_System_PowerFlex700S.preview');
     const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
