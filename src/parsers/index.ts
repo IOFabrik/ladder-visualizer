@@ -122,3 +122,8 @@ export type {
   ExplodedPreviewByteRange, VerifiedExplodedPreviewSource, ExplodedPreviewIndex, IndexExplodedPreviewOptions,
   ExplodedPreviewRoutineEntry, ExplodedPreviewOwner, ExplodedPreviewTask, ExplodedPreviewDeclaration,
 } from './exploded-preview/index-exploded-preview';
+
+export { loadExplodedPreviewRoutine } from './exploded-preview/load-exploded-preview-routine';
+export type {
+  ExplodedPreviewRoutineReference, ExplodedPreviewRoutineResult, LoadExplodedPreviewRoutineOptions,
+} from './exploded-preview/load-exploded-preview-routine';

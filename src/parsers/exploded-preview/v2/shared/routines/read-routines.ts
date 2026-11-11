@@ -20,7 +20,7 @@ const isObject = (value: unknown): value is XmlNode => typeof value === 'object'
 const values = (value: unknown): unknown[] => Array.isArray(value) ? value : [value];
 
 /** Pinned LadderLogicLineNumberTransformer: direct bodies, then direct rungs only. */
-function restoreRllNumbers(snapshot: PreviewSnapshot, root: XmlFileRoot, state: XmlAssemblyState): void {
+export function restoreRllNumbers(snapshot: Pick<PreviewSnapshot, 'operation'>, root: XmlFileRoot, state: XmlAssemblyState): void {
   if (!isObject(root.grouped)) return;
   const rootNamespace = state.origins.get(root.ordered)!.sourceElement.attributes.xmlns ?? '';
   const bodies = values(root.grouped.RLLContent);

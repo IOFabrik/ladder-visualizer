@@ -122,7 +122,7 @@ export function findXmlChild(
 }
 
 /** Decode once, retain physical evidence, and choose the element after any XML declaration/PI. */
-export function readXmlFile(snapshot: PreviewSnapshot, path: string, state: XmlAssemblyState, nativeRootDepth: 0 | 3 | 5): XmlFileRoot | undefined {
+export function readXmlFile(snapshot: Pick<PreviewSnapshot, 'operation' | 'readRaw'>, path: string, state: XmlAssemblyState, nativeRootDepth: 0 | 3 | 5): XmlFileRoot | undefined {
   snapshot.operation.check(path);
   const bytes = snapshot.readRaw(path);
   if (!bytes) {

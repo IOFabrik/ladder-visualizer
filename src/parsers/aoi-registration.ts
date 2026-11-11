@@ -1,6 +1,6 @@
 /** Controller finalization and legacy opt-in AOI registration. */
 import type {
-  NormalizedController, NormalizedAOI, NormalizedProgram,
+  NormalizedController, NormalizedAOI, NormalizedProgram, NormalizedRoutine,
 } from '../types/normalized';
 import {
   createInstructionRegistry, globalInstructionRegistry,
@@ -88,32 +88,34 @@ function operandTypeLookup(controller: NormalizedController, owner: RoutineOwner
   };
 }
 
-/** Bind every representation of each source instruction once in its owner's scope. */
+/** Bind every representation of each instruction with the selected owner's resolution context. */
+export function bindRoutineInstructions(routine: NormalizedRoutine, resolution: RLLResolutionContext): void {
+  if (routine.type !== 'RLL') return;
+  for (const rung of routine.rungs) {
+    const bindings = new Map<string, RLLInstructionBinding>();
+    const bind = (instruction: Instruction) => {
+      const key = JSON.stringify([instruction.mnemonic, instruction.operands, instruction.sourceSpan]);
+      const binding: RLLInstructionBinding = bindings.get(key) ?? resolveRLLInstruction(instruction, resolution);
+      bindings.set(key, binding);
+      instruction.binding = binding;
+      instruction.category = binding.presentation.category;
+    };
+    const walk = (elements: RungElement[]) => {
+      for (const element of elements) {
+        if (isBranchGroup(element)) for (const leg of element.branches) walk(leg);
+        else bind(element);
+      }
+    };
+    walk(rung.elements);
+    for (const instruction of rung.instructions) bind(instruction);
+  }
+}
+
 export function applyInstructionContextToController(controller: NormalizedController, context: InstructionContext): void {
   const base = getRLLResolutionContext(context);
   for (const owner of [...controller.programs, ...controller.aois]) {
     const resolution = { ...base, lookupOperandType: operandTypeLookup(controller, owner) };
-    for (const routine of owner.routines) {
-      if (routine.type !== 'RLL') continue;
-      for (const rung of routine.rungs) {
-        const bindings = new Map<string, RLLInstructionBinding>();
-        const bind = (instruction: Instruction) => {
-          const key = JSON.stringify([instruction.mnemonic, instruction.operands, instruction.sourceSpan]);
-          const binding: RLLInstructionBinding = bindings.get(key) ?? resolveRLLInstruction(instruction, resolution);
-          bindings.set(key, binding);
-          instruction.binding = binding;
-          instruction.category = binding.presentation.category;
-        };
-        const walk = (elements: RungElement[]) => {
-          for (const element of elements) {
-            if (isBranchGroup(element)) for (const leg of element.branches) walk(leg);
-            else bind(element);
-          }
-        };
-        walk(rung.elements);
-        for (const instruction of rung.instructions) bind(instruction);
-      }
-    }
+    for (const routine of owner.routines) bindRoutineInstructions(routine, resolution);
   }
 }
 
