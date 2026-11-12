@@ -487,6 +487,11 @@ export async function indexExplodedPreview(
           ...(sources?.length === 1 ? { structuredTextPath: sources[0].path } : {}),
         });
       });
+      const parameters = byPath.get(descriptor.path)?.get('Parameters/Parameter') ?? [];
+      if (kind === 'aoi' && (parameters.some(parameter => !parameter.Name)
+        || new Set(parameters.map(parameter => parameter.Name?.toUpperCase())).size !== parameters.length)) {
+        report('UNAVAILABLE_PREVIEW_AOI_INTERFACE', descriptor.path, 'The AOI interface requires an unambiguous declared name for every parameter. Inspect its original file.');
+      }
       for (const [path, kind] of Object.entries(ownerDeclarations)) {
         for (const attributes of byPath.get(descriptor.path)?.get(path) ?? []) {
           const item = declaration(attributes, kind, descriptor.path, owner, true);
