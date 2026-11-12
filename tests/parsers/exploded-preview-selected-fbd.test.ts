@@ -1,0 +1,206 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { indexExplodedPreview, loadExplodedPreviewRoutine, parseString, type VerifiedExplodedPreviewSource } from '../../src';
+import cases from '../fixtures/exploded-preview/fbd-context/cases.json';
+
+const root = 'RSLogix5000Content';
+const programPath = `${root}/Programs/ProcessSimulation/Routines/MainFBD.xml`;
+const otherPath = `${root}/Programs/Other/Routines/MainFBD.xml`;
+const aoiPath = `${root}/AddOnInstructionDefinitions/ZValve/Routines/Logic.xml`;
+const ownerPath = `${root}/AddOnInstructionDefinitions/ZValve/ZValve.xml`;
+const schemaLimit = 256 * 1024;
+const encode = (text: string) => new TextEncoder().encode(text);
+const stripValues = (text: string) => text.replace(/\sValue="[^"]*"/g, '');
+
+function preview(files: Record<string, string>, projected = true) {
+  const bytes = new Map(Object.entries(files).map(([path, text]) => [path, encode(text)]));
+  const reads: string[] = [];
+  const schemas: { path: string; kind: string; name: string; maxBytes: number }[] = [];
+  const source: VerifiedExplodedPreviewSource = {
+    entries: [...bytes].map(([path, value]) => ({ path, sizeBytes: value.length })),
+    async readBytes(path, range) {
+      reads.push(path);
+      const value = bytes.get(path);
+      if (!value || range.offset + range.length > value.length) throw new Error('Unreadable fixture range');
+      return value.slice(range.offset, range.offset + range.length);
+    },
+    ...(projected ? { async readXmlDeclarationSchema(path: string, kind: 'tag' | 'localTag' | 'parameter', name: string, maxBytes: number) {
+      schemas.push({ path, kind, name, maxBytes });
+      const text = files[path];
+      if (!text) throw new Error('Missing schema');
+      if (kind === 'tag') return encode(stripValues(text));
+      const selected = text.match(new RegExp(`<LocalTag\\b[^>]*Name="${name}"[^>]*>[\\s\\S]*?<\\/LocalTag>`));
+      const opening = text.match(/^<AddOnInstructionDefinition\b[^>]*>/)?.[0];
+      if (!selected || !opening) throw new Error('Missing inline schema');
+      return encode(`${opening}<LocalTags>${stripValues(selected[0])}</LocalTags></AddOnInstructionDefinition>`);
+    } } : {}),
+  };
+  return { source, reads, schemas };
+}
+
+const fixture = (id: string) => cases.find(test => test.id === id)!.files;
+const oracle = (id: string) => parseString(readFileSync(new URL(`../fixtures/exploded-preview/fbd-context/oracles/${id}.L5X`, import.meta.url), 'utf8'), 'l5x').data!;
+
+describe('selected exploded-preview FBD loading', () => {
+  it.each([17, 33, 34, 35])('preserves existing static FBD semantics and context for software v%i', async major => {
+    const xml = readFileSync(new URL(`../fixtures/l5x/fbd-v${major === 17 ? 33 : major}.L5X`, import.meta.url), 'utf8');
+    const expected = parseString(xml, 'l5x').data!.programs[0];
+    const routineXml = xml.match(/<Routine\b[\s\S]*?<\/Routine>/)![0];
+    const path = `${root}/Programs/P/Routines/Logic.xml`;
+    const files = {
+      [`${root}/export-options.yaml`]: fixture('level-context')[`${root}/export-options.yaml`],
+      [`${root}/RSLogix5000Content.xml`]: `<RSLogix5000Content SoftwareRevision="${major}.01"><Controller Name="Fixture" ProcessorType="1756-L73"><Programs/></Controller></RSLogix5000Content>`,
+      [`${root}/Programs/P/P.xml`]: '<Program Name="P"><Routines/></Program>',
+      [path]: routineXml,
+    };
+    const { source, reads, schemas } = preview(files);
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, path);
+    expect(result.routine?.fbd).toEqual(expected.routines[0].fbd);
+    expect(result.routine?.type).toBe('FBD');
+    expect(result.instructionContext?.rll).toMatchObject({ softwareRevision: `${major}.01`, processorType: '1756-L73' });
+    expect(reads).toEqual([path]);
+    expect(schemas).toEqual([]);
+  });
+
+  it('loads only selected program Block schemas and matches the native program scope', async () => {
+    const { source, reads, schemas } = preview(fixture('level-context'));
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, programPath);
+    expect(result.routine?.fbd).toEqual(oracle('level-context').programs.find(program => program.name === 'ProcessSimulation')!.routines[0].fbd);
+    expect(result.routine?.fbd?.diagnostics).toEqual([]);
+    expect(reads).toEqual([programPath]);
+    expect(schemas).toEqual([
+      { path: `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`, kind: 'tag', name: 'SharedBlock', maxBytes: schemaLimit },
+      { path: `${root}/Programs/ProcessSimulation/Tags/LimitBlock.xml`, kind: 'tag', name: 'LimitBlock', maxBytes: schemaLimit },
+    ]);
+    expect(result.references).toEqual(expect.arrayContaining([
+      expect.objectContaining({ operand: 'FlowInput', dataType: 'REAL' }),
+      expect.objectContaining({ operand: 'SharedBlock', dataType: 'FBD_MATH' }),
+      expect.objectContaining({ operand: 'FinalOutput', dataType: 'REAL' }),
+    ]));
+    expect(result.instructionContext?.rll).toMatchObject({ softwareRevision: '34.01', processorType: '1756-L85E' });
+
+    reads.length = 0;
+    schemas.length = 0;
+    const other = await loadExplodedPreviewRoutine(source, index, otherPath);
+    expect(other.routine?.fbd).toEqual(oracle('level-context').programs.find(program => program.name === 'Other')!.routines[0].fbd);
+    expect(schemas.map(item => item.path)).toEqual([`${root}/Programs/Other/Tags/SharedBlock.xml`]);
+  });
+
+  it('uses indexed AOI interfaces and one selected inline default schema without unrelated values', async () => {
+    const original = fixture('aoi-context');
+    const extra = `<LocalTag Name="Unrelated" DataType="DINT"><DefaultData><![CDATA[${'unrelated value '.repeat(100000)}]]></DefaultData></LocalTag>`;
+    const files = { ...original, [ownerPath]: original[ownerPath].replace('</LocalTags>', `${extra}</LocalTags>`) };
+    const { source, reads, schemas } = preview(files);
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const program = await loadExplodedPreviewRoutine(source, index, programPath);
+    expect(program.routine?.fbd).toEqual(oracle('aoi-context').programs.find(item => item.name === 'ProcessSimulation')!.routines[0].fbd);
+    expect(reads).toEqual([programPath]);
+    expect(schemas.map(item => item.path)).toEqual([`${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`]);
+    reads.length = 0;
+    schemas.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, aoiPath);
+    expect(result.routine?.fbd).toEqual(oracle('aoi-context').aois.find(item => item.name === 'ValveAOI')!.routines[0].fbd);
+    expect(result.routine?.fbd?.diagnostics).toEqual([]);
+    expect(reads).toEqual([aoiPath]);
+    expect(schemas).toEqual([{ path: ownerPath, kind: 'localTag', name: 'SharedBlock', maxBytes: schemaLimit }]);
+  });
+
+  it('keeps unavailable Block schemas partial without reading tag values or borrowing controller scope', async () => {
+    const { source, reads } = preview(fixture('level-context'), false);
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, programPath);
+    expect(result.routine?.type).toBe('FBD');
+    expect(result.routine?.fbd?.sheets[0].elements.filter(item => item.kind === 'placeholder')).toHaveLength(2);
+    expect(result.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'UNREADABLE_PREVIEW_FBD_SCHEMA', path: `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml` }),
+    ]));
+    expect(reads).toEqual([programPath]);
+  });
+
+  it.each(['wrong declaration', 'wrong owner', 'duplicate declaration', 'malformed', 'oversized', 'unreadable'])('keeps %s schema projections explicit and never falls back to raw values', async failure => {
+    const { source, reads } = preview(fixture('aoi-context'));
+    const index = await indexExplodedPreview(source);
+    source.readXmlDeclarationSchema = async () => {
+      if (failure === 'unreadable') throw new Error('Unavailable projection');
+      if (failure === 'oversized') return new Uint8Array(schemaLimit + 1);
+      if (failure === 'malformed') return encode('<AddOnInstructionDefinition>');
+      const name = failure === 'wrong declaration' ? 'Wrong' : 'SharedBlock';
+      const tag = `<LocalTag Name="${name}" DataType="SPLIT_RANGE"><DefaultData Format="Decorated"><Structure><DataValueMember Name="EnableIn" DataType="BOOL"/><DataValueMember Name="LocalIn" DataType="REAL"/><DataValueMember Name="EnableOut" DataType="BOOL"/><DataValueMember Name="LocalOut" DataType="BOOL"/></Structure></DefaultData></LocalTag>`;
+      return encode(`<AddOnInstructionDefinition Name="${failure === 'wrong owner' ? 'Wrong' : 'ValveAOI'}"><LocalTags>${tag}${failure === 'duplicate declaration' ? tag : ''}</LocalTags></AddOnInstructionDefinition>`);
+    };
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, aoiPath);
+    expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('placeholder');
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNREADABLE_PREVIEW_FBD_SCHEMA', path: ownerPath }));
+    expect(reads).toEqual([aoiPath]);
+  });
+
+  it.each(['NoType', 'Original', 'PendingEdits', 'TestEdits', 'OrginalPending', 'LastType', 'FutureEdit'])('preserves the existing unsupported FBD %s online-edit policy', async edit => {
+    const files = { ...fixture('level-context'), [programPath]: fixture('level-context')[programPath].replace('<FBDContent ', `<FBDContent OnlineEditType="${edit}" `) };
+    const { source, reads, schemas } = preview(files);
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, programPath);
+    expect(result.routine).toBeUndefined();
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_FBD_ONLINE_EDIT', path: programPath }));
+    expect(reads).toEqual([programPath]);
+    expect(schemas).toEqual([]);
+  });
+
+  it('does not silently select the first of repeated FBD bodies or reconstruct protected content', async () => {
+    for (const body of ['<FBDContent SheetOrientation="Landscape"/><FBDContent SheetOrientation="Landscape"/>', '<EncodedData>protected</EncodedData>']) {
+      const { source } = preview({ ...fixture('level-context'), [programPath]: `<Routine Name="MainFBD" Type="FBD">${body}</Routine>` });
+      const index = await indexExplodedPreview(source);
+      const result = await loadExplodedPreviewRoutine(source, index, programPath);
+      expect(result.routine).toBeUndefined();
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: body.startsWith('<FBDContent') ? 'UNSUPPORTED_FBD_ONLINE_EDIT' : 'UNRENDERABLE_PREVIEW_ROUTINE' }));
+    }
+  });
+
+  it('cancels a pending selected schema read before publishing the routine model', async () => {
+    const { source } = preview(fixture('level-context'));
+    const index = await indexExplodedPreview(source);
+    const controller = new AbortController();
+    let started!: () => void;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    source.readXmlDeclarationSchema = () => { started(); return new Promise(() => {}); };
+    const result = loadExplodedPreviewRoutine(source, index, programPath, { signal: controller.signal });
+    await Promise.race([pending, result.then(() => {})]);
+    controller.abort();
+    const cancelled = await result;
+    expect(cancelled.routine).toBeUndefined();
+    expect(cancelled.diagnostics).toContainEqual(expect.objectContaining({ code: 'PARSE_CANCELLED' }));
+  });
+
+  it('discards normalized FBD when cancellation interrupts a later member-type read', async () => {
+    const files = {
+      ...fixture('level-context'),
+      [programPath]: fixture('level-context')[programPath].replace('Operand="FlowInput"', 'Operand="MemberTag.Member"'),
+      [`${root}/Programs/ProcessSimulation/Tags/MemberTag.xml`]: '<Tag Name="MemberTag" DataType="Custom"/>',
+      [`${root}/DataTypes/Custom.xml`]: '<DataType Name="Custom"><Members><Member Name="Member" DataType="REAL"/></Members></DataType>',
+    };
+    const { source } = preview(files);
+    const index = await indexExplodedPreview(source);
+    const originalRead = source.readBytes;
+    const controller = new AbortController();
+    let started!: () => void;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    source.readBytes = (path, range) => {
+      if (path === `${root}/DataTypes/Custom.xml`) { started(); return new Promise(() => {}); }
+      return originalRead(path, range);
+    };
+    const result = loadExplodedPreviewRoutine(source, index, programPath, { signal: controller.signal });
+    await Promise.race([pending, result.then(() => {})]);
+    controller.abort();
+    const cancelled = await result;
+    expect(cancelled.routine).toBeUndefined();
+    expect(cancelled.instructionContext).toBeUndefined();
+    expect(cancelled.diagnostics).toContainEqual(expect.objectContaining({ code: 'PARSE_CANCELLED' }));
+  });
+});

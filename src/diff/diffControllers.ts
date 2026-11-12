@@ -289,7 +289,7 @@ function diffProgramParameters(
 
 const ROUTINE_PROPS = ['description', 'type'];
 
-function diffRoutines(
+export function diffRoutines(
   oldRoutines: NormalizedRoutine[],
   newRoutines: NormalizedRoutine[],
 ): RoutineDiff[] {

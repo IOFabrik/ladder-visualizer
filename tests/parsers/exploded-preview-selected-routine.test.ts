@@ -33,7 +33,7 @@ function syntheticPreview(overrides: Record<string, string> = {}) {
     [aoiLadder]: routine('Logic', 'RLL', `<RLLContent>${rung('XIC(Count)OTE(EnableOut);')}</RLLContent>`),
     [aoiSt]: routine('ReadCode', 'ST', '<STContent/>'),
     [aoiSidecar]: '',
-    [unsupported]: routine('Diagram', 'FBD', '<FBDContent/>'),
+    [unsupported]: routine('Diagram', 'SFC', '<SFCContent/>'),
     [malformed]: '<Routine Name="Bad" Type="RLL"><RLLContent></Routine>',
     [`${program}/Tags/Count.xml`]: '<Tag Name="Count" DataType="DINT" TagType="Base"/>',
     [`${program}/Tags/Instance.xml`]: '<Tag Name="Instance" DataType="A" TagType="Base"/>',

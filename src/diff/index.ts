@@ -16,6 +16,10 @@
 export { diffControllers } from './diffControllers';
 export { diffDocuments } from './diffDocuments';
 export { compareExplodedPreviews } from './compareExplodedPreviews';
+export { compareExplodedPreviewRoutines } from './compareExplodedPreviewRoutines';
+export type {
+  ExplodedPreviewRoutineComparison, ExplodedPreviewRoutineComparisonSide, ExplodedPreviewRoutineCoverage,
+} from './compareExplodedPreviewRoutines';
 export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide } from './compareExplodedPreviews';
 export type { PreviewFileChange, PreviewFilePair, PreviewFileEvidence, PreviewFileDiagnostic } from './diffPreviewFiles';
 export type {

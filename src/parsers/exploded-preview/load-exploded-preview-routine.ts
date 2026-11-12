@@ -13,6 +13,7 @@ import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collect
 import { restoreRllNumbers } from './v2/shared/routines/read-routines';
 import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
 import { readModuleSchema } from './module-schema';
+import { selectedFBDContext } from './selected-fbd-context';
 
 export interface ExplodedPreviewRoutineReference {
   /** Exact operand or Structured Text reference. */
@@ -172,12 +173,28 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
         if (included[position]) collectExpressionReferences(operand, names);
       });
     }
+  } else if (routine.type === 'FBD') {
+    for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
+      if ('operand' in element && element.operand) collectExpressionReferences(element.operand, names);
+      if ('bindings' in element) for (const binding of element.bindings ?? []) {
+        if (binding.argument) collectExpressionReferences(binding.argument, names);
+      }
+      if (element.kind === 'block') for (const array of element.arrays) {
+        if (array.operand) collectExpressionReferences(array.operand, names);
+      }
+      if (element.kind === 'routine-control') for (const parameter of [...element.inputParameters, ...element.returnParameters]) {
+        collectExpressionReferences(parameter, names);
+      }
+    }
   } else collectExpressionReferences((routine.stContent ?? []).map(line => line.text).join('\n'), names);
   return [...names];
 }
 
 function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine): RLLAOIDefinition[] {
   const mnemonics = new Set(routine.rungs.flatMap(rung => rung.instructions.map(instruction => nameKey(instruction.mnemonic))));
+  for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
+    if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
+  }
   return index.aois.filter(aoi => mnemonics.has(nameKey(aoi.name))).map(aoi => ({
     name: aoi.name,
     parameters: index.declarations.filter(item => item.ownerPath === aoi.sourcePath && item.kind === 'parameter').map(parameter => {
@@ -309,7 +326,7 @@ export async function loadExplodedPreviewRoutine(
     return { ...paths, diagnostics, references };
   }
   const { sourcePath, type } = selected;
-  if (type !== 'RLL' && type !== 'ST') {
+  if (type !== 'RLL' && type !== 'ST' && type !== 'FBD') {
     fail('UNSUPPORTED_PREVIEW_ROUTINE', sourcePath, 'A graphical preview is unavailable for this routine.');
     return { ...paths, diagnostics, references };
   }
@@ -364,11 +381,18 @@ export async function loadExplodedPreviewRoutine(
           if (structuredTextSources?.length === 1) structuredText = text;
         }
       }
-      if (type === 'RLL' ? grouped.RLLContent === undefined : grouped.STContent === undefined) {
+      const body = type === 'RLL' ? grouped.RLLContent : type === 'ST' ? grouped.STContent : grouped.FBDContent;
+      if (body === undefined) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
         return { ...paths, diagnostics, references };
       }
-      routine = normalizeRoutine(grouped);
+      if (type === 'FBD' && (ensureArray(grouped.FBDContent).length !== 1
+        || Object.prototype.hasOwnProperty.call(ensureArray(grouped.FBDContent)[0], '@_OnlineEditType'))) {
+        fail('UNSUPPORTED_FBD_ONLINE_EDIT', sourcePath, 'A preview is unavailable for repeated or online-edit FBD bodies.');
+        return { ...paths, diagnostics, references };
+      }
+      const fbdContext = type === 'FBD' ? await selectedFBDContext(source, index, owner, grouped, inventory, operation, diagnostics) : undefined;
+      routine = normalizeRoutine(grouped, fbdContext);
       operation.check(sourcePath);
       if (routine.rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0)) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
@@ -447,6 +471,8 @@ export async function loadExplodedPreviewRoutine(
     }
   } catch (error) {
     if (!(error instanceof PreviewOperationError)) throw error;
+    routine = undefined;
+    instructionContext = undefined;
     reportOperationFailure(error, sourcePath);
   } finally {
     operation.dispose();
@@ -454,14 +480,14 @@ export async function loadExplodedPreviewRoutine(
   for (const reference of references) if (!reference.dataType) {
     fail('UNRESOLVED_PREVIEW_REFERENCE', sourcePath, `Could not resolve ${reference.operand} in this routine.`);
   }
-  if (routine?.type === 'RLL') {
+  if (routine?.type === 'RLL' || routine?.type === 'FBD') {
     const types = new Map(references.map(reference => [reference.operand, reference.dataType]));
     const rll: RLLResolutionContext = {
       softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine),
       lookupOperandType: operand => types.get(operand) ?? (systemBooleanOperand.test(operand) ? 'BOOL' : undefined),
     };
     instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };
-    bindRoutineInstructions(routine, getRLLResolutionContext(instructionContext));
+    if (routine.type === 'RLL') bindRoutineInstructions(routine, getRLLResolutionContext(instructionContext));
   }
   return { ...paths, routine, structuredText, instructionContext, diagnostics, references };
 }

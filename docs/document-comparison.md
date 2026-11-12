@@ -77,6 +77,60 @@ Release evidence combines the [parser corpus gate](exploded-preview-corpus.md)
 and [comparison corpus gate](exploded-preview-corpus.md#two-revision-comparison-gate),
 plus package and browser checks recorded in [parent #127](https://github.com/IOFabrik/ladder-visualizer/issues/127).
 
+## Selected preview routines
+
+For a bounded preview capture, index metadata with `indexExplodedPreview`, then
+load only the selected routine on each side with `loadExplodedPreviewRoutine`.
+`compareExplodedPreviewRoutines` compares those results through the same routine
+engine used by controller comparison. It does not construct project documents or
+scan other routines.
+
+```ts
+import {
+  compareExplodedPreviewRoutines,
+  indexExplodedPreview,
+  loadExplodedPreviewRoutine,
+  type VerifiedExplodedPreviewSource,
+} from 'ladder-visualizer';
+
+async function compareSelected(
+  previous: VerifiedExplodedPreviewSource,
+  current: VerifiedExplodedPreviewSource,
+  previousPath: string,
+  currentPath: string,
+) {
+  const previousIndex = await indexExplodedPreview(previous);
+  const currentIndex = await indexExplodedPreview(current);
+  const before = await loadExplodedPreviewRoutine(previous, previousIndex, previousPath);
+  const after = await loadExplodedPreviewRoutine(current, currentIndex, currentPath);
+  return compareExplodedPreviewRoutines(
+    { kind: 'loaded', result: before },
+    { kind: 'loaded', result: after },
+  );
+}
+```
+
+The caller authenticates both complete bounded inventories before supplying
+`VerifiedExplodedPreviewSource`. The caller also matches the selected owner scope
+and routine by their existing names. A missing capture or failed load is
+`{ kind: 'unavailable' }`. Use `{ kind: 'absent' }` only when a verified usable
+index proves that this selected routine is absent. It does not represent a
+missing ACD or an unavailable inventory.
+
+`available: true` with an empty `routineDiffs` array means this selected routine
+has zero supported changes. Uninspected routines remain uninspected. Unsupported
+or unavailable bodies return `available: false`, with no invented additions or
+removals. Each loaded side retains its own instruction context, source paths and
+diagnostics. Usable partial results retain their notices and compare only the
+supported normalized fields.
+
+Selected FBD loading uses the existing normalized FBD semantics. Referenced Block
+operands need a compact `readXmlDeclarationSchema` projection containing member
+names, types and order without scalar values. Shared owner projections contain
+only the selected declaration and its ancestors. A source without this optional
+hook retains unresolved Block placeholders and explicit coverage diagnostics;
+it does not transfer complete declaration value bodies to recover the schema.
+
 ## Typed changes and original source
 
 `comparison.typed` contains the controller comparison when both revisions supply

@@ -26,6 +26,12 @@ export interface VerifiedExplodedPreviewSource {
   readXmlMetadata?(path: string, selectedPaths: readonly string[], maxBytes: number): Promise<Uint8Array>;
   /** Optionally return a bounded module schema projection without text, I/O values, or scalar array elements. */
   readXmlSchema?(path: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Optionally return the selected declaration's bounded member schema. The
+   * projection retains names, types and ordering without scalar values or text.
+   * Shared owner files include only the named declaration and its ancestors.
+   */
+  readXmlDeclarationSchema?(path: string, kind: 'tag' | 'parameter' | 'localTag', name: string, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ExplodedPreviewRoutineEntry {
