@@ -125,6 +125,7 @@ async function readMetadata(
   const chunkSize = stopAt !== undefined ? 256 : 16 * 1024;
   const end = stopAt !== undefined ? Math.min(entry.sizeBytes, maxHeaderBytes) : entry.sizeBytes;
   const selected = new Map<string, Attributes[]>(['', ...paths].map(path => [path, []]));
+  const declarationOwner = (root === 'Program' || root === 'AddOnInstructionDefinition') && paths.some(path => path in ownerDeclarations);
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const parser = new SaxesParser({ xmlns: true });
   const stack: string[] = [];
@@ -141,6 +142,14 @@ async function readMetadata(
     operation.chargeNodes(1, entry.path);
     if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
     if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
+    if (declarationOwner && stack.length === 1 && (ownerDeclarationElements.has(tag.local) && tag.uri
+      || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))) {
+      throw new Error('The owner contains declaration content that cannot be read. Inspect its original file.');
+    }
+    if (declarationOwner && stack.length === 2) {
+      const element = ownerDeclarationElements.get(stack[1]);
+      if (element && (tag.uri || tag.local !== element)) throw new Error('The declaration collection cannot be read. Inspect its original file.');
+    }
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
     const attributes = Object.freeze(Object.fromEntries(Object.values(tag.attributes)
@@ -177,6 +186,13 @@ async function readMetadata(
     stack.pop();
     attributeStack.pop();
   });
+  const declarationText = (text: string) => {
+    if (declarationOwner && stack.length === 2 && ownerDeclarationElements.has(stack[1]) && text.replace(/[ \t\r\n]/g, '')) {
+      throw new Error('The declaration collection contains unreadable text. Inspect its original file.');
+    }
+  };
+  parser.on('text', declarationText);
+  parser.on('cdata', declarationText);
   try {
     if (readProjection && stopAt === undefined && paths.length > 0) {
       parser.write(decoder.decode(await readProjection(entry, paths, maxMetadataProjectionBytes))).close();
@@ -219,6 +235,7 @@ const ownerDeclarations = {
   'Parameters/Parameter': 'parameter',
   'LocalTags/LocalTag': 'localTag',
 } as const;
+const ownerDeclarationElements = new Map(Object.keys(ownerDeclarations).map(path => path.split('/') as [string, string]));
 const moduleTagPaths = ['Communications/ConfigTag', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'];
 const moduleMetadataPaths = ['Ports/Port', ...moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)])];
 
