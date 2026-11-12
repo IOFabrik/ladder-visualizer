@@ -188,6 +188,58 @@ bodies. Their originals remain accessible. Owner definition headers, task
 schedules, and module properties belong to the separate property comparison
 capability.
 
+## Selected preview project properties
+
+Property-capable indexes expose `propertyEntries` for controller, program, AOI,
+task, and module definitions. Each entry retains its kind, name, actual captured
+source file, and indexed root attributes. The field is optional for older index
+consumers. A missing field does not prove that any definition is absent.
+
+`loadExplodedPreviewProperties(source, index, entry)` returns the canonical entry,
+actual `sourcePath`, diagnostics, and a discriminated property model. Controller,
+program, and AOI models use `NormalizedControllerProperties`,
+`NormalizedProgramProperties`, and `NormalizedAOIProperties`. These types exclude
+project, declaration, default, and routine collections. Task and module models
+retain their existing normalized fields. Shared header normalizers also serve
+the eager parser, so selected loading does not construct empty project models.
+
+The optional `readXmlProperties(path, kind, maxBytes)` source bridge is required.
+Every response is bounded to 8 MiB and contains only these property subtrees:
+
+- Controller: outer `RSLogix5000Content` attributes, `Controller` attributes,
+  and the controller `Description` subtree.
+- Program: root attributes and `Description`.
+- AOI: root attributes, `Description`, `RevisionNote`, and `AdditionalHelpText`.
+- Task: root attributes, `Description`, `EventInfo` attributes, and ordered
+  `ScheduledPrograms/ScheduledProgram` headers.
+- Module: root attributes, `Description`, `EKey`, port and bus headers, connection
+  headers, and `InputTag` and `OutputTag` data type attributes.
+
+Documentation subtrees retain their existing text and localized forms. Module
+I/O values, raw configuration bodies, declarations, defaults, and routines are
+excluded. Unsupported configuration remains in the captured original. A missing
+bridge never triggers a complete-owner read. Missing, namespaced, or ambiguous
+owner identity keeps typed properties unavailable while preserving originals.
+
+`compareExplodedPreviewProperties(previous, current)` uses explicit `loaded`,
+`absent`, and `unavailable` sides. Its `propertyDiffs` contain a definition kind
+and the existing supported property changes. Each result retains both loaded
+models and their independent notices. An available empty result applies only to
+the selected definition. It never establishes project equivalence.
+
+Program and task results retain assignment context from indexed headers and
+schedules. `assignmentContext.available` means that the required metadata is
+usable. Inconsistent assignments keep their `INCONSISTENT_TASK_ASSIGNMENT`
+notices. Unavailable metadata keeps its own notice. Task schedule order remains
+comparable. Program `executingTaskName` changes are suppressed only when both
+exported schedules uniquely establish ownership, matching the existing engine.
+The comparison owns this rule; a viewer does not filter supported property rows.
+
+Controller name edits retain the existing controller-property behavior. Program,
+AOI, task, and module matching uses existing names without rename inference.
+Captured file locations remain original references. Projection positions are
+not original-file positions, and complete originals require a separate read.
+
 ## Typed changes and original source
 
 `comparison.typed` contains the controller comparison when both revisions supply

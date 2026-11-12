@@ -12,6 +12,14 @@ export interface ExplodedPreviewByteRange {
   readonly length: number;
 }
 
+export type ExplodedPreviewPropertyKind = 'controller' | 'program' | 'aoi' | 'task' | 'module';
+export interface ExplodedPreviewPropertyEntry {
+  readonly kind: ExplodedPreviewPropertyKind;
+  readonly name: string;
+  readonly sourcePath: string;
+  readonly attributes: Readonly<Record<string, string>>;
+}
+
 /** Adapter over one immutable, already verified v2 preview revision. */
 export interface VerifiedExplodedPreviewSource {
   readonly entries: readonly PreviewSourceEntry[];
@@ -38,6 +46,8 @@ export interface VerifiedExplodedPreviewSource {
    * Complete owning originals are read separately when explicitly requested.
    */
   readXmlDeclaration?(path: string, kind: 'tag' | 'localTag' | 'parameter', name: string, maxBytes: number): Promise<Uint8Array>;
+  /** Return only the selected definition's supported property subtrees, excluding declarations and value bodies. */
+  readXmlProperties?(path: string, kind: ExplodedPreviewPropertyKind, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ExplodedPreviewRoutineEntry {
@@ -94,6 +104,8 @@ export interface ExplodedPreviewIndex {
   readonly unscheduledPrograms: readonly ExplodedPreviewOwner[];
   readonly aois: readonly ExplodedPreviewOwner[];
   readonly declarations: readonly ExplodedPreviewDeclaration[];
+  /** Missing on older indexes; absence of this field never proves an entity absent. */
+  readonly propertyEntries?: readonly ExplodedPreviewPropertyEntry[];
   readonly diagnostics: readonly PreviewDiagnostic[];
 }
 
@@ -244,6 +256,7 @@ export async function indexExplodedPreview(
   const programs: ExplodedPreviewOwner[] = [];
   const aois: ExplodedPreviewOwner[] = [];
   const declarations: ExplodedPreviewDeclaration[] = [];
+  const propertyEntries: ExplodedPreviewPropertyEntry[] = [];
   let available = false;
   let controllerName: string | undefined, softwareRevision: string | undefined, processorType: string | undefined;
   const report = (code: string, path: string, message: string) => { diagnostics.push({ code, path, message }); };
@@ -252,7 +265,7 @@ export async function indexExplodedPreview(
     return Object.freeze({
       available, controllerName, softwareRevision, processorType, tasks: Object.freeze(tasks), programs: Object.freeze(programs), aois: Object.freeze(aois),
       unscheduledPrograms: Object.freeze(programs.filter(program => !scheduled.has(program.name.toUpperCase()))),
-      declarations: Object.freeze(declarations), diagnostics: Object.freeze(diagnostics.sort((left, right) =>
+      declarations: Object.freeze(declarations), propertyEntries: Object.freeze(propertyEntries), diagnostics: Object.freeze(diagnostics.sort((left, right) =>
         compareProducerNames(left.path, right.path) || compareProducerNames(left.code, right.code)).map(issue => Object.freeze(issue))),
     });
   };
@@ -353,6 +366,7 @@ export async function indexExplodedPreview(
     controllerName = controller.Name || attributes?.TargetName;
     softwareRevision = attributes?.SoftwareRevision;
     processorType = controller.ProcessorType;
+    propertyEntries.push(Object.freeze({ kind: 'controller', name: controllerName || 'Controller', sourcePath: skeleton.path, attributes: controller }));
 
     const metadataFiles = files.filter(entry => entry.role === 'descriptor'
       || entry.role === 'routine' || entry.collection === 'Tasks' || entry.collection === 'Tags' || entry.collection === 'DataTypes' || entry.collection === 'Modules');
@@ -383,14 +397,17 @@ export async function indexExplodedPreview(
         const group = ownerGroups.get(entry.owner.directory) ?? [];
         group.push(entry);
         ownerGroups.set(entry.owner.directory, group);
-      } else if (entry.collection === 'Tasks' && attributes?.Name) {
+      } else if (entry.collection === 'Tasks') {
+        propertyEntries.push(Object.freeze({ kind: 'task', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}) }));
         const schedules = byPath.get(entry.path)?.get('ScheduledPrograms/ScheduledProgram') ?? [];
-        tasks.push(Object.freeze({ name: attributes.Name, sourcePath: entry.path,
+        if (schedules.some(row => !row.Name)) report('UNAVAILABLE_PREVIEW_TASK_CONTEXT', entry.path, 'A scheduled program has no available exported name. Task assignment metadata cannot establish unique ownership.');
+        if (attributes?.Name) tasks.push(Object.freeze({ name: attributes.Name, sourcePath: entry.path,
           scheduledPrograms: Object.freeze(schedules.map(row => row.Name).filter(Boolean)) }));
       } else if ((entry.collection === 'Tags' || entry.collection === 'DataTypes') && attributes) {
         const item = declaration(attributes, entry.collection === 'Tags' ? 'tag' : 'dataType', entry.path);
         if (item) declarations.push(item);
       } else if (entry.collection === 'Modules') {
+        propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}) }));
         const module = byPath.get(entry.path);
         if (module?.moduleAddressIssue) report(module.moduleAddressIssue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
         declarations.push(...(module?.moduleTags ?? []));
@@ -410,6 +427,7 @@ export async function indexExplodedPreview(
       const nameAvailable = !!attributes?.Name;
       const owner = { kind, name: attributes?.Name || stem(descriptor.path), nameAvailable, sourcePath: descriptor.path };
       if (!nameAvailable) report('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', descriptor.path, 'The owner requires a declared logical name. Its physical filename is only a navigation label.');
+      propertyEntries.push(Object.freeze({ kind: owner.kind, name: owner.name, sourcePath: owner.sourcePath, attributes: attributes ?? Object.freeze({}) }));
       const routines = entries.filter(entry => entry.role === 'routine').map(entry => {
         const attributes = rootAttributes(entry);
         const type = routineTypes.has(attributes?.Type ?? '') ? attributes!.Type as NormalizedRoutineType : 'Typeless';

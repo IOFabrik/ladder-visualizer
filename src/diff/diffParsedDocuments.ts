@@ -110,16 +110,9 @@ export function diffParsedDocuments(
     }
     const model = document.resources.find(resource => resource.kind === 'controller')?.data;
     if (!model) return undefined;
-    for (const program of model.programs) {
-      if (program.executingTaskName === undefined || model.tasks.length === 0) continue;
-      const assignments = model.tasks.flatMap(task => task.scheduledProgramNames
-        .filter(name => name === program.name).map(() => task.name));
-      if (assignments.length !== 1 || assignments[0] !== program.executingTaskName ||
-        model.programs.filter(item => item.name === program.name).length !== 1 ||
-        model.tasks.filter(task => task.name === program.executingTaskName).length !== 1) {
-        limits.push({ code: 'INCONSISTENT_TASK_ASSIGNMENT', revision: side,
-          message: `Program ${program.name} declares task ${program.executingTaskName}; its exported schedule does not uniquely agree.` });
-      }
+    for (const program of inconsistentTaskAssignments(model.programs, model.tasks)) {
+      limits.push({ code: 'INCONSISTENT_TASK_ASSIGNMENT', revision: side,
+        message: `Program ${program.name} declares task ${program.executingTaskName}; its exported schedule does not uniquely agree.` });
     }
     return model;
   }
@@ -163,3 +156,4 @@ export function diffParsedDocuments(
   }
   return { typed, coverage: { typed: typed ? 'available' : 'unavailable', complete: false, limits } };
 }
+import { inconsistentTaskAssignments } from './taskAssignments';

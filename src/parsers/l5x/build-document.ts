@@ -27,6 +27,7 @@ import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-documen
 import type { DecodedXml } from './read-xml';
 import { parseSFCRoutineSources, type SFCRoutineSourceResolver } from './l5x-sfc-source';
 import { readConfigurationData } from './l5x-configuration';
+import { collectPropertyNumericWarnings } from './l5x-property-warnings';
 import { finalizeController } from '../aoi-registration';
 import {
   checkParseExecution,
@@ -592,21 +593,7 @@ function collectTaskWarnings(
   rawTasks.forEach((task, taskIndex) => {
     const taskName = task['@_Name'];
     const taskPath = `/RSLogix5000Content/Controller[1]/Tasks[1]/Task[${taskIndex + 1}]`;
-    const numericAttributes = [
-      ['Rate', task['@_Rate']],
-      ['Watchdog', task['@_Watchdog']],
-    ] as const;
-    numericAttributes.forEach(([attribute, value]) => {
-      if (value !== undefined && !Number.isSafeInteger(Number(value))) {
-        warnings.push(createParseWarning(
-          `Task ${taskName} has ${attribute} outside the normalized safe-integer range. The source representation was preserved.`,
-          {
-            code: 'UNSUPPORTED_L5X_TASK_NUMERIC_VALUE',
-            location: { path: `${taskPath}/@${attribute}` },
-          }
-        ));
-      }
-    });
+    warnings.push(...collectPropertyNumericWarnings('task', task, taskPath));
     const scheduled = ensureArray(task.ScheduledPrograms?.ScheduledProgram);
     const seen = new Set<string>();
     const scheduledNames = new Set<string>();
@@ -694,23 +681,7 @@ function collectUnsupportedProgramNumericWarnings(xml: L5XContent): ParseWarning
   ensureArray(xml.RSLogix5000Content.Controller.Programs?.Program).forEach(
     (program, programIndex) => {
       const programPath = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]`;
-      const numericAttributes = [
-        ['InitialStepIndex', program['@_InitialStepIndex']],
-        ['EquipmentId', program['@_EquipmentId']],
-        ['LastScanTime', program['@_LastScanTime']],
-        ['MaxScanTime', program['@_MaxScanTime']],
-      ] as const;
-      numericAttributes.forEach(([attribute, value]) => {
-        if (value !== undefined && !Number.isSafeInteger(Number(value))) {
-          warnings.push(createParseWarning(
-            `Program ${program['@_Name']} has ${attribute} outside the normalized safe-integer range. The source representation was preserved.`,
-            {
-              code: 'UNSUPPORTED_L5X_PROGRAM_NUMERIC_VALUE',
-              location: { path: `${programPath}/@${attribute}` },
-            }
-          ));
-        }
-      });
+      warnings.push(...collectPropertyNumericWarnings('program', program, programPath));
     }
   );
   return warnings;

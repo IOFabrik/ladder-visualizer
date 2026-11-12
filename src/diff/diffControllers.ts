@@ -34,6 +34,7 @@ import type {
   STLine,
   AOIParameter,
   AOILocalTag,
+  NormalizedControllerProperties,
 } from '../types';
 
 import type {
@@ -57,6 +58,7 @@ import type {
 
 import { diffFBD } from './diffFBD';
 import { diffTasks } from './diffTasks';
+import { taskOwnsProgramDeclaration } from './taskAssignments';
 
 import { matchByKey, diffProperties, valuesEqual } from './matching';
 
@@ -111,9 +113,9 @@ const CONTROLLER_PROPS = [
   'createdDate', 'modifiedDate', 'vendor', 'sourceFormat',
 ];
 
-function diffControllerInfo(
-  oldCtrl: NormalizedController,
-  newCtrl: NormalizedController,
+export function diffControllerInfo(
+  oldCtrl: NormalizedControllerProperties,
+  newCtrl: NormalizedControllerProperties,
 ): ControllerInfoDiff {
   const changes = diffProperties(
     oldCtrl as unknown as Record<string, unknown>,
@@ -127,7 +129,7 @@ function diffControllerInfo(
 // Programs
 // ============================================================================
 
-const PROGRAM_PROPS = [
+export const PROGRAM_PROPS = [
   'uid', 'parentUid', 'useAsFolder', 'programType', 'description',
   'mainRoutineName', 'preStateRoutineName', 'faultRoutineName', 'executingTaskName',
   'testEdits', 'verified', 'editsExist', 'disabled', 'initialStepIndex', 'initialState',
@@ -141,21 +143,6 @@ const PROGRAM_PARAMETER_PROPS = [
   'radix', 'required', 'visible', 'constant', 'externalAccess', 'verified',
   'description', 'comments', 'defaultData',
 ];
-
-/** Only an unambiguous, matching declaration is context for its task schedule. */
-function taskOwnsProgramDeclaration(
-  program: NormalizedProgram,
-  programs: NormalizedProgram[],
-  tasks: NormalizedTask[],
-): boolean {
-  if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
-    return false;
-  }
-  const references = tasks.flatMap((task) => task.scheduledProgramNames
-    .filter((name) => name === program.name).map(() => task));
-  return references.length === 1 && references[0].name === program.executingTaskName &&
-    tasks.filter((task) => task.name === program.executingTaskName).length === 1;
-}
 
 function diffPrograms(
   oldPrograms: NormalizedProgram[],
@@ -785,7 +772,7 @@ function diffDataTypeMembers(
 // AOIs
 // ============================================================================
 
-const AOI_PROPS = [
+export const AOI_PROPS = [
   'description', 'revision', 'revisionExtension', 'vendor', 'class',
   'executePrescan', 'executePostscan', 'executeEnableInFalse',
   'revisionNote', 'helpText',
@@ -910,7 +897,7 @@ const MODULE_PROPS = [
   'safetyEnabled', 'eKeyState',
 ];
 
-function diffModules(
+export function diffModules(
   oldModules: NormalizedModule[],
   newModules: NormalizedModule[],
 ): ModuleDiff[] {

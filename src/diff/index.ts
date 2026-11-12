@@ -18,6 +18,10 @@ export { diffDocuments } from './diffDocuments';
 export { compareExplodedPreviews } from './compareExplodedPreviews';
 export { compareExplodedPreviewRoutines } from './compareExplodedPreviewRoutines';
 export { compareExplodedPreviewDeclarations } from './compareExplodedPreviewDeclarations';
+export { compareExplodedPreviewProperties } from './compareExplodedPreviewProperties';
+export type {
+  ExplodedPreviewPropertyComparison, ExplodedPreviewPropertyComparisonSide, ExplodedPreviewPropertyCoverage, ExplodedPreviewPropertyDiff, ExplodedPreviewPropertyDifference,
+} from './compareExplodedPreviewProperties';
 export type {
   ExplodedPreviewDeclarationComparison, ExplodedPreviewDeclarationComparisonSide, ExplodedPreviewDeclarationCoverage, ExplodedPreviewDeclarationDiff,
 } from './compareExplodedPreviewDeclarations';

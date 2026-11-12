@@ -121,6 +121,7 @@ export { indexExplodedPreview } from './exploded-preview/index-exploded-preview'
 export type {
   ExplodedPreviewByteRange, VerifiedExplodedPreviewSource, ExplodedPreviewIndex, IndexExplodedPreviewOptions,
   ExplodedPreviewRoutineEntry, ExplodedPreviewOwner, ExplodedPreviewTask, ExplodedPreviewDeclaration,
+  ExplodedPreviewPropertyEntry, ExplodedPreviewPropertyKind,
 } from './exploded-preview/index-exploded-preview';
 
 export { loadExplodedPreviewRoutine } from './exploded-preview/load-exploded-preview-routine';
@@ -132,3 +133,8 @@ export { loadExplodedPreviewDeclaration } from './exploded-preview/load-exploded
 export type {
   ExplodedPreviewDeclarationModel, ExplodedPreviewDeclarationResult, LoadExplodedPreviewDeclarationOptions,
 } from './exploded-preview/load-exploded-preview-declaration';
+
+export { loadExplodedPreviewProperties } from './exploded-preview/load-exploded-preview-properties';
+export type {
+  ExplodedPreviewPropertyModel, ExplodedPreviewPropertyResult, ExplodedPreviewTaskAssignmentContext, LoadExplodedPreviewPropertiesOptions,
+} from './exploded-preview/load-exploded-preview-properties';
