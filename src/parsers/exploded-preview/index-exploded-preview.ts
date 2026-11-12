@@ -47,6 +47,8 @@ export interface ExplodedPreviewRoutineEntry {
 export interface ExplodedPreviewOwner {
   readonly kind: 'program' | 'aoi';
   readonly name: string;
+  /** False when name is only a physical navigation fallback or is ambiguous in this owner kind. */
+  readonly nameAvailable?: boolean;
   readonly sourcePath: string;
   readonly routines: readonly ExplodedPreviewRoutineEntry[];
 }
@@ -132,7 +134,7 @@ async function readMetadata(
   parser.on('opentag', tag => {
     operation.chargeNodes(1, entry.path);
     if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
-    if (stack.length === 0 && tag.local !== root) throw new Error(`Expected a ${root} XML element.`);
+    if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
     const attributes = Object.freeze(Object.fromEntries(Object.values(tag.attributes)
@@ -389,7 +391,9 @@ export async function indexExplodedPreview(
         continue;
       }
       const attributes = rootAttributes(descriptor);
-      const owner = { kind, name: attributes?.Name || stem(descriptor.path), sourcePath: descriptor.path };
+      const nameAvailable = !!attributes?.Name;
+      const owner = { kind, name: attributes?.Name || stem(descriptor.path), nameAvailable, sourcePath: descriptor.path };
+      if (!nameAvailable) report('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', descriptor.path, 'The owner requires a declared logical name. Its physical filename is only a navigation label.');
       const routines = entries.filter(entry => entry.role === 'routine').map(entry => {
         const attributes = rootAttributes(entry);
         const type = routineTypes.has(attributes?.Type ?? '') ? attributes!.Type as NormalizedRoutineType : 'Typeless';
@@ -450,6 +454,22 @@ export async function indexExplodedPreview(
         }
       }
       (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries) }));
+    }
+    for (const owners of [programs, aois]) {
+      const ordered = owners.map((owner, index) => ({ owner, index })).filter(item => item.owner.nameAvailable)
+        .sort((left, right) => compareProducerNames(left.owner.name, right.owner.name));
+      const ambiguous = new Set<number>();
+      for (let index = 1; index < ordered.length; index++) {
+        if (compareProducerNames(ordered[index - 1].owner.name, ordered[index].owner.name) === 0) {
+          ambiguous.add(ordered[index - 1].index);
+          ambiguous.add(ordered[index].index);
+        }
+      }
+      for (const index of ambiguous) {
+        const owner = owners[index];
+        owners[index] = Object.freeze({ ...owner, nameAvailable: false });
+        report('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', owner.sourcePath, 'The declared owner name is ambiguous in this owner kind. Inspect its original file.');
+      }
     }
     const moduleNames = new Map<string, ExplodedPreviewDeclaration[]>();
     for (const item of declarations.filter(item => item.moduleTag)) {

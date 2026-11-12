@@ -325,6 +325,10 @@ export async function loadExplodedPreviewRoutine(
     fail('UNKNOWN_PREVIEW_ROUTINE', '', 'The selected routine is absent from the preview index.');
     return { ...paths, diagnostics, references };
   }
+  if (owner.nameAvailable === false) {
+    fail('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', owner.sourcePath, 'The selected routine requires an unambiguous declared owner name. Inspect its original file.');
+    return { ...paths, diagnostics, references };
+  }
   const { sourcePath, type } = selected;
   if (type !== 'RLL' && type !== 'ST' && type !== 'FBD') {
     fail('UNSUPPORTED_PREVIEW_ROUTINE', sourcePath, 'A graphical preview is unavailable for this routine.');

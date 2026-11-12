@@ -117,6 +117,12 @@ and routine by their existing names. A missing capture or failed load is
 index proves that this selected routine is absent. It does not represent a
 missing ACD or an unavailable inventory.
 
+An indexed owner's `nameAvailable` is false when its descriptor has no usable
+logical name or that name is ambiguous within the owner kind. Its physical
+filename remains a navigation label. Selected loading then returns no routine
+model and retains an owner-identity diagnostic. Index diagnostics also prevent
+an omitted identity from establishing a supported addition or removal.
+
 `available: true` with an empty `routineDiffs` array means this selected routine
 has zero supported changes. Uninspected routines remain uninspected. Unsupported
 or unavailable bodies return `available: false`, with no invented additions or
