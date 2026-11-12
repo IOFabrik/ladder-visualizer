@@ -1,11 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { loadExplodedPreviewDeclaration } from '../../src';
+import { compareExplodedPreviewDeclarations, loadExplodedPreviewDeclaration } from '../../src';
 import { indexed, ownerPath, root } from './selected-declaration-fixtures';
 
 const value = '<DataValue DataType="DINT" Value="42"/>';
 const tag = `<Tag Name="Value" DataType="DINT"><Data Format="Decorated">${value}</Data></Tag>`;
 
 describe('selected declaration owner identity evidence', () => {
+  it.each(['controller tag', 'program parameter'] as const)('does not classify an omitted anonymous %s as a supported addition', async family => {
+    const parameter = (name: string) => `<Parameter${name} DataType="DINT" Usage="Input"><DefaultData Format="Decorated">${value}</DefaultData></Parameter>`;
+    const previous = family === 'controller tag'
+      ? await indexed({ [`${root}/Tags/Other.xml`]: tag.replace(' Name="Value"', '') })
+      : await indexed({ [ownerPath('P')]: `<Program Name="P"><Parameters>${parameter('')}</Parameters></Program>` });
+    const current = family === 'controller tag'
+      ? await indexed({ [`${root}/Tags/Value.xml`]: tag })
+      : await indexed({ [ownerPath('P')]: `<Program Name="P"><Parameters>${parameter(' Name="Value"')}</Parameters></Program>` });
+    const selected = current.index.declarations.find(item => item.name === 'Value')!;
+    const owners = previous.index.programs.filter(owner => owner.name === 'P');
+    const hasOriginal = previous.source.entries.some(entry => entry.path === selected.sourcePath);
+    const describedOriginal = selected.inline || previous.index.declarations.some(entry => entry.sourcePath === selected.sourcePath);
+    const admittedAbsent = previous.index.diagnostics.length === 0 && (selected.scope === 'controller' || owners.length === 1)
+      && (!hasOriginal || describedOriginal);
+    const loaded = await loadExplodedPreviewDeclaration(current.source, current.index, selected);
+    expect(loaded.model).toBeDefined();
+    const result = compareExplodedPreviewDeclarations({ kind: admittedAbsent ? 'absent' : 'unavailable' }, { kind: 'loaded', result: loaded });
+    expect(result.available).toBe(false);
+    expect(result.declarationDiffs).toEqual([]);
+    expect(previous.index.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY' }));
+    expect(previous.reads).toEqual([]);
+    expect(previous.projections).toEqual([]);
+  });
+
   it.each(['', ' Name=""', ' Name="   "', ' xmlns="urn:other" Name="P"'])(
     'does not load detached program tag values under owner metadata %s', async attributes => {
       const path = `${root}/Programs/P/Tags/Value.xml`;
