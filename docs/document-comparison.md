@@ -117,6 +117,12 @@ and routine by their existing names. A missing capture or failed load is
 index proves that this selected routine is absent. It does not represent a
 missing ACD or an unavailable inventory.
 
+An indexed owner's `nameAvailable` is false when its descriptor has no usable
+logical name or that name is ambiguous within the owner kind. Its physical
+filename remains a navigation label. Selected loading then returns no routine
+model and retains an owner-identity diagnostic. Index diagnostics also prevent
+an omitted identity from establishing a supported addition or removal.
+
 `available: true` with an empty `routineDiffs` array means this selected routine
 has zero supported changes. Uninspected routines remain uninspected. Unsupported
 or unavailable bodies return `available: false`, with no invented additions or
@@ -158,6 +164,9 @@ drive existing AOI comparison summaries. Values, defaults, decorated and force
 data, flags, descriptions, comments, and member changes retain existing engine
 semantics. Matching uses the existing name within the same declaration kind,
 scope, and owner name; file locations are original references, not match keys.
+Owner-scoped loading requires a declared, unambiguous owner name. An unavailable
+owner keeps its original source path and diagnostic, with no model, owner name,
+value-body read, or shared-owner projection.
 
 `available: true` with no declaration diffs means zero supported changes for the
 selected item. A missing model or unusable side produces no invented typed

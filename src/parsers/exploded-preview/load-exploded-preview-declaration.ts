@@ -88,8 +88,12 @@ export async function loadExplodedPreviewDeclaration(
   const sourcePath = declaration.sourcePath;
   const owners = declaration.scope === 'controller' ? [] : [...index.programs, ...index.aois].filter(owner =>
     owner.sourcePath === declaration.ownerPath && owner.kind === declaration.scope);
-  const ownerName = owners.length === 1 ? owners[0].name : undefined;
+  const ownerName = owners.length === 1 && owners[0].nameAvailable !== false ? owners[0].name : undefined;
   const result = { declaration, sourcePath, ownerName, diagnostics };
+  if (owners.length === 1 && owners[0].nameAvailable === false) {
+    fail('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', owners[0].sourcePath, 'The selected declaration requires an unambiguous declared owner name. Inspect its original file.');
+    return result;
+  }
   if (declaration.moduleTag || declaration.scope !== 'controller' && owners.length !== 1
     || declaration.kind === 'dataType' && declaration.scope !== 'controller'
     || declaration.scope === 'controller' && declaration.kind !== 'tag' && declaration.kind !== 'dataType'
