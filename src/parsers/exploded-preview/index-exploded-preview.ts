@@ -153,6 +153,12 @@ async function readMetadata(
     operation.chargeNodes(1, entry.path);
     if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
     if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
+    if (root === 'Task' && paths.includes('ScheduledPrograms/ScheduledProgram') && stack.length) {
+      const parentPath = stack.slice(1).join('/');
+      if (stack.length === 1 && (tag.local === 'ScheduledPrograms' && tag.uri || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))
+        || parentPath === 'ScheduledPrograms' && (tag.local !== 'ScheduledProgram' || tag.uri)
+        || parentPath === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unsupported content.');
+    }
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
     const attributes = Object.freeze(Object.fromEntries(Object.values(tag.attributes)
@@ -189,6 +195,13 @@ async function readMetadata(
     stack.pop();
     attributeStack.pop();
   });
+  const scheduleText = (text: string) => {
+    if (root !== 'Task' || !paths.includes('ScheduledPrograms/ScheduledProgram') || !stack.length || !/[^ \t\r\n]/.test(text)) return;
+    const path = stack.slice(1).join('/');
+    if (!path || path === 'ScheduledPrograms' || path === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unavailable text.');
+  };
+  parser.on('text', scheduleText);
+  parser.on('cdata', scheduleText);
   try {
     if (readProjection && stopAt === undefined && paths.length > 0) {
       parser.write(decoder.decode(await readProjection(entry, paths, maxMetadataProjectionBytes))).close();
