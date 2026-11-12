@@ -248,7 +248,7 @@ function normalizeDataTypes(dataTypes: L5XDataTypes | undefined): NormalizedData
   return types.map((dt) => normalizeDataType(dt, usage));
 }
 
-function normalizeDataType(dt: L5XDataType, usage?: DataTypeUsage): NormalizedDataType {
+export function normalizeDataType(dt: L5XDataType, usage?: DataTypeUsage): NormalizedDataType {
   const classMap: Record<string, DataTypeClass> = {
     User: 'User',
     ProductDefined: 'BuiltIn',
@@ -578,7 +578,7 @@ function normalizeProgramTags(
   return tagArray.map((tag) => normalizeTag(tag, 'Program', programName));
 }
 
-function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string): NormalizedTag {
+export function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string): NormalizedTag {
   const tagTypeMap: Record<string, NormalizedTagType> = {
     Base: 'Base',
     Alias: 'Alias',
@@ -901,7 +901,7 @@ function normalizeProgram(
   };
 }
 
-function normalizeProgramLocalTags(
+export function normalizeProgramLocalTags(
   tags: L5XLocalTag | L5XLocalTag[] | undefined,
   programName: string
 ): NormalizedProgramLocalTag[] {
@@ -938,7 +938,7 @@ function normalizeProgramLocalTags(
   }));
 }
 
-function normalizeProgramParameters(
+export function normalizeProgramParameters(
   parameters: L5XParameter | L5XParameter[] | undefined,
   programName: string
 ): NormalizedProgramParameter[] {
@@ -2235,7 +2235,7 @@ function normalizeAOIParameters(params: L5XParameter | L5XParameter[] | undefine
   return paramArray.map(normalizeAOIParameter);
 }
 
-function normalizeAOIParameter(param: L5XParameter): AOIParameter {
+export function normalizeAOIParameter(param: L5XParameter): AOIParameter {
   const usageMap: Record<string, AOIParameterUsage> = {
     Input: 'Input',
     Output: 'Output',
@@ -2265,7 +2265,7 @@ function normalizeAOILocalTags(tags: L5XLocalTag | L5XLocalTag[] | undefined): A
   return tagArray.map(normalizeAOILocalTag);
 }
 
-function normalizeAOILocalTag(tag: L5XLocalTag): AOILocalTag {
+export function normalizeAOILocalTag(tag: L5XLocalTag): AOILocalTag {
   return {
     name: tag['@_Name'],
     dataType: tag['@_DataType'],

@@ -32,6 +32,12 @@ export interface VerifiedExplodedPreviewSource {
    * Shared owner files include only the named declaration and its ancestors.
    */
   readXmlDeclarationSchema?(path: string, kind: 'tag' | 'parameter' | 'localTag', name: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Optionally return the original owner envelope with only the named inline
+   * declaration and its untouched value bodies, bounded by maxBytes.
+   * Complete owning originals are read separately when explicitly requested.
+   */
+  readXmlDeclaration?(path: string, kind: 'tag' | 'localTag' | 'parameter', name: string, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ExplodedPreviewRoutineEntry {

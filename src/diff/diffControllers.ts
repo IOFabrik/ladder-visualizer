@@ -32,6 +32,8 @@ import type {
   NormalizedAOI,
   NormalizedModule,
   STLine,
+  AOIParameter,
+  AOILocalTag,
 } from '../types';
 
 import type {
@@ -49,6 +51,8 @@ import type {
   DataTypeMemberDiff,
   AOIDiff,
   ModuleDiff,
+  AOIParameterDiff,
+  AOILocalTagDiff,
 } from './types';
 
 import { diffFBD } from './diffFBD';
@@ -260,7 +264,7 @@ function diffPrograms(
   return diffs;
 }
 
-function diffProgramParameters(
+export function diffProgramParameters(
   oldParameters: NormalizedProgramParameter[],
   newParameters: NormalizedProgramParameter[],
 ): ParameterDiff[] {
@@ -589,7 +593,7 @@ const TAG_PROPS = [
   'dimensions', 'constant', 'canForce', 'comments', 'forceData', 'data',
 ];
 
-function diffTags(
+export function diffTags(
   oldTags: NormalizedTag[],
   newTags: NormalizedTag[],
 ): TagDiff[] {
@@ -639,7 +643,7 @@ const PROGRAM_LOCAL_TAG_PROPS = [
   'comments', 'defaultData', 'defaultValue',
 ];
 
-function diffProgramLocalTags(
+export function diffProgramLocalTags(
   oldTags: NormalizedProgramLocalTag[],
   newTags: NormalizedProgramLocalTag[],
 ): ProgramLocalTagDiff[] {
@@ -684,7 +688,7 @@ const MEMBER_PROPS = [
   'description',
 ];
 
-function diffDataTypes(
+export function diffDataTypes(
   oldTypes: NormalizedDataType[],
   newTypes: NormalizedDataType[],
 ): DataTypeDiff[] {
@@ -797,6 +801,32 @@ const AOI_LOCAL_TAG_PROPS = [
   'defaultValue', 'defaultData',
 ];
 
+export function diffAOIParameters(previous: AOIParameter[], current: AOIParameter[]): AOIParameterDiff[] {
+  const { added, removed, matched } = matchByKey(previous, current, item => item.name);
+  const diffs: AOIParameterDiff[] = [
+    ...added.map(item => ({ name: item.name, kind: 'added' as const, newParameter: item })),
+    ...removed.map(item => ({ name: item.name, kind: 'removed' as const, oldParameter: item })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(oldItem as unknown as Record<string, unknown>, newItem as unknown as Record<string, unknown>, AOI_PARAMETER_PROPS);
+    if (propertyChanges.length) diffs.push({ name: oldItem.name, kind: 'modified', oldParameter: oldItem, newParameter: newItem, propertyChanges });
+  }
+  return diffs;
+}
+
+export function diffAOILocalTags(previous: AOILocalTag[], current: AOILocalTag[]): AOILocalTagDiff[] {
+  const { added, removed, matched } = matchByKey(previous, current, item => item.name);
+  const diffs: AOILocalTagDiff[] = [
+    ...added.map(item => ({ name: item.name, kind: 'added' as const, newTag: item })),
+    ...removed.map(item => ({ name: item.name, kind: 'removed' as const, oldTag: item })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(oldItem as unknown as Record<string, unknown>, newItem as unknown as Record<string, unknown>, AOI_LOCAL_TAG_PROPS);
+    if (propertyChanges.length) diffs.push({ name: oldItem.name, kind: 'modified', oldTag: oldItem, newTag: newItem, propertyChanges });
+  }
+  return diffs;
+}
+
 function diffAOIs(
   oldAOIs: NormalizedAOI[],
   newAOIs: NormalizedAOI[],
@@ -825,40 +855,21 @@ function diffAOIs(
     );
 
     // Compute parameter summary
-    const paramMatch = matchByKey(oldItem.parameters, newItem.parameters, (p) => p.name);
-    let paramModified = 0;
-    for (const { oldItem: oldP, newItem: newP } of paramMatch.matched) {
-      const pChanges = diffProperties(
-        oldP as unknown as Record<string, unknown>,
-        newP as unknown as Record<string, unknown>,
-        AOI_PARAMETER_PROPS,
-      );
-      if (pChanges.length > 0) paramModified++;
-    }
-
-    const localMatch = matchByKey(oldItem.localTags, newItem.localTags, (tag) => tag.name);
-    let localModified = 0;
-    for (const { oldItem: oldTag, newItem: newTag } of localMatch.matched) {
-      const localChanges = diffProperties(
-        oldTag as unknown as Record<string, unknown>,
-        newTag as unknown as Record<string, unknown>,
-        AOI_LOCAL_TAG_PROPS,
-      );
-      if (localChanges.length > 0) localModified++;
-    }
+    const parameterDiffs = diffAOIParameters(oldItem.parameters, newItem.parameters);
+    const localTagDiffs = diffAOILocalTags(oldItem.localTags, newItem.localTags);
 
     // Check routines within the AOI
     const routineDiffs = diffRoutines(oldItem.routines, newItem.routines);
 
     const paramSummary = {
-      added: paramMatch.added.length,
-      removed: paramMatch.removed.length,
-      modified: paramModified,
+      added: parameterDiffs.filter(item => item.kind === 'added').length,
+      removed: parameterDiffs.filter(item => item.kind === 'removed').length,
+      modified: parameterDiffs.filter(item => item.kind === 'modified').length,
     };
     const localTagSummary = {
-      added: localMatch.added.length,
-      removed: localMatch.removed.length,
-      modified: localModified,
+      added: localTagDiffs.filter(item => item.kind === 'added').length,
+      removed: localTagDiffs.filter(item => item.kind === 'removed').length,
+      modified: localTagDiffs.filter(item => item.kind === 'modified').length,
     };
 
     const hasChanges =

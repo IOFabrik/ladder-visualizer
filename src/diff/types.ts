@@ -23,6 +23,8 @@ import type {
   NormalizedAOI,
   NormalizedModule,
   NormalizedRoutineType,
+  AOIParameter,
+  AOILocalTag,
 } from '../types';
 
 // ============================================================================
@@ -243,6 +245,24 @@ export interface DataTypeDiff {
 // ============================================================================
 // AOI Diff
 // ============================================================================
+
+/** A selected AOI call-signature declaration, matched within its owning AOI. */
+export interface AOIParameterDiff {
+  name: string;
+  kind: ChangeKind;
+  propertyChanges?: PropertyChange[];
+  oldParameter?: AOIParameter;
+  newParameter?: AOIParameter;
+}
+
+/** A selected AOI local declaration, including its existing normalized defaults. */
+export interface AOILocalTagDiff {
+  name: string;
+  kind: ChangeKind;
+  propertyChanges?: PropertyChange[];
+  oldTag?: AOILocalTag;
+  newTag?: AOILocalTag;
+}
 
 /** A diff entry for an Add-On Instruction. */
 export interface AOIDiff {

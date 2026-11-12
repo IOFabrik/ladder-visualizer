@@ -17,6 +17,10 @@ export { diffControllers } from './diffControllers';
 export { diffDocuments } from './diffDocuments';
 export { compareExplodedPreviews } from './compareExplodedPreviews';
 export { compareExplodedPreviewRoutines } from './compareExplodedPreviewRoutines';
+export { compareExplodedPreviewDeclarations } from './compareExplodedPreviewDeclarations';
+export type {
+  ExplodedPreviewDeclarationComparison, ExplodedPreviewDeclarationComparisonSide, ExplodedPreviewDeclarationCoverage, ExplodedPreviewDeclarationDiff,
+} from './compareExplodedPreviewDeclarations';
 export type {
   ExplodedPreviewRoutineComparison, ExplodedPreviewRoutineComparisonSide, ExplodedPreviewRoutineCoverage,
 } from './compareExplodedPreviewRoutines';
@@ -49,6 +53,8 @@ export type {
   DataTypeMemberDiff,
   DataTypeDiff,
   AOIDiff,
+  AOIParameterDiff,
+  AOILocalTagDiff,
   ModuleDiff,
   L5XDiff,
   L5XDiffSummary,

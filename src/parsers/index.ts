@@ -127,3 +127,8 @@ export { loadExplodedPreviewRoutine } from './exploded-preview/load-exploded-pre
 export type {
   ExplodedPreviewRoutineReference, ExplodedPreviewRoutineResult, LoadExplodedPreviewRoutineOptions,
 } from './exploded-preview/load-exploded-preview-routine';
+
+export { loadExplodedPreviewDeclaration } from './exploded-preview/load-exploded-preview-declaration';
+export type {
+  ExplodedPreviewDeclarationModel, ExplodedPreviewDeclarationResult, LoadExplodedPreviewDeclarationOptions,
+} from './exploded-preview/load-exploded-preview-declaration';

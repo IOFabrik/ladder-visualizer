@@ -131,6 +131,50 @@ only the selected declaration and its ancestors. A source without this optional
 hook retains unresolved Block placeholders and explicit coverage diagnostics;
 it does not transfer complete declaration value bodies to recover the schema.
 
+## Selected preview declarations
+
+`loadExplodedPreviewDeclaration(source, index, selected)` loads one declaration
+selected from `index.declarations`. The result retains its canonical indexed
+declaration, actual owning `sourcePath`, `ownerName`, diagnostics, and a
+discriminated normalized `model`:
+
+- `tag` for controller and program tags;
+- `programParameter` and `programLocalTag` for program interfaces and locals;
+- `aoiParameter` and `aoiLocalTag` for AOI interfaces and locals;
+- `dataType` for declared data type headers and members.
+
+Use the same verified source that produced the index. A standalone declaration
+reads only its own file. An inline declaration requires
+`readXmlDeclaration(path, kind, name, maxBytes)`, which returns the original owner
+element and attributes, the selected collection wrapper, and only the named
+declaration with its untouched value bodies. This response is bounded to 8 MiB.
+The loader never falls back to transferring a complete shared owner file.
+
+`compareExplodedPreviewDeclarations(previous, current)` accepts the same explicit
+`loaded`, `absent`, and `unavailable` side states as routine comparison. Its
+`declarationDiffs` entries contain a declaration `kind` and the existing typed
+`diff` details. AOI parameter and local details use the same field lists that
+drive existing AOI comparison summaries. Values, defaults, decorated and force
+data, flags, descriptions, comments, and member changes retain existing engine
+semantics. Matching uses the existing name within the same declaration kind,
+scope, and owner name; file locations are original references, not match keys.
+
+`available: true` with no declaration diffs means zero supported changes for the
+selected item. A missing model or unusable side produces no invented typed
+additions or removals. Only explicit `absent` states can produce selected-item
+additions and removals. A usable partial representation retains its notices;
+opaque content that cannot supply a supported model remains unavailable.
+Unmodeled source attributes and content still require original inspection.
+
+`sourcePath` always identifies the real captured whole file, including shared
+Program and AOI files. Projection positions are not original-file positions.
+The caller fetches that complete original only when the user opens it.
+Module-generated I/O declarations have no existing normalized tag value model,
+so selected declaration loading keeps them unavailable without reading their
+bodies. Their originals remain accessible. Owner definition headers, task
+schedules, and module properties belong to the separate property comparison
+capability.
+
 ## Typed changes and original source
 
 `comparison.typed` contains the controller comparison when both revisions supply
