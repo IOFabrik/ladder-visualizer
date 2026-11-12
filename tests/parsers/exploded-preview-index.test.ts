@@ -51,6 +51,62 @@ function fixtureSource(directory: string) {
 
 describe('verified exploded preview Organizer index', () => {
   it.each([
+    ['routine', `${root}/Programs/P/Routines/Other.xml`, (name: string) => `<Routine${name} Type="RLL"><RLLContent/></Routine>`],
+    ['controller tag', `${root}/Tags/Other.xml`, (name: string) => `<Tag${name} DataType="DINT"><Data>${'UNRELATED_VALUE'.repeat(1000)}</Data></Tag>`],
+    ['data type', `${root}/DataTypes/Other.xml`, (name: string) => `<DataType${name}><Members><Member Name="Field" DataType="DINT"/></Members></DataType>`],
+    ['task', `${root}/Tasks/Other.xml`, (name: string) => `<Task${name} Type="PERIODIC" Rate="10"><ScheduledPrograms><ScheduledProgram Name="P"/></ScheduledPrograms></Task>`],
+    ['module', `${root}/Modules/Other.xml`, (name: string) => `<Module${name} ParentModule="ENet"><Communications><Connections><Connection Name="C"><InputTag DataType="DINT"/></Connection></Connections></Communications></Module>`],
+    ['detached program tag', `${root}/Programs/P/Tags/Other.xml`, (name: string) => `<Tag${name} DataType="DINT"/>`],
+    ['inline program tag', `${root}/Programs/P/P.xml`, (name: string) => `<Program Name="P"><Tags><Tag${name} DataType="DINT"/></Tags></Program>`],
+    ['program parameter', `${root}/Programs/P/P.xml`, (name: string) => `<Program Name="P"><Parameters><Parameter${name} DataType="DINT" Usage="Input"/></Parameters></Program>`],
+    ['program local', `${root}/Programs/P/P.xml`, (name: string) => `<Program Name="P"><LocalTags><LocalTag${name} DataType="DINT"/></LocalTags></Program>`],
+    ['AOI parameter', `${root}/AddOnInstructionDefinitions/A/A.xml`, (name: string) => `<AddOnInstructionDefinition Name="A"><Parameters><Parameter${name} DataType="DINT" Usage="Input"/></Parameters></AddOnInstructionDefinition>`],
+    ['AOI local', `${root}/AddOnInstructionDefinitions/A/A.xml`, (name: string) => `<AddOnInstructionDefinition Name="A"><LocalTags><LocalTag${name} DataType="DINT"/></LocalTags></AddOnInstructionDefinition>`],
+  ] as const)('keeps unavailable %s identities explicit without blocking a known selected routine', async (_kind, path, xml) => {
+    const healthyPath = `${root}/Programs/P/Routines/Healthy.xml`;
+    for (const name of ['', ' Name=""', ' Name="   "']) {
+      const text = xml(name);
+      const { source, reads } = recordingSource({
+        [`${root}/Programs/P/P.xml`]: '<Program Name="P"><Routines/></Program>',
+        [healthyPath]: '<Routine Name="Healthy" Type="RLL"><RLLContent><Rung Type="N"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent></Routine>',
+        [path]: text,
+      });
+      const index = await api.indexExplodedPreview(source);
+      expect(index.available).toBe(true);
+      expect(index.controllerName).toBe('Project');
+      expect(index.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY')).toEqual([
+        expect.objectContaining({ path }),
+      ]);
+      expect(index.declarations.some(item => !item.name.trim())).toBe(false);
+      expect(JSON.stringify(index)).not.toContain('UNRELATED_VALUE');
+      if (path.includes('/Tags/') || path.includes('/DataTypes/')) {
+        expect(reads.filter(read => read.path === path).every(read => read.offset === 0 && read.length <= 256)).toBe(true);
+      }
+      const original = await source.readBytes(path, { offset: 0, length: new TextEncoder().encode(text).length });
+      expect(new TextDecoder().decode(original)).toBe(text);
+      const selected = await api.loadExplodedPreviewRoutine(source, index, healthyPath);
+      expect(selected.routine).toMatchObject({ name: 'Healthy', type: 'RLL' });
+      expect(api.compareExplodedPreviewRoutines({ kind: 'loaded', result: selected }, { kind: 'loaded', result: selected })).toMatchObject({ available: true, routineDiffs: [] });
+    }
+  });
+
+  it('reports anonymous inline declarations once per owning file', async () => {
+    const path = `${root}/Programs/P/P.xml`;
+    const { source } = recordingSource({ [path]: '<Program Name="P"><Tags><Tag DataType="DINT"/></Tags><Parameters><Parameter DataType="DINT"/><Parameter DataType="BOOL"/></Parameters><LocalTags><LocalTag DataType="DINT"/></LocalTags></Program>' });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.available).toBe(true);
+    expect(index.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY')).toEqual([expect.objectContaining({ path })]);
+  });
+
+  it('does not duplicate XML metadata errors as unavailable entity identities', async () => {
+    const path = `${root}/Tasks/Bad.xml`;
+    const { source } = recordingSource({ [path]: '<Task><ScheduledPrograms></Task>' });
+    const index = await api.indexExplodedPreview(source);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_METADATA', path }));
+    expect(index.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY')).toEqual([]);
+  });
+
+  it.each([
     ['ICP', 'Local', '2'], ['ICP', 'remote_enbt', '13'], ['Compact', 'Local', '3'],
   ])('uses the %s chassis address under %s without changing the schema owner', async (type, parent, slot) => {
     const module = `${root}/Modules/Physical.xml`;

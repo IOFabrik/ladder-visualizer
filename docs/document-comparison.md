@@ -122,6 +122,10 @@ logical name or that name is ambiguous within the owner kind. Its physical
 filename remains a navigation label. Selected loading then returns no routine
 model and retains an owner-identity diagnostic. Index diagnostics also prevent
 an omitted identity from establishing a supported addition or removal.
+Missing logical names in routine, task, module, or declaration metadata produce
+`UNAVAILABLE_PREVIEW_ENTITY_IDENTITY`. Omitted declaration headers and physical
+routine labels remain unavailable identity evidence rather than verified
+absence. Healthy selected items remain usable within that partial index.
 
 `available: true` with an empty `routineDiffs` array means this selected routine
 has zero supported changes. Uninspected routines remain uninspected. Unsupported

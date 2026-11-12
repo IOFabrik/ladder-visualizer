@@ -358,7 +358,17 @@ export async function indexExplodedPreview(
       return metadata(entry, entry.collection === 'Tags' ? 'Tag' : 'DataType');
     });
     const byPath = new Map(metadataFiles.map((entry, index) => [entry.path, parsed[index]]));
-    const rootAttributes = (entry: LayoutFile) => byPath.get(entry.path)?.get('')?.[0];
+    const unavailableIdentities = new Set<string>();
+    const reportUnavailableIdentity = (path: string) => {
+      if (unavailableIdentities.has(path)) return;
+      unavailableIdentities.add(path);
+      report('UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', path, 'The preview metadata does not establish a logical entity name. Inspect its original file.');
+    };
+    const rootAttributes = (entry: LayoutFile) => {
+      const attributes = byPath.get(entry.path)?.get('')?.[0];
+      if (attributes && !attributes.Name && entry.role !== 'descriptor') reportUnavailableIdentity(entry.path);
+      return attributes;
+    };
     const ownerGroups = new Map<string, LayoutFile[]>();
     for (const entry of files) {
       operation.check(entry.path);
@@ -444,6 +454,7 @@ export async function indexExplodedPreview(
         for (const attributes of byPath.get(descriptor.path)?.get(path) ?? []) {
           const item = declaration(attributes, kind, descriptor.path, owner, true);
           if (item) declarations.push(item);
+          else reportUnavailableIdentity(descriptor.path);
         }
       }
       for (const entry of entries) {
