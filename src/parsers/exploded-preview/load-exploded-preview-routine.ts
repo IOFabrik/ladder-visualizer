@@ -88,6 +88,17 @@ interface ExpressionFrame {
   references: Set<string>[];
 }
 
+/** Physical navigation labels cannot establish PLC scope or callable interfaces. */
+function semanticRoutineContext(index: ExplodedPreviewIndex): ExplodedPreviewIndex {
+  const programs = index.programs.filter(owner => owner.nameAvailable !== false);
+  const namedAOIs = index.aois.filter(owner => owner.nameAvailable !== false);
+  const ownerPaths = new Set([...programs, ...namedAOIs].map(owner => owner.sourcePath));
+  const unavailableInterfaces = new Set(index.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_AOI_INTERFACE').map(issue => issue.path));
+  return { ...index, programs, unscheduledPrograms: index.unscheduledPrograms.filter(owner => ownerPaths.has(owner.sourcePath)),
+    aois: namedAOIs.filter(owner => !unavailableInterfaces.has(owner.sourcePath)),
+    declarations: index.declarations.filter(item => item.scope === 'controller' || ownerPaths.has(item.ownerPath ?? '')) };
+}
+
 /** Collect tag references with the same instruction operand rules in ladder and ST. */
 function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: NormalizedRoutine): string[] {
   const names = new Set<string>();
@@ -329,6 +340,7 @@ export async function loadExplodedPreviewRoutine(
     fail('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', owner.sourcePath, 'The selected routine requires an unambiguous declared owner name. Inspect its original file.');
     return { ...paths, diagnostics, references };
   }
+  const contextIndex = semanticRoutineContext(index);
   const { sourcePath, type } = selected;
   if (type !== 'RLL' && type !== 'ST' && type !== 'FBD') {
     fail('UNSUPPORTED_PREVIEW_ROUTINE', sourcePath, 'A graphical preview is unavailable for this routine.');
@@ -395,9 +407,15 @@ export async function loadExplodedPreviewRoutine(
         fail('UNSUPPORTED_FBD_ONLINE_EDIT', sourcePath, 'A preview is unavailable for repeated or online-edit FBD bodies.');
         return { ...paths, diagnostics, references };
       }
-      const fbdContext = type === 'FBD' ? await selectedFBDContext(source, index, owner, grouped, inventory, operation, diagnostics) : undefined;
+      const fbdContext = type === 'FBD' ? await selectedFBDContext(source, contextIndex, owner, grouped, inventory, operation, diagnostics) : undefined;
       routine = normalizeRoutine(grouped, fbdContext);
       operation.check(sourcePath);
+      const calledAOIs = new Set((type === 'FBD'
+        ? ensureArray(ensureArray(grouped.FBDContent)[0]?.Sheet).flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name'] ?? ''))
+        : routine.rungs.flatMap(rung => rung.instructions.map(instruction => instruction.mnemonic))).map(nameKey));
+      for (const aoi of index.aois) if (calledAOIs.has(nameKey(aoi.name)) && !contextIndex.aois.includes(aoi)) {
+        fail('UNAVAILABLE_PREVIEW_AOI_CONTEXT', aoi.sourcePath, `The called AOI ${aoi.name} requires an unambiguous declared owner and parameter interface. Inspect its original file.`);
+      }
       if (routine.rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0)) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
         return { ...paths, diagnostics, references };
@@ -420,7 +438,7 @@ export async function loadExplodedPreviewRoutine(
           state.origins.clear();
         }
       };
-      const operands = routineOperands(index, owner, routine);
+      const operands = routineOperands(contextIndex, owner, routine);
       const moduleRoots = new Map<string, L5XModule | undefined>();
       const moduleCatalogs = new Map<string, readonly NormalizedDataType[]>();
       const readModuleRoot = async (declaration: ExplodedPreviewDeclaration): Promise<L5XModule | undefined> => {
@@ -470,7 +488,7 @@ export async function loadExplodedPreviewRoutine(
         moduleCatalogs.set(key, inferred);
         return inferred;
       };
-      await resolveReferences(index, owner, operands, readDataType, readModuleTypes, references);
+      await resolveReferences(contextIndex, owner, operands, readDataType, readModuleTypes, references);
       operation.check(sourcePath);
     }
   } catch (error) {
@@ -487,7 +505,7 @@ export async function loadExplodedPreviewRoutine(
   if (routine?.type === 'RLL' || routine?.type === 'FBD') {
     const types = new Map(references.map(reference => [reference.operand, reference.dataType]));
     const rll: RLLResolutionContext = {
-      softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine),
+      softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(contextIndex, routine),
       lookupOperandType: operand => types.get(operand) ?? (systemBooleanOperand.test(operand) ? 'BOOL' : undefined),
     };
     instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };

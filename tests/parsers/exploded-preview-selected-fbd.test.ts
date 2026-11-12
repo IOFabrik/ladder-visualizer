@@ -123,6 +123,19 @@ describe('selected exploded-preview FBD loading', () => {
     expect(reads).toEqual([programPath]);
   });
 
+  it('retains a known selected AOI local schema when its callable parameter interface is incomplete', async () => {
+    const files = { ...fixture('aoi-context') };
+    files[ownerPath] = files[ownerPath].replace('</Parameters>', '<Parameter DataType="BOOL" Usage="Input"/></Parameters>');
+    const { source, reads, schemas } = preview(files);
+    const index = await indexExplodedPreview(source);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', path: ownerPath }));
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, aoiPath);
+    expect(result.routine?.fbd).toEqual(oracle('aoi-context').aois.find(item => item.name === 'ValveAOI')!.routines[0].fbd);
+    expect(reads).toEqual([aoiPath]);
+    expect(schemas).toEqual([{ path: ownerPath, kind: 'localTag', name: 'SharedBlock', maxBytes: schemaLimit }]);
+  });
+
   it.each(['wrong declaration', 'wrong owner', 'duplicate declaration', 'malformed', 'oversized', 'unreadable'])('keeps %s schema projections explicit and never falls back to raw values', async failure => {
     const { source, reads } = preview(fixture('aoi-context'));
     const index = await indexExplodedPreview(source);

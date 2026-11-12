@@ -54,9 +54,8 @@ export async function selectedFBDContext(
       const elementName = kind === 'tag' ? 'Tag' : kind === 'localTag' ? 'LocalTag' : 'Parameter';
       let candidates: unknown[];
       if (declaration.inline) {
-        const selectedOwner = [...index.programs, ...index.aois].find(item => item.sourcePath === declaration.ownerPath);
-        const expectedRoot = selectedOwner?.kind === 'program' ? 'Program' : 'AddOnInstructionDefinition';
-        if (!selectedOwner || rootName !== expectedRoot || root['@_Name'] !== selectedOwner.name) throw new Error('Schema owner mismatch');
+        const expectedRoot = owner.kind === 'program' ? 'Program' : 'AddOnInstructionDefinition';
+        if (declaration.ownerPath !== owner.sourcePath || rootName !== expectedRoot || root['@_Name'] !== owner.name) throw new Error('Schema owner mismatch');
         const wrapper = root[kind === 'tag' ? 'Tags' : kind === 'localTag' ? 'LocalTags' : 'Parameters'];
         if (!object(wrapper)) throw new Error('Invalid schema declaration collection');
         candidates = ensureArray(wrapper[elementName]);
