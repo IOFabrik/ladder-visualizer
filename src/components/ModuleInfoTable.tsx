@@ -2,7 +2,7 @@ import type { NormalizedModule, PlcDocument } from '../types';
 import { SourceAttributeInspector, type SourceAttributeInspectorProps } from './SourceAttributeInspector';
 import { tableStyles } from './table/tableStyles';
 
-export interface ModuleInfoTableProps extends Pick<SourceAttributeInspectorProps, 'tableOnly' | 'pinName'> {
+export interface ModuleInfoTableProps extends Pick<SourceAttributeInspectorProps, 'tableOnly' | 'pinName' | 'sourceElements' | 'initialPath'> {
   module: NormalizedModule;
   /** Enables exported module, port, connection and other nested attributes. */
   document?: PlcDocument;

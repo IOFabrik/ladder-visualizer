@@ -6,6 +6,8 @@ import { tableStyles } from './table/tableStyles';
 
 export interface SourceAttributeInspectorProps extends Pick<AttributeTableProps, 'pinName'> {
   document?: PlcDocument;
+  /** Partial selected XML projection. Its paths are local to this projection, not original-file positions. */
+  sourceElements?: readonly PlcSourceElement[];
   /** Original normalized object. Without a document, inspect normalized properties. */
   value?: object;
   /** Explicit location; otherwise uses value, or the export root when neither is supplied. */
@@ -19,22 +21,22 @@ const label = (element: PlcSourceElement) => element.attributes.Name
   ? `${element.name}: ${element.attributes.Name}` : element.name;
 
 /** Browse any exported element's attributes without a list of supported entity/field names. */
-export function SourceAttributeInspector({ document, value, initialPath, tableOnly = false, pinName, className }: SourceAttributeInspectorProps) {
+export function SourceAttributeInspector({ document, sourceElements, value, initialPath, tableOnly = false, pinName, className }: SourceAttributeInspectorProps) {
   const startPath = useMemo(() => initialPath ?? (value ? findSourceElement(document, value)?.sourcePath : undefined), [document, value, initialPath]);
-  const [selection, setSelection] = useState<{ document?: PlcDocument; value?: object; path: string }>();
+  const [selection, setSelection] = useState<{ document?: PlcDocument; elements?: readonly PlcSourceElement[]; value?: object; path: string }>();
   const [filter, setFilter] = useState('');
   const [visibleCount, setVisibleCount] = useState(50);
-  const elements = document?.sourceElements;
-  const selectedPath = !tableOnly && selection?.document === document && selection?.value === value ? selection?.path : undefined;
+  const elements = sourceElements ?? document?.sourceElements;
+  const selectedPath = !tableOnly && selection?.document === document && selection?.elements === elements && selection?.value === value ? selection?.path : undefined;
   const selected = elements?.find(element => element.sourcePath === (selectedPath ?? startPath))
     ?? (!value && !initialPath ? elements?.[0] : undefined);
   const query = filter.toLowerCase();
   const choices = useMemo(() => tableOnly ? [] : elements?.filter(element => query
     ? `${label(element)} ${element.sourcePath}`.toLowerCase().includes(query)
     : element.parentPath === selected?.sourcePath) ?? [], [elements, query, selected?.sourcePath, tableOnly]);
-  const select = (path: string) => { setSelection({ document, value, path }); setFilter(''); setVisibleCount(50); };
+  const select = (path: string) => { setSelection({ document, elements, value, path }); setFilter(''); setVisibleCount(50); };
 
-  if (!document && value) return <NormalizedProperties value={value} className={className} pinName={pinName} />;
+  if (!document && !sourceElements && value) return <NormalizedProperties value={value} className={className} pinName={pinName} />;
   if (!selected) return <p className={className} style={tableStyles.countText}>Exported attributes are unavailable for this selection.</p>;
 
   const table = <AttributeTable key={selected.sourcePath} attributes={selected.attributes}

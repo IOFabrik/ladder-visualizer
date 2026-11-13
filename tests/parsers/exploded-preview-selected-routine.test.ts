@@ -33,7 +33,7 @@ function syntheticPreview(overrides: Record<string, string> = {}) {
     [aoiLadder]: routine('Logic', 'RLL', `<RLLContent>${rung('XIC(Count)OTE(EnableOut);')}</RLLContent>`),
     [aoiSt]: routine('ReadCode', 'ST', '<STContent/>'),
     [aoiSidecar]: '',
-    [unsupported]: routine('Diagram', 'FBD', '<FBDContent/>'),
+    [unsupported]: routine('Diagram', 'SFC', '<SFCContent/>'),
     [malformed]: '<Routine Name="Bad" Type="RLL"><RLLContent></Routine>',
     [`${program}/Tags/Count.xml`]: '<Tag Name="Count" DataType="DINT" TagType="Base"/>',
     [`${program}/Tags/Instance.xml`]: '<Tag Name="Instance" DataType="A" TagType="Base"/>',
@@ -58,6 +58,24 @@ function syntheticPreview(overrides: Record<string, string> = {}) {
 }
 
 describe('on-demand exploded preview routines', () => {
+  it.each(['SFC', 'External', 'Encrypted', 'Typeless'])('keeps exported %s routine headers inspectable without reading their bodies', async type => {
+    const { source, reads } = syntheticPreview({
+      [unsupported]: '<Routine Name="Diagram" Type="' + type + '" FutureFlag="010.0"><EncodedData>' + 'opaque'.repeat(100000) + '</EncodedData></Routine>',
+    });
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, unsupported);
+    expect(result.routine).toBeUndefined();
+    expect(result.sourcePath).toBe(unsupported);
+    expect(result.sourceIndexComplete).toBe(false);
+    expect(result.sourceElements).toEqual([expect.objectContaining({
+      name: 'Routine', attributes: { Name: 'Diagram', Type: type, FutureFlag: '010.0' },
+    })]);
+    expect(result.sourceElementPath).toBe(result.sourceElements?.[0].sourcePath);
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_PREVIEW_ROUTINE' }));
+    expect(reads).toEqual([]);
+  });
+
   it('loads one owner-specific ladder routine and only the definitions its operands need', async () => {
     const { source, reads } = syntheticPreview();
     const index = await indexExplodedPreview(source);

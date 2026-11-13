@@ -4,6 +4,9 @@
 
 export type {
   NormalizedController,
+  NormalizedControllerProperties,
+  NormalizedProgramProperties,
+  NormalizedAOIProperties,
   PlcDocument,
   PlcEncodedData,
   PlcResource,

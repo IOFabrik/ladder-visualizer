@@ -12,6 +12,14 @@ export interface ExplodedPreviewByteRange {
   readonly length: number;
 }
 
+export type ExplodedPreviewPropertyKind = 'controller' | 'program' | 'aoi' | 'task' | 'module';
+export interface ExplodedPreviewPropertyEntry {
+  readonly kind: ExplodedPreviewPropertyKind;
+  readonly name: string;
+  readonly sourcePath: string;
+  readonly attributes: Readonly<Record<string, string>>;
+}
+
 /** Adapter over one immutable, already verified v2 preview revision. */
 export interface VerifiedExplodedPreviewSource {
   readonly entries: readonly PreviewSourceEntry[];
@@ -26,9 +34,25 @@ export interface VerifiedExplodedPreviewSource {
   readXmlMetadata?(path: string, selectedPaths: readonly string[], maxBytes: number): Promise<Uint8Array>;
   /** Optionally return a bounded module schema projection without text, I/O values, or scalar array elements. */
   readXmlSchema?(path: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Optionally return the selected declaration's bounded member schema. The
+   * projection retains names, types and ordering without scalar values or text.
+   * Shared owner files include only the named declaration and its ancestors.
+   */
+  readXmlDeclarationSchema?(path: string, kind: 'tag' | 'parameter' | 'localTag', name: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Optionally return the original owner envelope with only the named inline
+   * declaration and its untouched value bodies, bounded by maxBytes.
+   * Complete owning originals are read separately when explicitly requested.
+   */
+  readXmlDeclaration?(path: string, kind: 'tag' | 'localTag' | 'parameter', name: string, maxBytes: number): Promise<Uint8Array>;
+  /** Return only the selected definition's supported property subtrees, excluding declarations and value bodies. */
+  readXmlProperties?(path: string, kind: ExplodedPreviewPropertyKind, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface ExplodedPreviewRoutineEntry {
+  /** Exact root attributes captured by the metadata index, including unsupported routine kinds. */
+  readonly attributes?: Readonly<Record<string, string>>;
   /** The original descriptor path uniquely identifies this routine within the revision. */
   readonly id: string;
   readonly name: string;
@@ -41,6 +65,8 @@ export interface ExplodedPreviewRoutineEntry {
 export interface ExplodedPreviewOwner {
   readonly kind: 'program' | 'aoi';
   readonly name: string;
+  /** False when name is only a physical navigation fallback or is ambiguous in this owner kind. */
+  readonly nameAvailable?: boolean;
   readonly sourcePath: string;
   readonly routines: readonly ExplodedPreviewRoutineEntry[];
 }
@@ -60,6 +86,12 @@ export interface ExplodedPreviewDeclaration {
   readonly sourcePath: string;
   /** The declaration shares its source file with other declarations. */
   readonly inline?: true;
+  /** Compact relationship only; detailed configuration remains selected-item data. */
+  readonly motion?: {
+    readonly kind: 'group' | 'axis' | 'coordinateSystem';
+    readonly membership: 'named' | 'ungrouped' | 'unavailable';
+    readonly groupName?: string;
+  };
   readonly moduleTag?: {
     readonly moduleName: string;
     readonly direction: 'I' | 'O' | 'C';
@@ -80,6 +112,8 @@ export interface ExplodedPreviewIndex {
   readonly unscheduledPrograms: readonly ExplodedPreviewOwner[];
   readonly aois: readonly ExplodedPreviewOwner[];
   readonly declarations: readonly ExplodedPreviewDeclaration[];
+  /** Missing on older indexes; absence of this field never proves an entity absent. */
+  readonly propertyEntries?: readonly ExplodedPreviewPropertyEntry[];
   readonly diagnostics: readonly PreviewDiagnostic[];
 }
 
@@ -126,7 +160,13 @@ async function readMetadata(
   parser.on('opentag', tag => {
     operation.chargeNodes(1, entry.path);
     if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
-    if (stack.length === 0 && tag.local !== root) throw new Error(`Expected a ${root} XML element.`);
+    if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
+    if (root === 'Task' && paths.includes('ScheduledPrograms/ScheduledProgram') && stack.length) {
+      const parentPath = stack.slice(1).join('/');
+      if (stack.length === 1 && (tag.local === 'ScheduledPrograms' && tag.uri || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))
+        || parentPath === 'ScheduledPrograms' && (tag.local !== 'ScheduledProgram' || tag.uri)
+        || parentPath === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unsupported content.');
+    }
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
     const attributes = Object.freeze(Object.fromEntries(Object.values(tag.attributes)
@@ -163,6 +203,13 @@ async function readMetadata(
     stack.pop();
     attributeStack.pop();
   });
+  const scheduleText = (text: string) => {
+    if (root !== 'Task' || !paths.includes('ScheduledPrograms/ScheduledProgram') || !stack.length || !/[^ \t\r\n]/.test(text)) return;
+    const path = stack.slice(1).join('/');
+    if (!path || path === 'ScheduledPrograms' || path === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unavailable text.');
+  };
+  parser.on('text', scheduleText);
+  parser.on('cdata', scheduleText);
   try {
     if (readProjection && stopAt === undefined && paths.length > 0) {
       parser.write(decoder.decode(await readProjection(entry, paths, maxMetadataProjectionBytes))).close();
@@ -205,6 +252,21 @@ const ownerDeclarations = {
   'Parameters/Parameter': 'parameter',
   'LocalTags/LocalTag': 'localTag',
 } as const;
+const motionMetadataPaths = ['Data', 'Data/AxisParameters', 'Data/CoordinateSystemParameters', 'Data/MotionGroupParameters'];
+const motionKind = (dataType?: string): NonNullable<ExplodedPreviewDeclaration['motion']>['kind'] | undefined =>
+  dataType?.toUpperCase() === 'MOTION_GROUP' ? 'group' : dataType?.toUpperCase() === 'COORDINATE_SYSTEM' ? 'coordinateSystem'
+    : /^AXIS_/i.test(dataType ?? '') ? 'axis' : undefined;
+function withMotion(item: ExplodedPreviewDeclaration, metadata: Metadata | undefined): ExplodedPreviewDeclaration {
+  const kind = item.scope === 'controller' && item.kind === 'tag' ? motionKind(item.dataType) : undefined;
+  if (!kind) return item;
+  const parameters = metadata?.get(kind === 'axis' ? 'Data/AxisParameters' : kind === 'coordinateSystem' ? 'Data/CoordinateSystemParameters' : 'Data/MotionGroupParameters') ?? [];
+  const format = kind === 'axis' ? 'Axis' : kind === 'coordinateSystem' ? 'CoordinateSystem' : 'MotionGroup';
+  const data = metadata?.get('Data')?.filter(item => item.Format === format) ?? [];
+  const attribute = kind === 'coordinateSystem' ? 'MotionGroupInstance' : 'MotionGroup';
+  const groupName = kind !== 'group' && data.length === 1 && parameters.length === 1 ? parameters[0][attribute] : undefined;
+  const membership = groupName === undefined ? 'unavailable' : groupName.trim() ? 'named' : 'ungrouped';
+  return Object.freeze({ ...item, motion: Object.freeze({ kind, membership, ...(membership === 'named' ? { groupName: groupName!.trim() } : {}) }) });
+}
 const moduleTagPaths = ['Communications/ConfigTag', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'];
 const moduleMetadataPaths = ['Ports/Port', ...moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)])];
 
@@ -230,6 +292,7 @@ export async function indexExplodedPreview(
   const programs: ExplodedPreviewOwner[] = [];
   const aois: ExplodedPreviewOwner[] = [];
   const declarations: ExplodedPreviewDeclaration[] = [];
+  const propertyEntries: ExplodedPreviewPropertyEntry[] = [];
   let available = false;
   let controllerName: string | undefined, softwareRevision: string | undefined, processorType: string | undefined;
   const report = (code: string, path: string, message: string) => { diagnostics.push({ code, path, message }); };
@@ -238,7 +301,7 @@ export async function indexExplodedPreview(
     return Object.freeze({
       available, controllerName, softwareRevision, processorType, tasks: Object.freeze(tasks), programs: Object.freeze(programs), aois: Object.freeze(aois),
       unscheduledPrograms: Object.freeze(programs.filter(program => !scheduled.has(program.name.toUpperCase()))),
-      declarations: Object.freeze(declarations), diagnostics: Object.freeze(diagnostics.sort((left, right) =>
+      declarations: Object.freeze(declarations), propertyEntries: Object.freeze(propertyEntries), diagnostics: Object.freeze(diagnostics.sort((left, right) =>
         compareProducerNames(left.path, right.path) || compareProducerNames(left.code, right.code)).map(issue => Object.freeze(issue))),
     });
   };
@@ -339,6 +402,7 @@ export async function indexExplodedPreview(
     controllerName = controller.Name || attributes?.TargetName;
     softwareRevision = attributes?.SoftwareRevision;
     processorType = controller.ProcessorType;
+    propertyEntries.push(Object.freeze({ kind: 'controller', name: controllerName || 'Controller', sourcePath: skeleton.path, attributes: controller }));
 
     const metadataFiles = files.filter(entry => entry.role === 'descriptor'
       || entry.role === 'routine' || entry.collection === 'Tasks' || entry.collection === 'Tags' || entry.collection === 'DataTypes' || entry.collection === 'Modules');
@@ -347,10 +411,24 @@ export async function indexExplodedPreview(
       if (entry.role === 'routine') return metadata(entry, 'Routine');
       if (entry.collection === 'Tasks') return metadata(entry, 'Task', ['ScheduledPrograms/ScheduledProgram']);
       if (entry.collection === 'Modules') return metadata(entry, 'Module', moduleMetadataPaths);
-      return metadata(entry, entry.collection === 'Tags' ? 'Tag' : 'DataType');
+      const header = await metadata(entry, entry.collection === 'Tags' ? 'Tag' : 'DataType');
+      if (entry.collection === 'Tags' && !entry.owner && motionKind(header?.get('')?.[0]?.DataType)) {
+        return await metadata(entry, 'Tag', motionMetadataPaths) ?? header;
+      }
+      return header;
     });
     const byPath = new Map(metadataFiles.map((entry, index) => [entry.path, parsed[index]]));
-    const rootAttributes = (entry: LayoutFile) => byPath.get(entry.path)?.get('')?.[0];
+    const unavailableIdentities = new Set<string>();
+    const reportUnavailableIdentity = (path: string) => {
+      if (unavailableIdentities.has(path)) return;
+      unavailableIdentities.add(path);
+      report('UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', path, 'The preview metadata does not establish a logical entity name. Inspect its original file.');
+    };
+    const rootAttributes = (entry: LayoutFile) => {
+      const attributes = byPath.get(entry.path)?.get('')?.[0];
+      if (attributes && !attributes.Name && entry.role !== 'descriptor') reportUnavailableIdentity(entry.path);
+      return attributes;
+    };
     const ownerGroups = new Map<string, LayoutFile[]>();
     for (const entry of files) {
       operation.check(entry.path);
@@ -359,14 +437,17 @@ export async function indexExplodedPreview(
         const group = ownerGroups.get(entry.owner.directory) ?? [];
         group.push(entry);
         ownerGroups.set(entry.owner.directory, group);
-      } else if (entry.collection === 'Tasks' && attributes?.Name) {
+      } else if (entry.collection === 'Tasks') {
+        propertyEntries.push(Object.freeze({ kind: 'task', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}) }));
         const schedules = byPath.get(entry.path)?.get('ScheduledPrograms/ScheduledProgram') ?? [];
-        tasks.push(Object.freeze({ name: attributes.Name, sourcePath: entry.path,
+        if (schedules.some(row => !row.Name)) report('UNAVAILABLE_PREVIEW_TASK_CONTEXT', entry.path, 'A scheduled program has no available exported name. Task assignment metadata cannot establish unique ownership.');
+        if (attributes?.Name) tasks.push(Object.freeze({ name: attributes.Name, sourcePath: entry.path,
           scheduledPrograms: Object.freeze(schedules.map(row => row.Name).filter(Boolean)) }));
       } else if ((entry.collection === 'Tags' || entry.collection === 'DataTypes') && attributes) {
         const item = declaration(attributes, entry.collection === 'Tags' ? 'tag' : 'dataType', entry.path);
-        if (item) declarations.push(item);
+        if (item) declarations.push(withMotion(item, byPath.get(entry.path)));
       } else if (entry.collection === 'Modules') {
+        propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}) }));
         const module = byPath.get(entry.path);
         if (module?.moduleAddressIssue) report(module.moduleAddressIssue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
         declarations.push(...(module?.moduleTags ?? []));
@@ -383,11 +464,14 @@ export async function indexExplodedPreview(
         continue;
       }
       const attributes = rootAttributes(descriptor);
-      const owner = { kind, name: attributes?.Name || stem(descriptor.path), sourcePath: descriptor.path };
+      const nameAvailable = !!attributes?.Name;
+      const owner = { kind, name: attributes?.Name || stem(descriptor.path), nameAvailable, sourcePath: descriptor.path };
+      if (!nameAvailable) report('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', descriptor.path, 'The owner requires a declared logical name. Its physical filename is only a navigation label.');
+      propertyEntries.push(Object.freeze({ kind: owner.kind, name: owner.name, sourcePath: owner.sourcePath, attributes: attributes ?? Object.freeze({}) }));
       const routines = entries.filter(entry => entry.role === 'routine').map(entry => {
         const attributes = rootAttributes(entry);
         const type = routineTypes.has(attributes?.Type ?? '') ? attributes!.Type as NormalizedRoutineType : 'Typeless';
-        return { id: entry.path, name: attributes?.Name || stem(entry.path), type, sourcePath: entry.path };
+        return { id: entry.path, name: attributes?.Name || stem(entry.path), type, sourcePath: entry.path, attributes };
       });
       type StructuredTextSource = NonNullable<ExplodedPreviewRoutineEntry['structuredTextSources']>[number];
       type SidecarMatch = { routine: (typeof routines)[number]; variant: string | undefined };
@@ -434,6 +518,7 @@ export async function indexExplodedPreview(
         for (const attributes of byPath.get(descriptor.path)?.get(path) ?? []) {
           const item = declaration(attributes, kind, descriptor.path, owner, true);
           if (item) declarations.push(item);
+          else reportUnavailableIdentity(descriptor.path);
         }
       }
       for (const entry of entries) {
@@ -444,6 +529,22 @@ export async function indexExplodedPreview(
         }
       }
       (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries) }));
+    }
+    for (const owners of [programs, aois]) {
+      const ordered = owners.map((owner, index) => ({ owner, index })).filter(item => item.owner.nameAvailable)
+        .sort((left, right) => compareProducerNames(left.owner.name, right.owner.name));
+      const ambiguous = new Set<number>();
+      for (let index = 1; index < ordered.length; index++) {
+        if (compareProducerNames(ordered[index - 1].owner.name, ordered[index].owner.name) === 0) {
+          ambiguous.add(ordered[index - 1].index);
+          ambiguous.add(ordered[index].index);
+        }
+      }
+      for (const index of ambiguous) {
+        const owner = owners[index];
+        owners[index] = Object.freeze({ ...owner, nameAvailable: false });
+        report('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', owner.sourcePath, 'The declared owner name is ambiguous in this owner kind. Inspect its original file.');
+      }
     }
     const moduleNames = new Map<string, ExplodedPreviewDeclaration[]>();
     for (const item of declarations.filter(item => item.moduleTag)) {
