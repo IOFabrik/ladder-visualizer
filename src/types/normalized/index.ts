@@ -128,3 +128,4 @@ export type {
   PlcVendorFragment, PlcSourceMapping, PlcSourceElement, ParsedXmlValue, PlcEncodedData,
   PlcSourceQuery, PlcSourceOrigin, PlcSourceLookup,
 } from './document';
+export type { NormalizedControllerProperties, NormalizedProgramProperties, NormalizedAOIProperties } from './properties';

@@ -182,14 +182,14 @@ describe('verified exploded preview Organizer index', () => {
     expect(index.unscheduledPrograms.map(owner => owner.name)).toEqual(['Other']);
     const logic = index.programs.find(owner => owner.name === 'Logic')!;
     expect(logic.routines).toEqual(expect.arrayContaining([
-      { id: largeRoutine, name: 'Network', type: 'RLL', sourcePath: largeRoutine },
-      { id: programSt, name: 'Shared', type: 'ST', sourcePath: programSt, structuredTextPath: programSt.replace(/xml$/, 'st'),
+      { id: largeRoutine, name: 'Network', type: 'RLL', sourcePath: largeRoutine, attributes: { Name:'Network', Type:'RLL' } },
+      { id: programSt, name: 'Shared', type: 'ST', sourcePath: programSt, attributes: { Name:'Shared', Type:'ST' }, structuredTextPath: programSt.replace(/xml$/, 'st'),
         structuredTextSources: [{ path: programSt.replace(/xml$/, 'st') }] },
       expect.objectContaining({ name: 'Blocks', type: 'FBD' }),
       expect.objectContaining({ name: 'Chart', type: 'SFC' }),
     ]));
     expect(index.aois[0].routines).toEqual([
-      { id: aoiSt, name: 'Shared', type: 'ST', sourcePath: aoiSt, structuredTextPath: aoiSt.replace(/xml$/, 'st'),
+      { id: aoiSt, name: 'Shared', type: 'ST', sourcePath: aoiSt, attributes: { Name:'Shared', Type:'ST' }, structuredTextPath: aoiSt.replace(/xml$/, 'st'),
         structuredTextSources: [{ path: aoiSt.replace(/xml$/, 'st') }] },
     ]);
     expect(index.declarations).toEqual(expect.arrayContaining([

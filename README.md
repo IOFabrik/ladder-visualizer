@@ -202,6 +202,13 @@ program/AOI-owned structured-text sidecars, including separate online edit bodie
 Ambiguous sidecar attachments report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
 
+### Browse selected preview content
+
+Use `indexExplodedPreview` with a verified immutable source for metadata-first
+navigation. Load selected RLL, ST, or FBD routines, declarations, and properties
+without opening the complete project. The [selected browsing contract](docs/selected-preview-browsing.md)
+describes bounded reads, motion membership, exported attributes, and partial-source ownership.
+
 ### Run the folder example
 
 The [executable TypeScript example](examples/exploded-preview.ts) loads actual

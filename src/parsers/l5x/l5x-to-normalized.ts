@@ -60,6 +60,9 @@ import type {
   NormalizedDataType,
   NormalizedDataTypeMember,
   NormalizedTag,
+  NormalizedControllerProperties,
+  NormalizedProgramProperties,
+  NormalizedAOIProperties,
   NormalizedProgram,
   NormalizedProgramParameter,
   NormalizedProgramLocalTag,
@@ -139,7 +142,6 @@ interface FBDNormalizationContext {
 export function l5xToNormalized(content: L5XContent): NormalizedController {
   const root = content.RSLogix5000Content;
   const controller = root.Controller;
-  const targetType = root['@_TargetType'];
   const aoiSources = ensureArray(
     controller.AddOnInstructionDefinitions?.AddOnInstructionDefinition
   );
@@ -155,7 +157,7 @@ export function l5xToNormalized(content: L5XContent): NormalizedController {
   const modules = normalizeModules(controller.Modules);
   const dataTypes = normalizeDataTypes(controller.DataTypes);
   const dataTypeCatalog = buildDataTypeCatalog(
-    controller,
+    controller.Modules,
     dataTypes,
     tags,
     programs,
@@ -164,14 +166,7 @@ export function l5xToNormalized(content: L5XContent): NormalizedController {
   );
 
   return {
-    // Core metadata
-    name: extractControllerName(root),
-    description: extractText(controller.Description),
-    serialNumber: controller['@_ProjectSN'],
-    commPath: controller['@_CommPath'],
-    processorType: controller['@_ProcessorType'],
-    createdDate: parseDate(controller['@_ProjectCreationDate']),
-    modifiedDate: parseDate(controller['@_LastModifiedDate']),
+    ...normalizeControllerProperties(root),
 
     // Core data
     dataTypes,
@@ -183,6 +178,22 @@ export function l5xToNormalized(content: L5XContent): NormalizedController {
     tasks: normalizeTasks(controller.Tasks),
     trends: normalizeTrends(controller.Trends?.Trend),
     quickWatchLists: normalizeQuickWatchLists(controller.QuickWatchLists?.QuickWatchList),
+  };
+}
+
+/** Normalize the same controller properties for eager and selected readers. */
+export function normalizeControllerProperties(root: L5XContent['RSLogix5000Content']): NormalizedControllerProperties {
+  const controller = root.Controller;
+  const targetType = root['@_TargetType'];
+  return {
+    // Core metadata
+    name: extractControllerName(root),
+    description: extractText(controller.Description),
+    serialNumber: controller['@_ProjectSN'],
+    commPath: controller['@_CommPath'],
+    processorType: controller['@_ProcessorType'],
+    createdDate: parseDate(controller['@_ProjectCreationDate']),
+    modifiedDate: parseDate(controller['@_LastModifiedDate']),
 
     // Source information
     vendor: 'rockwell',
@@ -248,7 +259,7 @@ function normalizeDataTypes(dataTypes: L5XDataTypes | undefined): NormalizedData
   return types.map((dt) => normalizeDataType(dt, usage));
 }
 
-function normalizeDataType(dt: L5XDataType, usage?: DataTypeUsage): NormalizedDataType {
+export function normalizeDataType(dt: L5XDataType, usage?: DataTypeUsage): NormalizedDataType {
   const classMap: Record<string, DataTypeClass> = {
     User: 'User',
     ProductDefined: 'BuiltIn',
@@ -294,13 +305,47 @@ function normalizeMember(m: L5XMember): NormalizedDataTypeMember {
   };
 }
 
+/** Reuse the same AOI interface schema for eager and selected datatype catalogs. */
+export function createAOIDataType(aoi: Pick<NormalizedAOI, 'name' | 'description' | 'parameters'>): NormalizedDataType {
+  return {
+    name: aoi.name,
+    family: 'NoFamily',
+    class: 'AddOnDefined',
+    category: 'AddOnDefined',
+    resolution: 'Declared',
+    description: aoi.description,
+    members: aoi.parameters.map((parameter) => ({
+      name: parameter.name,
+      dataType: parameter.dataType,
+      dimension: parameter.dimensions?.[0] ?? 0,
+      dimensions: parameter.dimensions ?? [],
+      radix: parameter.radix,
+      description: parameter.description,
+      usage: parameter.usage,
+      tagType: parameter.tagType,
+      required: parameter.required,
+      visible: parameter.visible,
+      externalAccess: parameter.externalAccess,
+      defaultValue: parameter.defaultValue,
+    })),
+    provenance: [`AddOnInstructionDefinitions/${aoi.name}/Parameters`],
+  };
+}
+
+/** Normalize only module type providers, with the eager catalog's merge/conflict rules. */
+export function createModuleDataTypeCatalog(sources: readonly L5XModule[]): NormalizedDataType[] {
+  const modules = { Module: [...sources] };
+  return buildDataTypeCatalog(modules, [], [], [], [], normalizeModules(modules))
+    .filter(type => type.provenance?.some(origin => origin.startsWith('Modules/')));
+}
+
 /**
  * Build the controller-wide Studio 5000 data type catalog. Explicit schema
  * declarations remain authoritative; AOI parameter lists and decorated values
  * contribute the additional categories that L5X does not emit under DataTypes.
  */
 function buildDataTypeCatalog(
-  controller: L5XController,
+  moduleSources: L5XModules | undefined,
   declaredTypes: NormalizedDataType[],
   tags: NormalizedTag[],
   programs: NormalizedProgram[],
@@ -407,31 +452,7 @@ function buildDataTypeCatalog(
 
   declaredTypes.forEach(addType);
 
-  for (const aoi of aois) {
-    addType({
-      name: aoi.name,
-      family: 'NoFamily',
-      class: 'AddOnDefined',
-      category: 'AddOnDefined',
-      resolution: 'Declared',
-      description: aoi.description,
-      members: aoi.parameters.map((parameter) => ({
-        name: parameter.name,
-        dataType: parameter.dataType,
-        dimension: parameter.dimensions?.[0] ?? 0,
-        dimensions: parameter.dimensions ?? [],
-        radix: parameter.radix,
-        description: parameter.description,
-        usage: parameter.usage,
-        tagType: parameter.tagType,
-        required: parameter.required,
-        visible: parameter.visible,
-        externalAccess: parameter.externalAccess,
-        defaultValue: parameter.defaultValue,
-      })),
-      provenance: [`AddOnInstructionDefinitions/${aoi.name}/Parameters`],
-    });
-  }
+  for (const aoi of aois) addType(createAOIDataType(aoi));
 
   for (const dataType of declaredTypes) {
     dataType.members.forEach((member) =>
@@ -474,7 +495,7 @@ function buildDataTypeCatalog(
     });
   }
 
-  for (const module of ensureArray(controller.Modules?.Module)) {
+  for (const module of ensureArray(moduleSources?.Module)) {
     const moduleName = module['@_Name'];
     for (const data of ensureArray(module.Communications?.ConfigTag?.Data)) {
       scanTagData([normalizeTagData(data)], `Modules/${moduleName}/ConfigTag`);
@@ -578,7 +599,7 @@ function normalizeProgramTags(
   return tagArray.map((tag) => normalizeTag(tag, 'Program', programName));
 }
 
-function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string): NormalizedTag {
+export function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string): NormalizedTag {
   const tagTypeMap: Record<string, NormalizedTagType> = {
     Base: 'Base',
     Alias: 'Alias',
@@ -868,14 +889,21 @@ function normalizeProgram(
   };
 
   return {
-    name: programName,
-    uid: program['@_UId'],
-    parentUid: program['@_ParentUId'],
-    useAsFolder: parseOptionalBoolean(program['@_UseAsFolder']),
+    ...normalizeProgramProperties(program, index),
     tags: normalizeProgramTags(program.Tags?.Tag, programName),
     localTags: normalizeProgramLocalTags(program.LocalTags?.LocalTag, programName),
     routines: normalizeRoutines(program.Routines, programFBDContext),
     parameters: normalizeProgramParameters(program.Parameters?.Parameter, programName),
+  };
+}
+
+/** Normalize definition properties without loading declarations or routines. */
+export function normalizeProgramProperties(program: L5XProgram, index = 0): NormalizedProgramProperties {
+  return {
+    name: program['@_Name'] || `Program_${index}`,
+    uid: program['@_UId'],
+    parentUid: program['@_ParentUId'],
+    useAsFolder: parseOptionalBoolean(program['@_UseAsFolder']),
     programType: program['@_Type'],
     description: extractText(program.Description),
     mainRoutineName: program['@_MainRoutineName'],
@@ -901,7 +929,7 @@ function normalizeProgram(
   };
 }
 
-function normalizeProgramLocalTags(
+export function normalizeProgramLocalTags(
   tags: L5XLocalTag | L5XLocalTag[] | undefined,
   programName: string
 ): NormalizedProgramLocalTag[] {
@@ -938,7 +966,7 @@ function normalizeProgramLocalTags(
   }));
 }
 
-function normalizeProgramParameters(
+export function normalizeProgramParameters(
   parameters: L5XParameter | L5XParameter[] | undefined,
   programName: string
 ): NormalizedProgramParameter[] {
@@ -993,7 +1021,7 @@ function normalizeTasks(tasks: L5XTasks | undefined): NormalizedTask[] {
   return ensureArray(tasks?.Task).map(normalizeTask);
 }
 
-function normalizeTask(task: L5XTask): NormalizedTask {
+export function normalizeTask(task: L5XTask): NormalizedTask {
   const typeMap: Record<L5XTask['@_Type'], NormalizedTaskType> = {
     CONTINUOUS: 'Continuous',
     PERIODIC: 'Periodic',
@@ -2186,15 +2214,25 @@ function normalizeAOI(
   aoi: L5XAddOnInstruction,
   fbdContext: FBDNormalizationContext
 ): NormalizedAOI {
-  const classMap: Record<string, AOIClass> = {
-    Standard: 'Standard',
-    Safety: 'Safety',
-  };
   const aoiFBDContext: FBDNormalizationContext = {
     ...fbdContext,
     blockOperandScopes: [createFBDLocalTagOperandScope(aoi.LocalTags?.LocalTag)],
   };
 
+  return {
+    ...normalizeAOIProperties(aoi),
+    // Interface definition
+    parameters: normalizeAOIParameters(aoi.Parameters?.Parameter),
+    localTags: normalizeAOILocalTags(aoi.LocalTags?.LocalTag),
+
+    // Implementation
+    routines: normalizeRoutines(aoi.Routines, aoiFBDContext),
+  };
+}
+
+/** Normalize definition properties without loading interfaces or implementations. */
+export function normalizeAOIProperties(aoi: L5XAddOnInstruction): NormalizedAOIProperties {
+  const classMap: Record<string, AOIClass> = { Standard: 'Standard', Safety: 'Safety' };
   return {
     // Identification
     name: aoi['@_Name'],
@@ -2220,13 +2258,6 @@ function normalizeAOI(
     executePrescan: parseBoolean(aoi['@_ExecutePrescan']),
     executePostscan: parseBoolean(aoi['@_ExecutePostscan']),
     executeEnableInFalse: parseBoolean(aoi['@_ExecuteEnableInFalse']),
-
-    // Interface definition
-    parameters: normalizeAOIParameters(aoi.Parameters?.Parameter),
-    localTags: normalizeAOILocalTags(aoi.LocalTags?.LocalTag),
-
-    // Implementation
-    routines: normalizeRoutines(aoi.Routines, aoiFBDContext),
   };
 }
 
@@ -2235,7 +2266,7 @@ function normalizeAOIParameters(params: L5XParameter | L5XParameter[] | undefine
   return paramArray.map(normalizeAOIParameter);
 }
 
-function normalizeAOIParameter(param: L5XParameter): AOIParameter {
+export function normalizeAOIParameter(param: L5XParameter): AOIParameter {
   const usageMap: Record<string, AOIParameterUsage> = {
     Input: 'Input',
     Output: 'Output',
@@ -2265,7 +2296,7 @@ function normalizeAOILocalTags(tags: L5XLocalTag | L5XLocalTag[] | undefined): A
   return tagArray.map(normalizeAOILocalTag);
 }
 
-function normalizeAOILocalTag(tag: L5XLocalTag): AOILocalTag {
+export function normalizeAOILocalTag(tag: L5XLocalTag): AOILocalTag {
   return {
     name: tag['@_Name'],
     dataType: tag['@_DataType'],
@@ -2325,7 +2356,7 @@ function normalizeModules(modules: L5XModules | undefined): NormalizedModule[] {
   return moduleArray.map((mod, index) => normalizeModule(mod, index, containerUsage));
 }
 
-function normalizeModule(
+export function normalizeModule(
   module: L5XModule,
   index: number,
   containerUsage?: ModuleUsage
