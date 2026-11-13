@@ -434,7 +434,7 @@ export async function loadExplodedPreviewRoutine(
         }
       };
       const operands = routineOperands(index, owner, routine);
-      const readModuleTypes = createModuleTypeReader(source, inventory, operation, diagnostics);
+      const readModuleTypes = createModuleTypeReader(source, inventory, operation, diagnostics, index.declarations);
       await resolveReferences(index, owner, operands, readDataType, readModuleTypes, references);
       operation.check(sourcePath);
     }

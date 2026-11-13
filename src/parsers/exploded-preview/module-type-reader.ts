@@ -11,6 +11,7 @@ import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collect
 export function createModuleTypeReader(
   source: VerifiedExplodedPreviewSource, inventory: ReadonlyMap<string, PreviewSourceEntry & {supplierPath:string}>,
   operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
+  indexedDeclarations: readonly ExplodedPreviewDeclaration[],
 ): (declarations: readonly ExplodedPreviewDeclaration[]) => Promise<readonly NormalizedDataType[]> {
   const bytesByPath = new Map<string, Uint8Array>();
   const state: XmlAssemblyState = {diagnostics, files:new Map(), origins:new Map()};
@@ -49,14 +50,20 @@ export function createModuleTypeReader(
     if (cached) return cached;
     moduleCatalogs.set(key, []);
     const modules: L5XModule[] = [];
+    const unavailableProviders = new Set<string>();
     for (const provider of providers) {
       const module = await readModuleRoot(provider);
-      if (!module) return [];
-      modules.push(module);
+      if (module) modules.push(module);
+      else unavailableProviders.add(provider.sourcePath);
     }
+    const unavailableTypes = new Set(indexedDeclarations.flatMap(declaration =>
+      declaration.moduleTag && declaration.dataType && unavailableProviders.has(declaration.sourcePath)
+        ? [declaration.dataType.toUpperCase()] : []));
     // Normalize all matching providers together so ordinary tag types preserve
     // the eager catalog's merge and conflict rules, including nested types.
-    const inferred = createModuleDataTypeCatalog(modules);
+    // A failed provider only withholds the types it could supply; unrelated
+    // successful providers retain their member definitions.
+    const inferred = createModuleDataTypeCatalog(modules).filter(type => !unavailableTypes.has(type.name.toUpperCase()));
     moduleCatalogs.set(key, inferred);
     return inferred;
   };

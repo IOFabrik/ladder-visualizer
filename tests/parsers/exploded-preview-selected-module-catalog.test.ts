@@ -45,8 +45,9 @@ async function indexedModule(extra: Record<string, string> = {}) {
   input.source.readXmlMetadata = async path => {
     const xml = input.files[path];
     const opening = xml.match(/^<[^>]+>/)![0];
-    const inputTag = xml.match(/<InputTag\b[^>]*>/)![0];
-    return encode(`${opening}<Communications><Connections><Connection Name="Input">${inputTag}</InputTag></Connection></Connections></Communications></Module>`);
+    const tags = [...xml.matchAll(/<(InputTag|OutputTag)\b[^>]*>/g)]
+      .map(match => match[0].endsWith('/>') ? match[0] : `${match[0]}</${match[1]}>`).join('');
+    return encode(`${opening}<Communications><Connections><Connection Name="Input">${tags}</Connection></Connections></Communications></Module>`);
   };
   input.source.readXmlSchema = async (path, maxBytes) => {
     const projected = encode(input.files[path].replace(/<Data Format="L5K">[\s\S]*?<\/Data>/g, '').replace(/\s(?:Value|ForceValue)="[^"]*"/g, ''));
@@ -66,6 +67,48 @@ async function indexedModule(extra: Record<string, string> = {}) {
 beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 
 describe('required selected module-defined member catalog', () => {
+  const goodType = 'AB:Good:I:0', badType = 'AB:Bad:I:0';
+  const moduleWithType = (name: string, type: string, outputType?: string) => `<Module Name="${name}"><Communications><Connections><Connection Name="Input"><InputTag DataType="${type}"><Data Format="Decorated"><Structure DataType="${type}"><DataValueMember Name="Count" DataType="DINT" Value="1"/></Structure></Data></InputTag>${outputType ? `<OutputTag DataType="${outputType}"/>` : ''}</Connection></Connections></Communications></Module>`;
+  const independentModules = (sharedOutput = false) => indexedModule({
+    [tagPath]: '<Tag Name="Buffer" TagType="Base" DataType="Pair"><Data Format="L5K"><![CDATA[[[1],[2]]]]></Data></Tag>',
+    [`${root}/DataTypes/Pair.xml`]: `<DataType Name="Pair"><Members><Member Name="Good" DataType="${goodType}"/><Member Name="Bad" DataType="${badType}"/></Members></DataType>`,
+    [modulePath]: moduleWithType('Good', goodType),
+    [secondPath]: moduleWithType('Bad', badType, sharedOutput ? goodType : undefined),
+  });
+
+  it.each(['Good', 'Bad'])('preserves an independent member schema when the %s provider fails', async failed => {
+    const input = await independentModules();
+    const readSchema = input.source.readXmlSchema!;
+    input.source.readXmlSchema = async (path, limit) => {
+      if (path === (failed === 'Good' ? modulePath : secondPath)) throw new Error('Captured schema unavailable');
+      return readSchema(path, limit);
+    };
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
+    expect(result.model).toMatchObject({ kind: 'tag', value: { name: 'Buffer', dataType: 'Pair' } });
+    const availableType = failed === 'Good' ? badType : goodType;
+    expect(result.dataTypeCatalog?.find(type => type.name === availableType)?.members).toEqual([
+      expect.objectContaining({ name: 'Count', dataType: 'DINT' }),
+    ]);
+    expect(result.dataTypeCatalog?.some(type => type.name === (failed === 'Good' ? goodType : badType))).toBe(false);
+    expect(result.diagnostics.filter(item => item.code === 'UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT')).toEqual([
+      expect.objectContaining({ message: expect.stringContaining(failed === 'Good' ? goodType : badType) }),
+    ]);
+    expect(input.reads).toEqual([tagPath, `${root}/DataTypes/Pair.xml`]);
+  });
+
+  it('keeps every matching root type unavailable when a multi-type provider fails', async () => {
+    const input = await independentModules(true);
+    const readSchema = input.source.readXmlSchema!;
+    input.source.readXmlSchema = async (path, limit) => {
+      if (path === secondPath) throw new Error('Captured schema unavailable');
+      return readSchema(path, limit);
+    };
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
+    expect(result.model?.kind).toBe('tag');
+    expect(result.dataTypeCatalog?.some(type => type.name === goodType || type.name === badType)).toBe(false);
+    unavailable(result.diagnostics);
+  });
+
   it('matches eager module schema while transferring only the required bounded schema', async () => {
     const input = await indexedModule();
     const eager = parseString(template.replace('<Tags>', `<Tags>${rawTag}`), 'l5x');

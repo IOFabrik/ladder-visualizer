@@ -205,7 +205,7 @@ export async function loadExplodedPreviewDeclaration(
     const moduleSources = new Map<string, ExplodedPreviewDeclaration>();
     const moduleDefinitions = new Set<string>();
     let moduleCatalog: readonly NormalizedDataType[] = [];
-    const readModuleTypes = createModuleTypeReader(source, new Map(inventory.entries.map(entry => [entry.path,entry])), operation, diagnostics);
+    const readModuleTypes = createModuleTypeReader(source, new Map(inventory.entries.map(entry => [entry.path,entry])), operation, diagnostics, index.declarations);
     const moduleDefinition = (name:string) => {
       const matches = moduleCatalog.filter(type => type.name.toUpperCase() === name.toUpperCase());
       return matches.length === 1 && matches[0].resolution !== 'Conflict' && matches[0].resolution !== 'Unresolved' ? matches[0] : undefined;
