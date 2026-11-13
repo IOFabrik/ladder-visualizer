@@ -18,6 +18,11 @@ Owners with `nameAvailable: false` have missing or ambiguous exported names.
 Their physical names remain navigation labels. Such labels cannot establish
 operand scope, declaration ownership, or AOI identity.
 
+Unavailable declaration metadata also prevents proving a local declaration absent.
+Selected FBD blocks remain unresolved when their owner's declaration metadata is
+incomplete. They do not borrow a same-named controller definition. Complete local
+metadata still permits controller lookup when the local declaration is absent.
+
 Controller motion tags carry compact `motion` metadata. Its `kind` is `group`,
 `axis`, or `coordinateSystem`. Axis and coordinate-system membership is `named`
 with `groupName`, `ungrouped` when the exported reference is explicitly empty,

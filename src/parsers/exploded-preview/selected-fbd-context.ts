@@ -4,6 +4,7 @@ import { readXml, type XmlNode } from '../l5x/read-xml';
 import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { PreviewOperationError, type PreviewOperation } from './operation';
+import { classifyPath } from './v2/layout';
 
 type FBDContext = NonNullable<Parameters<typeof normalizeRoutine>[1]>;
 const maxSchemaBytes = 256 * 1024;
@@ -76,8 +77,20 @@ export async function selectedFBDContext(
 
   const ownScope: FBDContext['blockOperandScopes'][number] = new Map();
   const controllerScope: FBDContext['blockOperandScopes'][number] = new Map();
-  for (const operand of new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => block['@_Operand'])))) {
-    if (operand === undefined) continue;
+  const ownerDirectory = classifyPath(owner.sourcePath).entry.owner?.directory;
+  const unavailableScope = index.diagnostics.some(issue => {
+    if (!['INVALID_PREVIEW_METADATA', 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', 'UNAVAILABLE_PREVIEW_OWNER_IDENTITY', 'UNAVAILABLE_PREVIEW_DECLARATION_SCOPE'].includes(issue.code)) return false;
+    if (issue.path === owner.sourcePath) return true;
+    const route = classifyPath(issue.path).entry;
+    return ownerDirectory !== undefined && route.collection === 'Tags' && route.owner?.directory === ownerDirectory;
+  });
+  const operands = new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => block['@_Operand'])));
+  if (unavailableScope && [...operands].some(operand => operand !== undefined)) diagnostics.push({
+    code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE', path: owner.sourcePath,
+    message: 'The owning declaration metadata is incomplete. Block operands remain unresolved instead of using another scope.',
+  });
+  for (const operand of operands) {
+    if (operand === undefined || unavailableScope) continue;
     const own = index.declarations.filter(item => item.name === operand && item.ownerPath === owner.sourcePath
       && (item.kind === 'localTag' || owner.kind === 'program' && item.kind === 'tag'));
     const candidates = own.length ? own : owner.kind === 'program'

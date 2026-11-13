@@ -275,3 +275,100 @@ describe('selected exploded-preview FBD loading', () => {
     expect(cancelled.diagnostics).toContainEqual(expect.objectContaining({ code: 'PARSE_CANCELLED' }));
   });
 });
+
+describe('selected FBD declaration scope availability', () => {
+  const localPath = `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`;
+  const programOwnerPath = `${root}/Programs/ProcessSimulation/ProcessSimulation.xml`;
+  const controllerPath = `${root}/Tags/SharedBlock.xml`;
+  const otherTagPath = `${root}/Programs/Other/Tags/SharedBlock.xml`;
+  const matchingController = () => ({ ...fixture('level-context'), [controllerPath]: fixture('level-context')[otherTagPath] });
+
+  it.each(['namespaced tag', 'unreadable tag', 'unnamed tag', 'namespaced inline collection', 'namespaced inline tag', 'unnamed inline tag', 'opaque inline collection'])(
+    'does not turn %s metadata into a missing local declaration and borrow controller pins', async failure => {
+      const files: Record<string, string> = matchingController();
+      if (failure === 'namespaced tag') files[localPath] = files[localPath].replace('<Tag ', '<Tag xmlns="urn:unavailable" ');
+      if (failure === 'unnamed tag') files[localPath] = files[localPath].replace(' Name="SharedBlock"', '');
+      if (failure.includes('inline')) {
+        const declaration = files[localPath].replace('<Tag ', failure === 'namespaced inline tag' ? '<Tag xmlns="urn:unavailable" ' : '<Tag ')
+          .replace(' Name="SharedBlock"', failure === 'unnamed inline tag' ? '' : ' Name="SharedBlock"');
+        const collection = `<Tags${failure === 'namespaced inline collection' ? ' xmlns="urn:unavailable"' : ''}>${failure === 'opaque inline collection' ? '<EncodedData>unavailable declaration headers</EncodedData>' : declaration}</Tags>`;
+        files[programOwnerPath] = files[programOwnerPath].replace('<Tags/>', collection);
+        delete files[localPath];
+      }
+      const { source, reads, schemas } = preview(files);
+      if (failure === 'unreadable tag') {
+        const read = source.readBytes;
+        source.readBytes = (path, range) => path === localPath ? Promise.reject(new Error('Metadata unavailable')) : read(path, range);
+      }
+      const index = await indexExplodedPreview(source);
+      expect(index.available).toBe(true);
+      reads.length = 0;
+      const result = await loadExplodedPreviewRoutine(source, index, programPath);
+      expect(result.routine?.type).toBe('FBD');
+      expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '2')?.kind).toBe('placeholder');
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE', path: programOwnerPath }));
+      expect(result.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({ code: 'FBD_UNRESOLVED_BLOCK_OPERAND' }));
+      expect(schemas.some(request => request.path === controllerPath)).toBe(false);
+      expect(reads).toEqual([programPath]);
+      // One owner's incomplete declaration metadata leaves independent navigation usable.
+      const independent = await loadExplodedPreviewRoutine(source, index, otherPath);
+      expect(independent.routine?.fbd?.sheets[0].elements.some(element => element.kind === 'block')).toBe(true);
+      expect(independent.diagnostics).not.toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE' }));
+      if (failure !== 'unreadable tag') {
+        const originalPath = failure.includes('inline') ? programOwnerPath : localPath;
+        expect(await source.readBytes(originalPath, { offset: 0, length: encode(files[originalPath]).length })).toEqual(encode(files[originalPath]));
+      }
+    },
+  );
+
+  it('preserves unavailable scope when an honest bridge rejects an unsupported owner projection', async () => {
+    const files = matchingController();
+    const { source, reads, schemas } = preview(files);
+    source.readXmlMetadata = async path => {
+      if (path === programOwnerPath) throw new Error('Unsupported declaration metadata projection');
+      return encode(files[path]);
+    };
+    const index = await indexExplodedPreview(source);
+    expect(index.available).toBe(true);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({code:'INVALID_PREVIEW_METADATA',path:programOwnerPath}));
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source,index,programPath);
+    expect(result.routine).toBeUndefined();
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({code:'UNAVAILABLE_PREVIEW_OWNER_IDENTITY'}));
+    expect(reads).toEqual([]);
+    expect(schemas).toEqual([]);
+    expect((await loadExplodedPreviewRoutine(source,index,otherPath)).routine?.type).toBe('FBD');
+    expect(await source.readBytes(programOwnerPath,{offset:0,length:encode(files[programOwnerPath]).length})).toEqual(encode(files[programOwnerPath]));
+  });
+
+  it('uses controller pins only after complete local metadata proves the declaration absent', async () => {
+    const files: Record<string, string> = matchingController();
+    delete files[localPath];
+    // Metadata failure in another physical owner cannot make this owner unavailable.
+    files[otherTagPath] = files[otherTagPath].replace('<Tag ', '<Tag xmlns="urn:unavailable" ');
+    const { source, reads, schemas } = preview(files);
+    const index = await indexExplodedPreview(source);
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_METADATA', path: otherTagPath }));
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, programPath);
+    const block = result.routine?.fbd?.sheets[0].elements.find(element => element.id === '2');
+    expect(block).toMatchObject({ kind: 'block', instruction: 'ADD', ports: expect.arrayContaining([
+      expect.objectContaining({ id: 'SourceA', dataType: 'DINT' }), expect.objectContaining({ id: 'Dest', dataType: 'DINT' }),
+    ]) });
+    expect(result.diagnostics).not.toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE' }));
+    expect(schemas.map(request => request.path)).toEqual([controllerPath, `${root}/Programs/ProcessSimulation/Tags/LimitBlock.xml`]);
+    expect(reads).toEqual([programPath]);
+  });
+
+  it('keeps duplicate local declarations ambiguous even when a controller schema would render', async () => {
+    const files = matchingController();
+    const { source, reads, schemas } = preview({ ...files, [`${root}/Programs/ProcessSimulation/Tags/Duplicate.xml`]: files[localPath] });
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, programPath);
+    expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '2')?.kind).toBe('placeholder');
+    expect(result.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({ code: 'FBD_AMBIGUOUS_BLOCK_OPERAND' }));
+    expect(schemas.some(request => request.path === controllerPath)).toBe(false);
+    expect(reads).toEqual([programPath]);
+  });
+});

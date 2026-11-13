@@ -123,6 +123,7 @@ type Attributes = Readonly<Record<string, string>>;
 interface Metadata {
   get(path: string): readonly Attributes[] | undefined;
   readonly moduleTags: readonly ExplodedPreviewDeclaration[];
+  readonly unavailableDeclarations?: boolean;
   readonly moduleAddressIssue?: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS' | 'INVALID_PREVIEW_MODULE_ADDRESS';
 }
 type LayoutFile = PreviewLayoutEntry & { readonly sizeBytes: number; readonly supplierPath: string };
@@ -150,6 +151,9 @@ async function readMetadata(
   const stack: string[] = [];
   const attributeStack: Attributes[] = [];
   const moduleTags: ExplodedPreviewDeclaration[] = [];
+  const declarationCollections = new Map(Object.keys(ownerDeclarations).map(path => path.split('/') as [string, string]));
+  const inspectOwnerDeclarations = (root === 'Program' || root === 'AddOnInstructionDefinition') && paths.some(path => path in ownerDeclarations);
+  let unavailableDeclarations = false;
   let moduleTag: { depth: number; attributes: Attributes; metadata: NonNullable<ExplodedPreviewDeclaration['moduleTag']>; types: Set<string> } | undefined;
   parser.on('doctype', () => { throw new Error('XML document type declarations are unsupported.'); });
   parser.on('xmldecl', ({ version, encoding }) => {
@@ -166,6 +170,12 @@ async function readMetadata(
       if (stack.length === 1 && (tag.local === 'ScheduledPrograms' && tag.uri || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))
         || parentPath === 'ScheduledPrograms' && (tag.local !== 'ScheduledProgram' || tag.uri)
         || parentPath === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unsupported content.');
+    }
+    if (inspectOwnerDeclarations) {
+      if (stack.length === 1 && (declarationCollections.has(tag.local) && tag.uri
+        || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))) unavailableDeclarations = true;
+      const expectedDeclaration = stack.length === 2 ? declarationCollections.get(stack[1]) : undefined;
+      if (expectedDeclaration && (tag.local !== expectedDeclaration || tag.uri)) unavailableDeclarations = true;
     }
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
@@ -204,6 +214,8 @@ async function readMetadata(
     attributeStack.pop();
   });
   const scheduleText = (text: string) => {
+    if (inspectOwnerDeclarations && (stack.length === 1 || stack.length === 2 && declarationCollections.has(stack[1]))
+      && /[^ \t\r\n]/.test(text)) unavailableDeclarations = true;
     if (root !== 'Task' || !paths.includes('ScheduledPrograms/ScheduledProgram') || !stack.length || !/[^ \t\r\n]/.test(text)) return;
     const path = stack.slice(1).join('/');
     if (!path || path === 'ScheduledPrograms' || path === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unavailable text.');
@@ -244,7 +256,7 @@ async function readMetadata(
     }
     if (moduleAddressIssue) tags = [];
   }
-  return { get: path => selected.get(path), moduleTags: tags, ...(moduleAddressIssue ? { moduleAddressIssue } : {}) };
+  return { get: path => selected.get(path), moduleTags: tags, unavailableDeclarations, ...(moduleAddressIssue ? { moduleAddressIssue } : {}) };
 }
 
 const ownerDeclarations = {
@@ -332,7 +344,10 @@ export async function indexExplodedPreview(
   });
   const metadata = async (entry: LayoutFile, root: string, paths: readonly string[] = [], stopAt = paths.length === 0 ? '' : undefined) => {
     try {
-      return await readMetadata(read, readHeader, readProjection, operation, entry, root, paths, stopAt);
+      const result = await readMetadata(read, readHeader, readProjection, operation, entry, root, paths, stopAt);
+      if (result.unavailableDeclarations) report('UNAVAILABLE_PREVIEW_DECLARATION_SCOPE', entry.path,
+        'The owner contains unsupported declaration metadata. Its declaration scope cannot establish missing names.');
+      return result;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
       report('INVALID_PREVIEW_METADATA', entry.path, error instanceof Error ? error.message : 'The preview metadata could not be read.');
