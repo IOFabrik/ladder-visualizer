@@ -58,6 +58,44 @@ function syntheticPreview(overrides: Record<string, string> = {}) {
 }
 
 describe('on-demand exploded preview routines', () => {
+  it.each(['RLL', 'ST'])('preserves a valid %s body when optional datatype XML is malformed', async type => {
+    const { source } = syntheticPreview({
+      [dataType]: '<DataType Name="Record"><Members></DataType>',
+      [stSidecar]: 'Count := Status.Ready;',
+    });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, type === 'RLL' ? ladder : st);
+    expect(result.routine?.type).toBe(type);
+    if (type === 'RLL') {
+      expect(result.routine?.rungs[0].raw).toBe('XIC(Status.Ready)XIC(Missing)OTE(Count);');
+      expect(result.instructionContext).toBeDefined();
+    } else {
+      expect(result.routine?.stContent).toEqual([{ number: 0, text: 'Count := Status.Ready;' }]);
+      expect(result.structuredText).toBe('Count := Status.Ready;');
+    }
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: dataType }));
+  });
+
+  it.each(['node limit', 'cancellation'])('discards a parsed routine on a later context %s', async failure => {
+    const { source } = syntheticPreview({ [ladder]: routine('Logic', 'RLL', `<RLLContent>${rung('XIC(Status.Ready);')}</RLLContent>`) });
+    const index = await indexExplodedPreview(source);
+    const controller = new AbortController();
+    const readBytes = source.readBytes;
+    source.readBytes = async (path, range) => {
+      if (path === dataType && failure === 'cancellation') controller.abort();
+      return readBytes(path, range);
+    };
+    const result = await loadExplodedPreviewRoutine(source, index, ladder, {
+      signal: controller.signal, ...(failure === 'node limit' ? { resourceLimits: { maxXmlNodes: 6 } } : {}),
+    });
+    expect(result.routine).toBeUndefined();
+    expect(result.instructionContext).toBeUndefined();
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+      code: failure === 'node limit' ? 'XML_NODE_LIMIT_EXCEEDED' : 'PARSE_CANCELLED',
+      path: failure === 'node limit' ? dataType : ladder,
+    }));
+  });
+
   it.each(['SFC', 'External', 'Encrypted', 'Typeless'])('keeps exported %s routine headers inspectable without reading their bodies', async type => {
     const { source, reads } = syntheticPreview({
       [unsupported]: '<Routine Name="Diagram" Type="' + type + '" FutureFlag="010.0"><EncodedData>' + 'opaque'.repeat(100000) + '</EncodedData></Routine>',

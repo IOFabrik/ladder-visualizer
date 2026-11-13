@@ -440,8 +440,13 @@ export async function loadExplodedPreviewRoutine(
     }
   } catch (error) {
     if (!(error instanceof PreviewOperationError)) throw error;
-    routine = undefined;
-    instructionContext = undefined;
+    // Invalid context XML does not invalidate an already normalized body.
+    // Cancellation, resource limits and other operation failures still do.
+    if (!['INVALID_XML', 'INVALID_PREVIEW_XML_ENCODING', 'INVALID_PREVIEW_XML_DECLARATION',
+      'UNSUPPORTED_PREVIEW_XML_ENCODING', 'UNSAFE_XML_ENTITY'].includes(error.issue.code ?? '')) {
+      routine = undefined;
+      instructionContext = undefined;
+    }
     reportOperationFailure(error, sourcePath);
   } finally {
     operation.dispose();
