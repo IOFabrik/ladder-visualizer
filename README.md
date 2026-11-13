@@ -392,12 +392,50 @@ and `/preview/configuration.html` for viewing, comparison and motion navigation.
 
 ```bash
 npm install
-npm run dev        # start the demo application
+npm run dev        # start the internal library test bench
 npm run build      # type-check and package the library
 npm run test:run   # run tests once
 npm run test:visual # run Chromium visual baselines
 npm run lint       # lint source files
 ```
+
+### Ownership and internal test bench
+
+ladder-visualizer owns Rockwell parsing and normalization, declaration catalogs,
+scoped semantic identities, selected-entity loading, source provenance, instruction
+contexts, comparison, and reusable rendering primitives. Supported behavior is
+defined by the available APIs and the [compatibility contract](docs/l5x-compatibility.md).
+
+IOFabrik owns its production theme, viewer shell, navigation and tab interactions,
+view composition, project lifecycle, Wails and repository integration, preview
+verification and snapshot lifetime, and SDK and native actions. The library must
+not depend on those host services. See the application's
+[PLC viewer ownership guide](https://github.com/IOFabrik/IOFabrik-CE/blob/main/docs/technical/frontend/Viewer%20System.md#plc-viewer-ownership).
+
+`demo/` and the browser preview pages are internal test benches for developing and
+testing library changes. They are not products, independent feature roadmaps, or
+authorities for IOFabrik's UX. Update their wiring when needed to exercise library
+behavior. Passing their checks does not establish application integration or
+native acceptance.
+
+The existing IOFabrik L5X module hierarchy defines the expected Rockwell I/O tree.
+Extracting its pure topology rules into this library is planned work. The common
+PLC shell remains app-owned; neither that migration nor richer ACD browsing is
+implemented by this documentation change.
+
+Alongside fixtures, spot-check changed behavior with compatible real projects from
+[AB-samples](https://github.com/IOFabrik/AB-samples) and
+[proj_1-studio5000](https://github.com/nikteworks/proj_1-studio5000). Inspect actual
+content, the export profile, and the supported Logix version before selecting a
+file. For FBD changes, choose an ACD exploded preview that contains FBD routines;
+an RLL-only project is not FBD evidence. Use compatible cases from both corpora
+where available, and record missing compatibility or access as an acceptance
+limitation rather than a pass.
+
+Record the corpus revision, file path, exercised entity, expected and observed
+results, and tested application and library commits. Fixture or test-bench success
+alone does not establish support for a Studio export shape or native SDK behavior. Keep
+originals unchanged and customer data and credentials out of published evidence.
 
 ## Repository layout
 
@@ -409,7 +447,7 @@ src/
   parsers/     JSON and L5X parsing into normalized data
   styles/      CSS variables and default styles
   types/       public TypeScript contracts
-demo/          local Vite demonstration app
+demo/          internal Vite test bench for library changes
 examples/      small, representative controller exports
 tests/         unit and integration tests
 ```
