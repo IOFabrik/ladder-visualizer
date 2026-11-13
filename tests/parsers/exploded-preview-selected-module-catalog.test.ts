@@ -76,6 +76,28 @@ describe('required selected module-defined member catalog', () => {
     [secondPath]: moduleWithType('Bad', badType, sharedOutput ? goodType : undefined),
   });
 
+  it.each([true, false])('resolves nested module types regardless of member order (nested first: %s)', async nestedFirst => {
+    const nestedType = 'AB:Nested:0', rootType = 'AB:Root:I:0';
+    const members = [
+      `<Member Name="Nested" DataType="${nestedType}"/>`,
+      `<Member Name="Root" DataType="${rootType}"/>`,
+    ];
+    const input = await indexedModule({
+      [tagPath]: '<Tag Name="Buffer" TagType="Base" DataType="Pair"><Data Format="L5K"><![CDATA[[[1],[[2]]]]]></Data></Tag>',
+      [`${root}/DataTypes/Pair.xml`]: `<DataType Name="Pair"><Members>${(nestedFirst ? members : members.reverse()).join('')}</Members></DataType>`,
+      [modulePath]: `<Module Name="Owner"><Communications><Connections><Connection Name="Input"><InputTag DataType="${rootType}"><Data Format="Decorated"><Structure DataType="${rootType}"><StructureMember Name="Nested" DataType="${nestedType}"><DataValueMember Name="Count" DataType="DINT" Value="1"/></StructureMember></Structure></Data></InputTag></Connection></Connections></Communications></Module>`,
+    });
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
+    expect(result.model?.kind).toBe('tag');
+    expect(result.dataTypeCatalog?.find(type => type.name === nestedType)?.members).toEqual([
+      expect.objectContaining({ name: 'Count', dataType: 'DINT' }),
+    ]);
+    expect(result.dataTypeCatalog?.map(type => type.name).sort()).toEqual([nestedType, rootType, 'DINT', 'Pair'].sort());
+    expect(result.diagnostics).toEqual([]);
+    expect(input.schemas.map(request => request.path)).toEqual([modulePath]);
+    expect(input.reads).toEqual([tagPath, `${root}/DataTypes/Pair.xml`]);
+  });
+
   it.each(['Good', 'Bad'])('preserves an independent member schema when the %s provider fails', async failed => {
     const input = await independentModules();
     const readSchema = input.source.readXmlSchema!;

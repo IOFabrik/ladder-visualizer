@@ -204,6 +204,7 @@ export async function loadExplodedPreviewDeclaration(
     const dataTypeCatalog: NormalizedDataType[] = [];
     const moduleSources = new Map<string, ExplodedPreviewDeclaration>();
     const moduleDefinitions = new Set<string>();
+    const unresolvedModuleTypes = new Map<string, string>();
     let moduleCatalog: readonly NormalizedDataType[] = [];
     const readModuleTypes = createModuleTypeReader(source, new Map(inventory.entries.map(entry => [entry.path,entry])), operation, diagnostics, index.declarations);
     const moduleDefinition = (name:string) => {
@@ -270,6 +271,12 @@ export async function loadExplodedPreviewDeclaration(
               }
               if (changed) {
                 moduleCatalog = await readModuleTypes([...moduleSources.values()]);
+                // A later required root can supply an earlier missing nested
+                // type. Retry only when a new provider supplies its schema.
+                for (const [key, unresolved] of unresolvedModuleTypes) if (moduleDefinition(unresolved)) {
+                  visited.delete(key);
+                  pending.push(unresolved);
+                }
                 for (const resolved of moduleDefinitions) pending.push(...(moduleDefinition(resolved)?.members.map(member => member.dataType) ?? []));
               }
               definition = moduleDefinition(name);
@@ -277,18 +284,23 @@ export async function loadExplodedPreviewDeclaration(
             } else definition = name.toUpperCase() === 'BIT'
               ? { name:'BIT', class:'BuiltIn', category:'Predefined', resolution:'Atomic', members:[] }
               : (predefined ??= createPredefinedDataTypes()).find(type => type.name.toUpperCase() === name.toUpperCase());
+            if (!definition) unresolvedModuleTypes.set(name.toUpperCase(), name);
           }
         }
         if (!definition) {
-          fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition is unavailable or ambiguous. Supported selected values remain available.`);
+          if (!unresolvedModuleTypes.has(name.toUpperCase())) fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition is unavailable or ambiguous. Supported selected values remain available.`);
           continue;
         }
+        unresolvedModuleTypes.delete(name.toUpperCase());
         dataTypeCatalog.push(definition);
         pending.push(...definition.members.map(member => member.dataType));
       } catch (error) {
         if (error instanceof PreviewOperationError) throw error;
         fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition could not be read. Supported selected values remain available.`);
       }
+    }
+    for (const name of unresolvedModuleTypes.values()) {
+      fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition is unavailable or ambiguous. Supported selected values remain available.`);
     }
     for (let position = dataTypeCatalog.length - 1; position >= 0; position--) {
       const type = dataTypeCatalog[position];
