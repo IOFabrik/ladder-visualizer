@@ -372,3 +372,62 @@ describe('selected FBD declaration scope availability', () => {
     expect(reads).toEqual([programPath]);
   });
 });
+
+describe('selected FBD called AOI interface completeness', () => {
+  const faults = [
+    ['unnamed visible parameter', (xml: string) => xml.replace('Name="Command" ', '')],
+    ['unnamed hidden parameter', (xml: string) => xml.replace('Name="HiddenStatus" ', '')],
+    ['missing parameter type', (xml: string) => xml.replace('Name="Command" TagType="Base" DataType="BOOL"', 'Name="Command" TagType="Base"')],
+    ['missing parameter usage', (xml: string) => xml.replace('DataType="BOOL" Usage="Input" Required="true"', 'DataType="BOOL" Required="true"')],
+    ['invalid parameter usage', (xml: string) => xml.replace('Usage="Input" Required="true"', 'Usage="Unknown" Required="true"')],
+    ['ambiguous parameter name', (xml: string) => xml.replace('</Parameters>', '<Parameter Name="command" DataType="DINT" Usage="Output"/></Parameters>')],
+  ] as const;
+  function captured(transform: (xml: string) => string, visiblePins: boolean) {
+    const original = fixture('aoi-context');
+    const files = { ...original,
+      [ownerPath]: transform(original[ownerPath]).replace('</LocalTags>', '<LocalTag Name="Unrelated" DataType="DINT"><DefaultData>PRIVATE_AOI_DEFAULT</DefaultData></LocalTag></LocalTags>'),
+      [programPath]: visiblePins ? original[programPath] : original[programPath].replace(' VisiblePins="Command Feedback Running"', ''),
+    };
+    const input = preview(files);
+    input.source.readXmlHeader = async path => encode(files[path].match(/^<[^>]+>/)![0]);
+    input.source.readXmlMetadata = async path => encode(files[path].replace(/<(DefaultData|Data|Description)\b[\s\S]*?<\/\1>/g, ''));
+    return { ...input, files };
+  }
+
+  it.each(faults.flatMap(([label, transform]) => [false, true].map(visiblePins => [`${label}; explicit VisiblePins=${visiblePins}`,transform,visiblePins] as const)))(
+    'keeps %s unavailable', async (_label, transform, visiblePins) => {
+      const { source, reads, schemas, files } = captured(transform,visiblePins);
+      const index = await indexExplodedPreview(source);
+      expect(index.available).toBe(true);
+      expect(reads).not.toContain(ownerPath);
+      reads.length = 0;
+      const result = await loadExplodedPreviewRoutine(source,index,programPath);
+      expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '20')?.kind).toBe('placeholder');
+      expect(result.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({code:'FBD_UNKNOWN_AOI'}));
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({code:'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE',path:ownerPath}));
+      expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '2')?.kind).toBe('block');
+      expect(result.instructionContext?.rll?.aois).not.toContainEqual(expect.objectContaining({name:'ValveAOI'}));
+      expect(reads).toEqual([programPath]);
+      expect(schemas.map(request => request.path)).toEqual([`${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`]);
+      expect(JSON.stringify(result)).not.toContain('PRIVATE_AOI_DEFAULT');
+      const independent = await loadExplodedPreviewRoutine(source,index,otherPath);
+      expect(independent.routine?.fbd?.sheets[0].elements[0].kind).toBe('block');
+      expect(independent.diagnostics).not.toContainEqual(expect.objectContaining({code:'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE'}));
+      expect(await source.readBytes(ownerPath,{offset:0,length:encode(files[ownerPath]).length})).toEqual(encode(files[ownerPath]));
+    },
+  );
+
+  it.each([false,true])('preserves a complete called AOI with explicit VisiblePins=%s', async visiblePins => {
+    const { source, reads, schemas } = captured(xml=>xml,visiblePins);
+    const index = await indexExplodedPreview(source);
+    expect(reads).not.toContain(ownerPath);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source,index,programPath);
+    expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '20')?.kind).toBe('add-on-instruction');
+    expect(result.routine?.fbd?.diagnostics).toEqual([]);
+    expect(result.diagnostics).not.toContainEqual(expect.objectContaining({code:'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE'}));
+    expect(reads).toEqual([programPath]);
+    expect(schemas.map(request => request.path)).toEqual([`${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`]);
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_AOI_DEFAULT');
+  });
+});

@@ -4,7 +4,7 @@ import { readXml, type XmlNode } from '../l5x/read-xml';
 import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { PreviewOperationError, type PreviewOperation } from './operation';
-import { hasUnavailableOwnerDeclarations } from './selected-owner-scope';
+import { completeAOIParameters, hasUnavailableOwnerDeclarations } from './selected-owner-scope';
 
 type FBDContext = NonNullable<Parameters<typeof normalizeRoutine>[1]>;
 const maxSchemaBytes = 256 * 1024;
@@ -22,7 +22,13 @@ export async function selectedFBDContext(
     const matching = index.aois.filter(aoi => aoi.name === name && aoi.nameAvailable !== false);
     if (matching.length !== 1) continue;
     const aoi = matching[0];
-    const parameters = index.declarations.filter(item => item.ownerPath === aoi.sourcePath && item.kind === 'parameter')
+    const interfaceParameters = completeAOIParameters(index, aoi);
+    if (!interfaceParameters) {
+      diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE', path: aoi.sourcePath,
+        message: `The ${aoi.name} parameter metadata is incomplete. Its calls remain unresolved.` });
+      continue;
+    }
+    const parameters = interfaceParameters
       .map(parameter => Object.fromEntries(Object.entries(parameter.attributes).map(([key, value]) => [`@_${key}`, value])) as unknown as L5XParameter);
     aoiDefinitions.set(aoi.name, { '@_Name': aoi.name, Parameters: { Parameter: parameters } });
   }

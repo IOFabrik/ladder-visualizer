@@ -8,7 +8,7 @@ import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExploded
 import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { projectSelectedHeader } from './selected-header';
-import { hasUnavailableOwnerDeclarations } from './selected-owner-scope';
+import { completeAOIParameters } from './selected-owner-scope';
 import { createModuleTypeReader } from './module-type-reader';
 
 export type ExplodedPreviewDeclarationModel =
@@ -240,13 +240,10 @@ export async function loadExplodedPreviewDeclaration(
           definition = normalizeDataType(node as unknown as L5XDataType);
         } else if (!candidates.length) {
           const aois = index.aois.filter(owner => owner.name.toUpperCase() === name.toUpperCase());
-          if (aois.length === 1 && aois[0].nameAvailable !== false && !hasUnavailableOwnerDeclarations(index, aois[0])) {
+          if (aois.length === 1) {
             const aoi = aois[0];
-            const parameters = index.declarations.filter(item => item.ownerPath === aoi.sourcePath && item.kind === 'parameter');
-            const names = new Set(parameters.map(parameter => parameter.name.toUpperCase()));
-            if (names.size === parameters.length && parameters.every(parameter => parameter.scope === 'aoi'
-              && parameter.sourcePath === aoi.sourcePath && parameter.attributes.Name === parameter.name && !!parameter.dataType
-              && ['Input','Output','InOut'].includes(parameter.attributes.Usage))) {
+            const parameters = completeAOIParameters(index, aoi);
+            if (parameters) {
               definition = createAOIDataType({ name:aoi.name, parameters:parameters.map(parameter => normalizeAOIParameter(
                 Object.fromEntries(Object.entries(parameter.attributes).map(([name,value]) => [`@_${name}`,value])) as unknown as L5XParameter,
               )) });
