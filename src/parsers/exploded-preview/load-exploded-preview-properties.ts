@@ -7,6 +7,7 @@ import type { ExplodedPreviewIndex, ExplodedPreviewPropertyEntry, ExplodedPrevie
 import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { classifyPath } from './v2/layout';
+import { projectSelectedHeader } from './selected-header';
 
 export type ExplodedPreviewPropertyModel =
   | { readonly kind: 'controller'; readonly value: NormalizedControllerProperties }
@@ -155,7 +156,9 @@ export async function loadExplodedPreviewProperties(
     const root = parsed.data.xml[names[0]];
     if (!object(root) || !validProjection(root, entry.kind)) throw new Error('Unavailable property content');
     const node = entry.kind === 'controller' ? root.Controller : root;
-    if (!object(node) || node['@_Name'] !== entry.name || Object.entries(entry.attributes).some(([name, value]) => node[`@_${name}`] !== value)) throw new Error('Property identity mismatch');
+    const elementName = entry.kind === 'controller' ? 'Controller' : roots[entry.kind];
+    const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName)?.sourcePath;
+    if (!object(node) || !projectSelectedHeader(parsed.data,node,sourceElementPath,{...entry.attributes,Name:entry.name},operation,sourcePath)) throw new Error('Property identity mismatch');
     let model: ExplodedPreviewPropertyModel;
     switch (entry.kind) {
       case 'controller': model = { kind: 'controller', value: normalizeControllerProperties(root as unknown as L5XContent['RSLogix5000Content']) }; break;
@@ -170,8 +173,6 @@ export async function loadExplodedPreviewProperties(
     const context = entry.kind === 'program' || entry.kind === 'task' ? assignmentContext(index, inventory.entries.map(entry => entry.path)) : undefined;
     if (context) assignmentDiagnostics(entry, context, diagnostics);
     operation.check(sourcePath);
-    const elementName = entry.kind === 'controller' ? 'Controller' : roots[entry.kind];
-    const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName && element.attributes.Name === entry.name)?.sourcePath;
     return { ...result, model, sourceElements: parsed.data.sourceElements, sourceElementPath, sourceIndexComplete: false, ...(context ? { assignmentContext: context } : {}) };
   } catch (error) {
     if (error instanceof PreviewOperationError) fail(error.issue.code ?? 'INVALID_PREVIEW_PROPERTIES', sourcePath, error.issue.message);

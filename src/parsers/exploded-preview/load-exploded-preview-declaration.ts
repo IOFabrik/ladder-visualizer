@@ -7,6 +7,7 @@ import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
+import { projectSelectedHeader } from './selected-header';
 
 export type ExplodedPreviewDeclarationModel =
   | { readonly kind: 'tag'; readonly value: NormalizedTag }
@@ -172,7 +173,8 @@ export async function loadExplodedPreviewDeclaration(
     if (declaration.inline) {
       const ownerElement = declaration.scope === 'program' ? 'Program' : 'AddOnInstructionDefinition';
       const wrapperName = declaration.kind === 'tag' ? 'Tags' : declaration.kind === 'parameter' ? 'Parameters' : 'LocalTags';
-      if (roots[0] !== ownerElement || root['@_Name'] !== ownerName || childNames(root).length !== 1 || childNames(root)[0] !== wrapperName) throw new Error('Selected declaration owner mismatch');
+      if (roots[0] !== ownerElement || !projectSelectedHeader(parsed.data, root, parsed.data.sourceElements[0]?.sourcePath, {Name:ownerName!}, operation, sourcePath)
+        || childNames(root).length !== 1 || childNames(root)[0] !== wrapperName) throw new Error('Selected declaration owner mismatch');
       const wrapper = root[wrapperName];
       if (!object(wrapper) || childNames(wrapper).length !== 1 || childNames(wrapper)[0] !== elementName) throw new Error('Invalid selected declaration collection');
       const declarations = ensureArray(wrapper[elementName]);
@@ -182,8 +184,8 @@ export async function loadExplodedPreviewDeclaration(
       if (roots[0] !== elementName) throw new Error('Selected declaration kind mismatch');
       node = root;
     }
-    if (node['@_Name'] !== declaration.name || Object.entries(declaration.attributes).some(([name, value]) => node[`@_${name}`] !== value)) throw new Error('Selected declaration metadata mismatch');
-    const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName && element.attributes.Name === declaration.name)?.sourcePath;
+    const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName)?.sourcePath;
+    if (!projectSelectedHeader(parsed.data, node, sourceElementPath, {...declaration.attributes,Name:declaration.name}, operation, sourcePath)) throw new Error('Selected declaration metadata mismatch');
     selectedSource = { sourceElements: parsed.data.sourceElements, sourceElementPath, sourceIndexComplete: false };
     const content = inspectValueContent(node, declaration.kind);
     if (content.unavailable) throw new Error('The declaration contains an unavailable value or member body');
@@ -221,7 +223,7 @@ export async function loadExplodedPreviewDeclaration(
           const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal:true }).decode(bytes), candidate.sourcePath);
           if (!parsed.success || !parsed.data || childNames(parsed.data.xml).length !== 1 || !object(parsed.data.xml.DataType)) throw new Error('Invalid datatype definition XML');
           const node = parsed.data.xml.DataType;
-          if (node['@_Name'] !== candidate.name || Object.entries(candidate.attributes).some(([name,value]) => node[`@_${name}`] !== value)
+          if (!projectSelectedHeader(parsed.data, node, parsed.data.sourceElements[0]?.sourcePath, {...candidate.attributes,Name:candidate.name}, operation, candidate.sourcePath)
             || parsed.data.sourceElements.some(element => element.name.includes(':') || ['EncodedData','EncryptedData','ExternalContent'].includes(element.name)
               || Object.keys(element.attributes).some(name => name === 'xmlns' || name.startsWith('xmlns:')))
             || inspectValueContent(node,'dataType').unavailable) throw new Error('Unsupported datatype definition');

@@ -72,6 +72,11 @@ file. Element paths describe the selected projection. They are not original-file
 positions or a complete project source index. In particular, a projected second
 parameter can become the first parameter occurrence within its projection.
 
+Header identity checks use the index's XML attribute interpretation. Literal
+attribute tabs and line breaks normalize as XML whitespace; whitespace character
+references remain distinct. The selected `sourceElements` evidence remains
+unchanged by these identity checks.
+
 Pass these headers directly to the existing inspector. This displays exported
 attribute strings, including unknown, empty, and nested attributes, without
 showing normalized defaults as exported values:
