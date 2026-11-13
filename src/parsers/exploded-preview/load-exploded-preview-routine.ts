@@ -3,8 +3,8 @@ import { createInstructionRegistry, getRLLResolutionContext, type InstructionCon
 import type { NormalizedDataType, NormalizedRoutine, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
-import { l5xToNormalized, normalizeRoutine } from '../l5x/l5x-to-normalized';
-import { ensureArray, type L5XDataType, type L5XModule, type L5XRoutine } from '../l5x/l5x-types';
+import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
@@ -12,7 +12,7 @@ import { readRootAttributes } from './v2/shared/read-root-attributes';
 import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
 import { restoreRllNumbers } from './v2/shared/routines/read-routines';
 import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
-import { readModuleSchema } from './module-schema';
+import { createModuleTypeReader } from './module-type-reader';
 import { selectedFBDContext } from './selected-fbd-context';
 
 export interface ExplodedPreviewRoutineReference {
@@ -434,55 +434,7 @@ export async function loadExplodedPreviewRoutine(
         }
       };
       const operands = routineOperands(index, owner, routine);
-      const moduleRoots = new Map<string, L5XModule | undefined>();
-      const moduleCatalogs = new Map<string, readonly NormalizedDataType[]>();
-      const readModuleRoot = async (declaration: ExplodedPreviewDeclaration): Promise<L5XModule | undefined> => {
-        const path = declaration.sourcePath;
-        if (moduleRoots.has(path)) return moduleRoots.get(path);
-        moduleRoots.set(path, undefined);
-        const entry = inventory.get(path);
-        if (!entry || !declaration.moduleTag) return undefined;
-        try {
-          bytesByPath.set(path, await readModuleSchema(source, entry, operation));
-          const detail = readXmlFile(snapshot, path, state, 3);
-          const module = detail?.grouped as L5XModule | undefined;
-          if (detail?.name !== 'Module' || module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
-          moduleRoots.set(path, module);
-          return module;
-        } catch (error) {
-          if (error instanceof PreviewOperationError) throw error;
-          fail('INVALID_PREVIEW_MODULE_SCHEMA', path, 'The module member schema could not be read.');
-          return undefined;
-        } finally {
-          bytesByPath.delete(path);
-          state.files.delete(path);
-          state.origins.clear();
-        }
-      };
-      const readModuleTypes = async (declarations: readonly ExplodedPreviewDeclaration[]): Promise<readonly NormalizedDataType[]> => {
-        const providers = [...new Map(declarations.map(item => [item.sourcePath, item])).values()]
-          .sort((left, right) => left.sourcePath < right.sourcePath ? -1 : left.sourcePath > right.sourcePath ? 1 : 0);
-        const key = providers.map(item => item.sourcePath).join('\0');
-        const cached = moduleCatalogs.get(key);
-        if (cached) return cached;
-        moduleCatalogs.set(key, []);
-        const modules: L5XModule[] = [];
-        for (const provider of providers) {
-          const module = await readModuleRoot(provider);
-          if (!module) return [];
-          modules.push(module);
-        }
-        // Normalize all matching providers together so ordinary tag types preserve
-        // the eager catalog's merge and conflict rules, including nested types.
-        const normalized = l5xToNormalized({ RSLogix5000Content: {
-          '@_SchemaRevision': '1.0', '@_SoftwareRevision': index.softwareRevision ?? '',
-          '@_TargetName': index.controllerName ?? '', '@_TargetType': 'Controller',
-          Controller: { '@_Name': index.controllerName ?? '', Modules: { Module: modules } },
-        } });
-        const inferred = (normalized.dataTypeCatalog ?? []).filter(type => type.provenance?.some(origin => origin.startsWith('Modules/')));
-        moduleCatalogs.set(key, inferred);
-        return inferred;
-      };
+      const readModuleTypes = createModuleTypeReader(source, inventory, operation, diagnostics);
       await resolveReferences(index, owner, operands, readDataType, readModuleTypes, references);
       operation.check(sourcePath);
     }

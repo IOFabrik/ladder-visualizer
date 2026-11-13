@@ -30,6 +30,8 @@ export interface VerifiedExplodedPreviewSource {
   /**
    * Optionally return at most maxBytes of UTF-8 XML containing the root,
    * selected paths and their ancestors, with attributes and no text.
+   * Reject unsupported requested owner-declaration metadata rather than erasing
+   * evidence into an apparently empty supported collection.
    */
   readXmlMetadata?(path: string, selectedPaths: readonly string[], maxBytes: number): Promise<Uint8Array>;
   /** Optionally return a bounded module schema projection without text, I/O values, or scalar array elements. */

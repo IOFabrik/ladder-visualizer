@@ -157,7 +157,7 @@ export function l5xToNormalized(content: L5XContent): NormalizedController {
   const modules = normalizeModules(controller.Modules);
   const dataTypes = normalizeDataTypes(controller.DataTypes);
   const dataTypeCatalog = buildDataTypeCatalog(
-    controller,
+    controller.Modules,
     dataTypes,
     tags,
     programs,
@@ -305,13 +305,47 @@ function normalizeMember(m: L5XMember): NormalizedDataTypeMember {
   };
 }
 
+/** Reuse the same AOI interface schema for eager and selected datatype catalogs. */
+export function createAOIDataType(aoi: Pick<NormalizedAOI, 'name' | 'description' | 'parameters'>): NormalizedDataType {
+  return {
+    name: aoi.name,
+    family: 'NoFamily',
+    class: 'AddOnDefined',
+    category: 'AddOnDefined',
+    resolution: 'Declared',
+    description: aoi.description,
+    members: aoi.parameters.map((parameter) => ({
+      name: parameter.name,
+      dataType: parameter.dataType,
+      dimension: parameter.dimensions?.[0] ?? 0,
+      dimensions: parameter.dimensions ?? [],
+      radix: parameter.radix,
+      description: parameter.description,
+      usage: parameter.usage,
+      tagType: parameter.tagType,
+      required: parameter.required,
+      visible: parameter.visible,
+      externalAccess: parameter.externalAccess,
+      defaultValue: parameter.defaultValue,
+    })),
+    provenance: [`AddOnInstructionDefinitions/${aoi.name}/Parameters`],
+  };
+}
+
+/** Normalize only module type providers, with the eager catalog's merge/conflict rules. */
+export function createModuleDataTypeCatalog(sources: readonly L5XModule[]): NormalizedDataType[] {
+  const modules = { Module: [...sources] };
+  return buildDataTypeCatalog(modules, [], [], [], [], normalizeModules(modules))
+    .filter(type => type.provenance?.some(origin => origin.startsWith('Modules/')));
+}
+
 /**
  * Build the controller-wide Studio 5000 data type catalog. Explicit schema
  * declarations remain authoritative; AOI parameter lists and decorated values
  * contribute the additional categories that L5X does not emit under DataTypes.
  */
 function buildDataTypeCatalog(
-  controller: L5XController,
+  moduleSources: L5XModules | undefined,
   declaredTypes: NormalizedDataType[],
   tags: NormalizedTag[],
   programs: NormalizedProgram[],
@@ -418,31 +452,7 @@ function buildDataTypeCatalog(
 
   declaredTypes.forEach(addType);
 
-  for (const aoi of aois) {
-    addType({
-      name: aoi.name,
-      family: 'NoFamily',
-      class: 'AddOnDefined',
-      category: 'AddOnDefined',
-      resolution: 'Declared',
-      description: aoi.description,
-      members: aoi.parameters.map((parameter) => ({
-        name: parameter.name,
-        dataType: parameter.dataType,
-        dimension: parameter.dimensions?.[0] ?? 0,
-        dimensions: parameter.dimensions ?? [],
-        radix: parameter.radix,
-        description: parameter.description,
-        usage: parameter.usage,
-        tagType: parameter.tagType,
-        required: parameter.required,
-        visible: parameter.visible,
-        externalAccess: parameter.externalAccess,
-        defaultValue: parameter.defaultValue,
-      })),
-      provenance: [`AddOnInstructionDefinitions/${aoi.name}/Parameters`],
-    });
-  }
+  for (const aoi of aois) addType(createAOIDataType(aoi));
 
   for (const dataType of declaredTypes) {
     dataType.members.forEach((member) =>
@@ -485,7 +495,7 @@ function buildDataTypeCatalog(
     });
   }
 
-  for (const module of ensureArray(controller.Modules?.Module)) {
+  for (const module of ensureArray(moduleSources?.Module)) {
     const moduleName = module['@_Name'];
     for (const data of ensureArray(module.Communications?.ConfigTag?.Data)) {
       scanTagData([normalizeTagData(data)], `Modules/${moduleName}/ConfigTag`);

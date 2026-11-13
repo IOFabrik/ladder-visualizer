@@ -1,6 +1,6 @@
 import { createPredefinedDataTypes } from '../../data-types/predefined';
 import type { AOILocalTag, AOIParameter, NormalizedDataType, NormalizedProgramLocalTag, NormalizedProgramParameter, NormalizedTag, PlcSourceElement } from '../../types';
-import { normalizeAOILocalTag, normalizeAOIParameter, normalizeDataType, normalizeProgramLocalTags, normalizeProgramParameters, normalizeTag } from '../l5x/l5x-to-normalized';
+import { createAOIDataType, normalizeAOILocalTag, normalizeAOIParameter, normalizeDataType, normalizeProgramLocalTags, normalizeProgramParameters, normalizeTag } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, type L5XTag, type L5XTagData } from '../l5x/l5x-types';
 import { readConfigurationData } from '../l5x/l5x-configuration';
 import type { XmlNode } from '../l5x/read-xml';
@@ -8,6 +8,8 @@ import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExploded
 import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { projectSelectedHeader } from './selected-header';
+import { hasUnavailableOwnerDeclarations } from './selected-owner-scope';
+import { createModuleTypeReader } from './module-type-reader';
 
 export type ExplodedPreviewDeclarationModel =
   | { readonly kind: 'tag'; readonly value: NormalizedTag }
@@ -200,6 +202,14 @@ export async function loadExplodedPreviewDeclaration(
       fail('PARTIAL_PREVIEW_DECLARATION', sourcePath, 'Some value representations are preserved without decoding. Only supported values can be displayed.');
     }
     const dataTypeCatalog: NormalizedDataType[] = [];
+    const moduleSources = new Map<string, ExplodedPreviewDeclaration>();
+    const moduleDefinitions = new Set<string>();
+    let moduleCatalog: readonly NormalizedDataType[] = [];
+    const readModuleTypes = createModuleTypeReader(source, new Map(inventory.entries.map(entry => [entry.path,entry])), operation, diagnostics);
+    const moduleDefinition = (name:string) => {
+      const matches = moduleCatalog.filter(type => type.name.toUpperCase() === name.toUpperCase());
+      return matches.length === 1 && matches[0].resolution !== 'Conflict' && matches[0].resolution !== 'Unresolved' ? matches[0] : undefined;
+    };
     const pending = [model.kind === 'dataType' ? model.value.name : model.value.dataType];
     const visited = new Set<string>();
     let predefined: NormalizedDataType[] | undefined;
@@ -228,9 +238,40 @@ export async function loadExplodedPreviewDeclaration(
               || Object.keys(element.attributes).some(name => name === 'xmlns' || name.startsWith('xmlns:')))
             || inspectValueContent(node,'dataType').unavailable) throw new Error('Unsupported datatype definition');
           definition = normalizeDataType(node as unknown as L5XDataType);
-        } else if (!candidates.length) definition = name.toUpperCase() === 'BIT'
-          ? { name:'BIT', class:'BuiltIn', category:'Predefined', resolution:'Atomic', members:[] }
-          : (predefined ??= createPredefinedDataTypes()).find(type => type.name.toUpperCase() === name.toUpperCase());
+        } else if (!candidates.length) {
+          const aois = index.aois.filter(owner => owner.name.toUpperCase() === name.toUpperCase());
+          if (aois.length === 1 && aois[0].nameAvailable !== false && !hasUnavailableOwnerDeclarations(index, aois[0])) {
+            const aoi = aois[0];
+            const parameters = index.declarations.filter(item => item.ownerPath === aoi.sourcePath && item.kind === 'parameter');
+            const names = new Set(parameters.map(parameter => parameter.name.toUpperCase()));
+            if (names.size === parameters.length && parameters.every(parameter => parameter.scope === 'aoi'
+              && parameter.sourcePath === aoi.sourcePath && parameter.attributes.Name === parameter.name && !!parameter.dataType
+              && ['Input','Output','InOut'].includes(parameter.attributes.Usage))) {
+              definition = createAOIDataType({ name:aoi.name, parameters:parameters.map(parameter => normalizeAOIParameter(
+                Object.fromEntries(Object.entries(parameter.attributes).map(([name,value]) => [`@_${name}`,value])) as unknown as L5XParameter,
+              )) });
+              definition.provenance = [`${aoi.sourcePath}/Parameters`];
+            }
+          } else if (!aois.length) {
+            const providers = index.declarations.filter(item => item.moduleTag && item.dataType?.toUpperCase() === name.toUpperCase());
+            if (providers.length || moduleCatalog.some(type => type.name.toUpperCase() === name.toUpperCase())) {
+              if (!source.readXmlSchema) throw new Error('A bounded module schema projection is required');
+              let changed = false;
+              for (const provider of providers) if (!moduleSources.has(provider.sourcePath)) {
+                moduleSources.set(provider.sourcePath,provider);
+                changed = true;
+              }
+              if (changed) {
+                moduleCatalog = await readModuleTypes([...moduleSources.values()]);
+                for (const resolved of moduleDefinitions) pending.push(...(moduleDefinition(resolved)?.members.map(member => member.dataType) ?? []));
+              }
+              definition = moduleDefinition(name);
+              if (definition) moduleDefinitions.add(name.toUpperCase());
+            } else definition = name.toUpperCase() === 'BIT'
+              ? { name:'BIT', class:'BuiltIn', category:'Predefined', resolution:'Atomic', members:[] }
+              : (predefined ??= createPredefinedDataTypes()).find(type => type.name.toUpperCase() === name.toUpperCase());
+          }
+        }
         if (!definition) {
           fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition is unavailable or ambiguous. Supported selected values remain available.`);
           continue;
@@ -241,6 +282,18 @@ export async function loadExplodedPreviewDeclaration(
         if (error instanceof PreviewOperationError) throw error;
         fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition could not be read. Supported selected values remain available.`);
       }
+    }
+    for (let position = dataTypeCatalog.length - 1; position >= 0; position--) {
+      const type = dataTypeCatalog[position];
+      if (!moduleDefinitions.has(type.name.toUpperCase())) continue;
+      const current = moduleDefinition(type.name);
+      if (!current) {
+        dataTypeCatalog.splice(position,1);
+        fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${type.name} member definition is unavailable or ambiguous. Supported selected values remain available.`);
+      } else dataTypeCatalog[position] = { ...current, provenance:current.provenance?.map(origin => {
+        const provider = [...moduleSources.values()].find(provider => origin.startsWith(`Modules/${provider.moduleTag!.moduleName}/`));
+        return provider ? provider.sourcePath + origin.slice(`Modules/${provider.moduleTag!.moduleName}`.length) : origin;
+      }) };
     }
     operation.check(sourcePath);
     if (!boundedExpansion({ model, dataTypeCatalog }, parsed.data.sourceElements)) {

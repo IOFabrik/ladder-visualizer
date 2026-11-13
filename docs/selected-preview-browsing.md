@@ -43,8 +43,12 @@ attributes and original-source access.
 controller or program tag, program parameter or local tag, AOI parameter or
 local tag, or datatype definition. Shared owners require `readXmlDeclaration`;
 there is no fallback that transfers an entire program or AOI. The returned
-`dataTypeCatalog` contains the required datatype closure and applicable bundled
-reference definitions. Unrelated datatype and tag bodies are not read.
+`dataTypeCatalog` contains the required datatype closure, indexed AOI parameter
+interfaces, required module schemas, and applicable bundled reference definitions.
+AOI defaults and whole owner bodies are not read for this schema. Module-defined
+types require bounded `readXmlSchema` projections. Matching module providers use
+the eager catalog's merge rules; unavailable or conflicting evidence does not
+become an expandable type. Unrelated datatype and tag bodies are not read.
 
 `loadExplodedPreviewProperties(source, index, entry, options)` reads controller,
 task, program, AOI, or module properties through `readXmlProperties`. This
