@@ -236,6 +236,49 @@ describe('selected exploded-preview declaration loading', () => {
     expect(cancelled.diagnostics).toContainEqual(expect.objectContaining({ code: 'PARSE_CANCELLED' }));
   });
 
+  it('preserves selected values and other member definitions when datatype context is malformed', async () => {
+    const path = `${root}/Tags/Value.xml`;
+    const brokenPath = `${root}/DataTypes/Broken.xml`;
+    const goodPath = `${root}/DataTypes/Good.xml`;
+    const input = await indexed({
+      [path]: '<Tag Name="Value" TagType="Base" DataType="Custom"><Data Format="Decorated"><Structure DataType="Custom"><DataValueMember Name="Count" DataType="DINT" Radix="Decimal" Value="42"/></Structure></Data></Tag>',
+      [`${root}/DataTypes/Custom.xml`]: '<DataType Name="Custom"><Members><Member Name="Broken" DataType="Broken"/><Member Name="Good" DataType="Good"/></Members></DataType>',
+      [brokenPath]: '<DataType Name="Broken"><Members></DataType>',
+      [goodPath]: '<DataType Name="Good"><Members><Member Name="Count" DataType="DINT"/></Members></DataType>',
+    });
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, select(input.index.declarations, 'Value'));
+    expect(result.model).toMatchObject({ kind: 'tag', value: { name: 'Value', data: [{ values: [{
+      kind: 'structure', members: [{ name: 'Count', value: '42' }],
+    }] }] } });
+    expect(result.dataTypeCatalog?.map(type => type.name)).toEqual(['Custom', 'Good', 'DINT']);
+    expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT' })]);
+    expect(input.reads).toEqual([path, `${root}/DataTypes/Custom.xml`, brokenPath, goodPath]);
+    expect(result.sourcePath).toBe(path);
+  });
+
+  it.each(['node limit', 'cancellation'])('still discards selected values on a datatype context %s', async failure => {
+    const path = `${root}/Tags/Value.xml`;
+    const typePath = `${root}/DataTypes/Custom.xml`;
+    const input = await indexed({
+      [path]: '<Tag Name="Value" TagType="Base" DataType="Custom"/>',
+      [typePath]: '<DataType Name="Custom"><Members><Member Name="Count" DataType="DINT"/></Members></DataType>',
+    });
+    const controller = new AbortController();
+    const readBytes = input.source.readBytes;
+    input.source.readBytes = async (file, range) => {
+      if (file === typePath && failure === 'cancellation') controller.abort();
+      return readBytes(file, range);
+    };
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, select(input.index.declarations, 'Value'), {
+      signal: controller.signal, ...(failure === 'node limit' ? { resourceLimits: { maxXmlNodes: 3 } } : {}),
+    });
+    expect(result.model).toBeUndefined();
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+      code: failure === 'node limit' ? 'XML_NODE_LIMIT_EXCEEDED' : 'PARSE_CANCELLED',
+    }));
+    expect(input.reads).toContain(typePath);
+  });
+
   it('honors selected XML depth and byte budgets without publishing an empty model', async () => {
     for (const limits of [{ maxXmlDepth: 2 }, { maxSourceBytes: 16 }]) {
       const input = await indexed({ [parameterOwner]: parameterXml });

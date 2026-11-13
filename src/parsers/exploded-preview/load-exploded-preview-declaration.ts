@@ -3,7 +3,7 @@ import type { AOILocalTag, AOIParameter, NormalizedDataType, NormalizedProgramLo
 import { createAOIDataType, normalizeAOILocalTag, normalizeAOIParameter, normalizeDataType, normalizeProgramLocalTags, normalizeProgramParameters, normalizeTag } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, type L5XTag, type L5XTagData } from '../l5x/l5x-types';
 import { readConfigurationData } from '../l5x/l5x-configuration';
-import type { XmlNode } from '../l5x/read-xml';
+import { readXml, type XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
@@ -230,7 +230,17 @@ export async function loadExplodedPreviewDeclaration(
           operation.chargeBytes(file.sizeBytes, candidate.sourcePath);
           const bytes = await operation.wait(() => source.readBytes(file.supplierPath, { offset: 0, length: file.sizeBytes }), candidate.sourcePath);
           if (!(bytes instanceof Uint8Array) || bytes.length !== file.sizeBytes) throw new Error('Invalid datatype definition length');
-          const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal:true }).decode(bytes), candidate.sourcePath);
+          // A malformed context file must not discard the selected values.
+          // Execution and resource failures still stop the whole operation.
+          const parsed = readXml(new TextDecoder('utf-8', { fatal:true }).decode(bytes), {
+            ...operation.options, resourceLimits: {
+              ...operation.limits, maxXmlNodes: operation.limits.maxXmlNodes - operation.usage.xmlNodes,
+            },
+          });
+          const issue = parsed.errors?.[0];
+          if (issue && /(?:LIMIT_EXCEEDED|PARSE_CANCELLED|PARSE_TIMEOUT)$/.test(issue.code ?? '')) operation.stop(issue, candidate.sourcePath);
+          operation.check(candidate.sourcePath);
+          if (parsed.data) operation.chargeNodes(parsed.data.sourceElements.length, candidate.sourcePath);
           if (!parsed.success || !parsed.data || childNames(parsed.data.xml).length !== 1 || !object(parsed.data.xml.DataType)) throw new Error('Invalid datatype definition XML');
           const node = parsed.data.xml.DataType;
           if (!projectSelectedHeader(parsed.data, node, parsed.data.sourceElements[0]?.sourcePath, {...candidate.attributes,Name:candidate.name}, operation, candidate.sourcePath)
