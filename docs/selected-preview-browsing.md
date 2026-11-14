@@ -39,6 +39,19 @@ or `unavailable` when no unique relationship is supplied. Navigation must keep
 unresolved named references visible. Group lookup must reject ambiguous names.
 The index retains relationships, not detailed configuration values.
 
+Module property entries expose `moduleTopology` when bounded root, port, and bus
+metadata is readable. This model uses the same module normalization as L5X and
+feeds `buildModuleHierarchy`. It includes parent and parent-port references,
+category, slot, and each port's bus size. It excludes descriptions, connections,
+and I/O values. Missing topology keeps its physical property entry and original
+path available. An absent bus or size does not establish a backplane.
+
+Unsupported port collections, repeated singleton buses, opaque module metadata,
+and unreadable projections leave topology unavailable. Missing, ambiguous, and
+cyclic parents remain reachable through the canonical hierarchy's unresolved
+nodes. These navigation models do not establish exported values or selected
+module detail completeness.
+
 ## Selected reads and models
 
 `loadExplodedPreviewRoutine(source, index, routineId, options)` loads the selected
@@ -65,6 +78,9 @@ projection excludes declarations, routine bodies, and module I/O values. Routine
 properties accompany the selected-routine result; datatype properties accompany
 the selected declaration. Module projections retain supported port, bus, and
 connection headers with their exported attributes.
+Configuration tag headers retain exported attributes such as `ConfigSize`.
+Configuration value bodies remain excluded and require separate original-file
+inspection.
 
 All loaders accept the existing operation timeout, byte, node, depth, and
 cancellation budgets. Declaration and property responses are limited to 8 MiB.

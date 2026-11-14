@@ -1,5 +1,7 @@
 import { SaxesParser } from 'saxes';
-import type { NormalizedRoutineType } from '../../types';
+import type { NormalizedModule, NormalizedRoutineType } from '../../types';
+import { normalizeModule } from '../l5x/l5x-to-normalized';
+import type { L5XModule, L5XPort } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
 import { classifyPath, optionsPath, readPreviewV2Options, type PreviewLayoutEntry } from './v2/layout';
@@ -18,6 +20,8 @@ export interface ExplodedPreviewPropertyEntry {
   readonly name: string;
   readonly sourcePath: string;
   readonly attributes: Readonly<Record<string, string>>;
+  /** Value-free module root/port/bus metadata for the canonical hierarchy, not selected details or exported-value evidence. */
+  readonly moduleTopology?: NormalizedModule;
 }
 
 /** Adapter over one immutable, already verified v2 preview revision. */
@@ -127,6 +131,8 @@ type Attributes = Readonly<Record<string, string>>;
 interface Metadata {
   get(path: string): readonly Attributes[] | undefined;
   readonly moduleTags: readonly ExplodedPreviewDeclaration[];
+  readonly moduleTopology?: NormalizedModule;
+  readonly moduleTopologyIssue?: true;
   readonly unavailableDeclarations?: boolean;
   readonly moduleAddressIssue?: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS' | 'INVALID_PREVIEW_MODULE_ADDRESS';
 }
@@ -155,6 +161,8 @@ async function readMetadata(
   const stack: string[] = [];
   const attributeStack: Attributes[] = [];
   const moduleTags: ExplodedPreviewDeclaration[] = [];
+  const modulePorts: L5XPort[] = [];
+  let modulePortsSeen = false;
   const declarationCollections = new Map(Object.keys(ownerDeclarations).map(path => path.split('/') as [string, string]));
   const inspectOwnerDeclarations = (root === 'Program' || root === 'AddOnInstructionDefinition') && paths.some(path => path in ownerDeclarations);
   // Existing projections already retain these ancestors of the selected declarations.
@@ -171,6 +179,15 @@ async function readMetadata(
     operation.chargeNodes(1, entry.path);
     if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
     if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
+    if (root === 'Module' && paths.includes('Ports/Port/Bus') && stack.length) {
+      const parentPath = stack.slice(1).join('/');
+      if (stack.length === 1 && (['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local)
+        || tag.local === 'Ports' && (tag.uri || modulePortsSeen))
+        || parentPath === 'Ports' && (tag.local !== 'Port' || tag.uri)
+        || parentPath === 'Ports/Port' && (tag.local !== 'Bus' || tag.uri || !!modulePorts[modulePorts.length - 1]?.Bus)
+        || parentPath === 'Ports/Port/Bus') throw new Error('Module topology metadata contains unsupported content.');
+      if (stack.length === 1 && tag.local === 'Ports') modulePortsSeen = true;
+    }
     if (root === 'Task' && paths.includes('ScheduledPrograms/ScheduledProgram') && stack.length) {
       const parentPath = stack.slice(1).join('/');
       if (stack.length === 1 && (tag.local === 'ScheduledPrograms' && tag.uri || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))
@@ -191,6 +208,8 @@ async function readMetadata(
     const matches = selected.get(path);
     if (matches) matches.push(attributes);
     if (root === 'Module') {
+      if (path === 'Ports/Port') modulePorts.push(Object.fromEntries(Object.entries(attributes).map(([key, value]) => [`@_${key}`, value])) as unknown as L5XPort);
+      if (path === 'Ports/Port/Bus') modulePorts[modulePorts.length - 1].Bus = Object.fromEntries(Object.entries(attributes).map(([key, value]) => [`@_${key}`, value]));
       const direction = path === 'Communications/ConfigTag' ? 'C'
         : path === 'Communications/Connections/Connection/InputTag' ? 'I'
           : path === 'Communications/Connections/Connection/OutputTag' ? 'O' : undefined;
@@ -222,6 +241,10 @@ async function readMetadata(
   const scheduleText = (text: string) => {
     if (inspectOwnerDeclarations && (stack.length === 1 || stack.length === 2 && declarationCollections.has(stack[1]))
       && /[^ \t\r\n]/.test(text)) unavailableDeclarations = true;
+    if (root === 'Module' && paths.includes('Ports/Port/Bus') && stack.length && /[^ \t\r\n]/.test(text)) {
+      const path = stack.slice(1).join('/');
+      if (!path || path === 'Ports' || path === 'Ports/Port' || path === 'Ports/Port/Bus') throw new Error('Module topology metadata contains unavailable text.');
+    }
     if (root !== 'Task' || !paths.includes('ScheduledPrograms/ScheduledProgram') || !stack.length || !/[^ \t\r\n]/.test(text)) return;
     const path = stack.slice(1).join('/');
     if (!path || path === 'ScheduledPrograms' || path === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unavailable text.');
@@ -262,7 +285,25 @@ async function readMetadata(
     }
     if (moduleAddressIssue) tags = [];
   }
-  return { get: path => selected.get(path), moduleTags: tags, unavailableDeclarations, ...(moduleAddressIssue ? { moduleAddressIssue } : {}) };
+  const moduleHeader = root === 'Module' && paths.includes('Ports/Port/Bus') ? selected.get('')?.[0] : undefined;
+  const unsigned = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) <= 65535;
+  const portIds = modulePorts.filter(port => port['@_Id'] !== undefined).map(port => Number(port['@_Id']));
+  const validTopology = new Set(portIds).size === portIds.length
+    && (!moduleHeader?.ParentModPortId || unsigned(moduleHeader.ParentModPortId)) && modulePorts.every(port =>
+    (port['@_Id'] === undefined ? port.Bus === undefined : unsigned(port['@_Id'])) && (port.Bus?.['@_Size'] === undefined || unsigned(port.Bus['@_Size']))
+    && (!/^(?:ICP|.*BACKPLANE.*)$/i.test(port['@_Type']) || !port['@_Address'] || unsigned(port['@_Address'])));
+  const moduleTopology = moduleHeader?.Name && validTopology ? normalizeModule({
+    ...Object.fromEntries(Object.entries(moduleHeader).map(([key, value]) => [`@_${key}`, value])),
+    Ports: { Port: modulePorts },
+  } as unknown as L5XModule, 0) : undefined;
+  if (moduleTopology) {
+    moduleTopology.ports.forEach(Object.freeze);
+    Object.freeze(moduleTopology.ports);
+    Object.freeze(moduleTopology.connections);
+    Object.freeze(moduleTopology);
+  }
+  return { get: path => selected.get(path), moduleTags: tags, unavailableDeclarations,
+    ...(moduleTopology ? { moduleTopology } : {}), ...(!validTopology ? { moduleTopologyIssue: true as const } : {}), ...(moduleAddressIssue ? { moduleAddressIssue } : {}) };
 }
 
 const ownerDeclarations = {
@@ -286,7 +327,7 @@ function withMotion(item: ExplodedPreviewDeclaration, metadata: Metadata | undef
   return Object.freeze({ ...item, motion: Object.freeze({ kind, membership, ...(membership === 'named' ? { groupName: groupName!.trim() } : {}) }) });
 }
 const moduleTagPaths = ['Communications/ConfigTag', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'];
-const moduleMetadataPaths = ['Ports/Port', ...moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)])];
+const moduleMetadataPaths = ['Ports/Port', 'Ports/Port/Bus', ...moduleTagPaths.flatMap(path => [path, ...['Structure', 'Array'].map(kind => `${path}/Data/${kind}`)])];
 
 function declaration(
   attributes: Attributes, kind: ExplodedPreviewDeclaration['kind'], sourcePath: string,
@@ -468,8 +509,11 @@ export async function indexExplodedPreview(
         const item = declaration(attributes, entry.collection === 'Tags' ? 'tag' : 'dataType', entry.path);
         if (item) declarations.push(withMotion(item, byPath.get(entry.path)));
       } else if (entry.collection === 'Modules') {
-        propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}) }));
         const module = byPath.get(entry.path);
+        if (module?.moduleTopologyIssue) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported or ambiguous numeric metadata. Inspect its captured original.');
+        const moduleTopology = module?.moduleTopology && Object.freeze({ ...module.moduleTopology, id: propertyEntries.filter(entry => entry.kind === 'module').length });
+        propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}),
+          ...(moduleTopology ? { moduleTopology } : {}) }));
         if (module?.moduleAddressIssue) report(module.moduleAddressIssue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
         declarations.push(...(module?.moduleTags ?? []));
       }

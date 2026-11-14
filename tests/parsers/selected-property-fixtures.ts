@@ -8,7 +8,7 @@ const paths: Record<PropertyKind, string[]> = {
   controller: ['Controller', 'Controller/Description'], program: ['Description'],
   aoi: ['Description', 'RevisionNote', 'AdditionalHelpText'],
   task: ['Description', 'EventInfo', 'ScheduledPrograms', 'ScheduledPrograms/ScheduledProgram'],
-  module: ['Description', 'EKey', 'Ports', 'Ports/Port', 'Ports/Port/Bus', 'Communications', 'Communications/Connections', 'Communications/Connections/Connection', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'],
+  module: ['Description', 'EKey', 'Ports', 'Ports/Port', 'Ports/Port/Bus', 'Communications', 'Communications/ConfigTag', 'Communications/Connections', 'Communications/Connections/Connection', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'],
 };
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export function projectProperties(xml: string, kind: PropertyKind): string {
