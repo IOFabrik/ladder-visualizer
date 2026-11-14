@@ -426,9 +426,12 @@ behavior. Passing their checks does not establish application integration or
 native acceptance.
 
 The existing IOFabrik L5X module hierarchy defines the expected Rockwell I/O tree.
-Extracting its pure topology rules into this library is planned work. The common
-PLC shell remains app-owned; neither that migration nor richer ACD browsing is
-implemented by this documentation change.
+`buildModuleHierarchy(controller.modules)` exposes those pure relationship rules.
+Its nodes reference actual normalized modules and exported ports, group supported
+buses by their exported sizes, and order bus members by numeric slot. Missing,
+ambiguous, and cyclic parents remain reachable under an `unresolved` node.
+The app and internal navigator adapt this same model to their own presentation.
+The common PLC shell, labels, selection, and tab interactions remain app-owned.
 
 Alongside fixtures, spot-check changed behavior with compatible real projects from
 [AB-samples](https://github.com/IOFabrik/AB-samples) and

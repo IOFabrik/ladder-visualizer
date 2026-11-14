@@ -10,6 +10,7 @@ import type {
   NormalizedTask,
 } from '../types';
 import { navigatorDefaults, uiDefaults } from '../styles/cssDefaults';
+import { buildModuleHierarchy, type ModuleHierarchyNode } from '../module-hierarchy';
 
 // ============================================================================
 // INTERNAL DISPLAY TYPES (for tree rendering)
@@ -694,6 +695,25 @@ export function ProgramNavigator({
       onClick={() => { setSelectedItem(`motion-tag-${tagIndex}`); onMotionTagSelect?.(tag, tagIndex); }} />
   );
 
+  const moduleHierarchy = useMemo(() => buildModuleHierarchy(controller?.modules ?? []), [controller?.modules]);
+  const renderModuleNode = (node: ModuleHierarchyNode, depth: number, path: string): React.ReactNode => {
+    const module = node.kind === 'unresolved' ? undefined : node.module;
+    const moduleIndex = module ? controller!.modules.indexOf(module) : -1;
+    const key = node.kind === 'bus' ? `io-bus-${moduleIndex}-${node.port.id}` : `io-${node.kind}-${moduleIndex}-${path}`;
+    const label = node.kind === 'unresolved' ? 'Unresolved relationships'
+      : node.kind === 'buses' ? 'Backplanes'
+      : node.kind === 'bus' ? `${node.port.type === 'PointIO' ? 'Point I/O' : 'Backplane'} (${node.port.busSize} slots)`
+      : `${node.module.slot !== undefined ? `[${node.module.slot}] ` : ''}${node.module.catalogNumber ? `${node.module.catalogNumber} ` : ''}${node.module.name === 'Local' && node.module.category === 'Processor' ? controller!.name : node.module.name}`;
+    const isModule = node.kind === 'module';
+    return <React.Fragment key={key}>
+      <TreeItem icon={isModule ? Icons.ioModule : expanded.has(key) ? Icons.folderOpen : Icons.folder}
+        label={label} depth={depth} isExpandable={node.children.length > 0} isExpanded={expanded.has(key)}
+        onToggle={() => toggleExpanded(key)} isSelected={isModule && activeSelectedItem === `io-module-${module!.id}`}
+        onClick={isModule ? () => { setSelectedItem(`io-module-${node.module.id}`); onModuleSelect?.(node.module); } : undefined} />
+      {expanded.has(key) && node.children.map((child, index) => renderModuleNode(child, depth + 1, `${path}-${index}`))}
+    </React.Fragment>;
+  };
+
   // Helper to get original routine for callback
   const getOriginalRoutine = (programIndex: number, routineIndex: number): NormalizedRoutine | undefined => {
     const program = sourcePrograms[programIndex];
@@ -1199,20 +1219,7 @@ export function ProgramNavigator({
         ) : null}
 
         {filter?.showIO !== false && expanded.has('io') && controller && (
-          controller.modules.map((mod) => (
-            <TreeItem
-              key={mod.id}
-              icon={Icons.ioModule}
-              label={mod.catalogNumber ? `${mod.name} (${mod.catalogNumber})` : mod.name}
-              depth={1}
-              badge={mod.slot !== undefined ? `Slot ${mod.slot}` : undefined}
-              isSelected={activeSelectedItem === `io-module-${mod.id}`}
-              onClick={() => {
-                setSelectedItem(`io-module-${mod.id}`);
-                onModuleSelect?.(mod);
-              }}
-            />
-          ))
+          moduleHierarchy.map((node, index) => renderModuleNode(node, 1, String(index)))
         )}
         </div>
       </div>

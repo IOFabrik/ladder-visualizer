@@ -71,6 +71,8 @@ export interface ExplodedPreviewOwner {
   readonly nameAvailable?: boolean;
   readonly sourcePath: string;
   readonly routines: readonly ExplodedPreviewRoutineEntry[];
+  /** Exported collection headers, including empty collections. Undefined means unavailable metadata. */
+  readonly declarationCollections?: readonly ('tag' | 'parameter' | 'localTag')[];
 }
 
 export interface ExplodedPreviewTask {
@@ -155,6 +157,8 @@ async function readMetadata(
   const moduleTags: ExplodedPreviewDeclaration[] = [];
   const declarationCollections = new Map(Object.keys(ownerDeclarations).map(path => path.split('/') as [string, string]));
   const inspectOwnerDeclarations = (root === 'Program' || root === 'AddOnInstructionDefinition') && paths.some(path => path in ownerDeclarations);
+  // Existing projections already retain these ancestors of the selected declarations.
+  if (inspectOwnerDeclarations) for (const collection of declarationCollections.keys()) selected.set(collection, []);
   let unavailableDeclarations = false;
   let moduleTag: { depth: number; attributes: Attributes; metadata: NonNullable<ExplodedPreviewDeclaration['moduleTag']>; types: Set<string> } | undefined;
   parser.on('doctype', () => { throw new Error('XML document type declarations are unsupported.'); });
@@ -545,7 +549,12 @@ export async function indexExplodedPreview(
           if (item) declarations.push(item);
         }
       }
-      (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries) }));
+      const ownerMetadata = byPath.get(descriptor.path);
+      const declarationCollections = ownerMetadata && !ownerMetadata.unavailableDeclarations
+        ? Object.freeze((['tag', 'parameter', 'localTag'] as const).filter(kind =>
+          (ownerMetadata.get(kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags')?.length ?? 0) > 0))
+        : undefined;
+      (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries), declarationCollections }));
     }
     for (const owners of [programs, aois]) {
       const ordered = owners.map((owner, index) => ({ owner, index })).filter(item => item.owner.nameAvailable)
