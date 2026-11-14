@@ -123,6 +123,30 @@ describe('bounded module topology in the public preview index', () => {
     expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', path: path('numeric') }));
   });
 
+  it.each(['1', '01'])('rejects duplicate numeric port identity 1 and %s without assigning children to either bus', async secondId => {
+    const rackPath = path('physical-rack');
+    const rack = `<Module Name="Rack"><Ports><Port Id="1" Type="ICP"><Bus Size="4"/></Port><Port Id="${secondId}" Type="PointIO"><Bus Size="7"/></Port></Ports><Communications><Connections><Connection><InputTag DataType="DINT"/></Connection></Connections></Communications></Module>`;
+    const input = preview({ [rackPath]: rack,
+      [path('child')]: module('Child', 'ParentModule="Rack" ParentModPortId="1"', port(1, 'ICP', '2', undefined, true)),
+    });
+    const index = await indexExplodedPreview(input.source);
+    expect(index.available).toBe(true);
+    const entries = index.propertyEntries!.filter(entry => entry.kind === 'module');
+    expect(entries).toHaveLength(2);
+    const entry = entries.find(entry => entry.sourcePath === rackPath)!;
+    expect(entry.name).toBe('Rack');
+    expect(entry.moduleTopology).toBeUndefined();
+    expect(index.declarations).toContainEqual(expect.objectContaining({ name: 'Rack:I', sourcePath: rackPath }));
+    expect(index.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', path: rackPath }));
+    expect(input.reads.filter(file => file.includes('/Modules/'))).toEqual([]);
+    const available = entries.flatMap(entry => entry.moduleTopology ? [entry.moduleTopology] : []);
+    expect(shape(buildModuleHierarchy(available))).toEqual([
+      ['unresolved', [['module', 'Child', 2, true, []]]],
+    ]);
+    const original = await input.source.readBytes(entry.sourcePath, { offset: 0, length: new TextEncoder().encode(rack).length });
+    expect(new TextDecoder().decode(original)).toBe(rack);
+  });
+
   it('keeps unrelated navigation available when one module projection cannot be read', async () => {
     const input = preview({ [path('healthy')]: module('Healthy'), [path('unreadable')]: module('Unreadable') });
     const read = input.source.readXmlMetadata!;

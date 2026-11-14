@@ -287,7 +287,9 @@ async function readMetadata(
   }
   const moduleHeader = root === 'Module' && paths.includes('Ports/Port/Bus') ? selected.get('')?.[0] : undefined;
   const unsigned = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) <= 65535;
-  const validTopology = (!moduleHeader?.ParentModPortId || unsigned(moduleHeader.ParentModPortId)) && modulePorts.every(port =>
+  const portIds = modulePorts.filter(port => port['@_Id'] !== undefined).map(port => Number(port['@_Id']));
+  const validTopology = new Set(portIds).size === portIds.length
+    && (!moduleHeader?.ParentModPortId || unsigned(moduleHeader.ParentModPortId)) && modulePorts.every(port =>
     (port['@_Id'] === undefined ? port.Bus === undefined : unsigned(port['@_Id'])) && (port.Bus?.['@_Size'] === undefined || unsigned(port.Bus['@_Size']))
     && (!/^(?:ICP|.*BACKPLANE.*)$/i.test(port['@_Type']) || !port['@_Address'] || unsigned(port['@_Address'])));
   const moduleTopology = moduleHeader?.Name && validTopology ? normalizeModule({
@@ -508,7 +510,7 @@ export async function indexExplodedPreview(
         if (item) declarations.push(withMotion(item, byPath.get(entry.path)));
       } else if (entry.collection === 'Modules') {
         const module = byPath.get(entry.path);
-        if (module?.moduleTopologyIssue) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported numeric metadata. Inspect its captured original.');
+        if (module?.moduleTopologyIssue) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported or ambiguous numeric metadata. Inspect its captured original.');
         const moduleTopology = module?.moduleTopology && Object.freeze({ ...module.moduleTopology, id: propertyEntries.filter(entry => entry.kind === 'module').length });
         propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}),
           ...(moduleTopology ? { moduleTopology } : {}) }));
