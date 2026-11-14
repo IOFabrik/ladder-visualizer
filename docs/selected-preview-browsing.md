@@ -23,6 +23,9 @@ An owner's `declarationCollections` lists its exported `tag`, `parameter`, and
 the readable descriptor supplied none of those headers. An undefined field means
 the metadata could not establish collection presence. These facts reuse the
 existing bounded metadata projection and do not transfer declaration values.
+Check `hasUnavailableOwnerDeclarations(index, owner)` before treating an indexed
+collection as complete. Unnamed declarations or unreadable split-tag metadata
+prevent an empty row list from proving an exported empty collection.
 
 Unavailable declaration metadata also prevents proving a local declaration absent.
 Selected FBD blocks remain unresolved when their owner's declaration metadata is
