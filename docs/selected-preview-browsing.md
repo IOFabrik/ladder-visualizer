@@ -18,6 +18,12 @@ Owners with `nameAvailable: false` have missing or ambiguous exported names.
 Their physical names remain navigation labels. Such labels cannot establish
 operand scope, declaration ownership, or AOI identity.
 
+An owner's `declarationCollections` lists its exported `tag`, `parameter`, and
+`localTag` collection headers, including empty collections. An empty list means
+the readable descriptor supplied none of those headers. An undefined field means
+the metadata could not establish collection presence. These facts reuse the
+existing bounded metadata projection and do not transfer declaration values.
+
 Unavailable declaration metadata also prevents proving a local declaration absent.
 Selected FBD blocks remain unresolved when their owner's declaration metadata is
 incomplete. They do not borrow a same-named controller definition. Complete local

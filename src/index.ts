@@ -44,6 +44,7 @@
 // Export all types (including theme types)
 export * from './types';
 export { findSourceElement } from './source-elements';
+export { buildModuleHierarchy, type ModuleHierarchyNode } from './module-hierarchy';
 
 // Export parsers
 export * from './parsers';
