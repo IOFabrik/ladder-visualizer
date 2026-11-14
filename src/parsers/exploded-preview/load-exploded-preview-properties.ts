@@ -40,7 +40,7 @@ const roots: Record<ExplodedPreviewPropertyKind, string> = { controller: 'RSLogi
 const propertyPaths: Record<ExplodedPreviewPropertyKind, readonly string[]> = {
   controller: ['Controller', 'Controller/Description'], program: ['Description'], aoi: ['Description', 'RevisionNote', 'AdditionalHelpText'],
   task: ['Description', 'EventInfo', 'ScheduledPrograms', 'ScheduledPrograms/ScheduledProgram'],
-  module: ['Description', 'EKey', 'Ports', 'Ports/Port', 'Ports/Port/Bus', 'Communications', 'Communications/Connections', 'Communications/Connections/Connection', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'],
+  module: ['Description', 'EKey', 'Ports', 'Ports/Port', 'Ports/Port/Bus', 'Communications', 'Communications/ConfigTag', 'Communications/Connections', 'Communications/Connections/Connection', 'Communications/Connections/Connection/InputTag', 'Communications/Connections/Connection/OutputTag'],
 };
 const textChildren: Readonly<Record<string, readonly string[]>> = {
   Description: ['Value', 'LocalizedDescription'], RevisionNote: ['Value', 'LocalizedRevisionNote'], AdditionalHelpText: ['Value', 'LocalizedDescription'],
