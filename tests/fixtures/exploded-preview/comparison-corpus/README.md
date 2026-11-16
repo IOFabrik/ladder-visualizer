@@ -6,6 +6,11 @@ repository's synthetic owner, RLL, ST and raw-SFC fixtures. No private corpus
 text, ACD content or new SDK export was copied. They do not claim Studio
 importability or runtime logic correctness.
 
+These fixtures establish the current comparison contract. The
+[approved comparison qualification](../../../../docs/document-comparison.md#required-qualification)
+adds pending requirements for Git-file scope, per-file availability, and
+inspectable change details. These pairs alone do not establish that future contract.
+
 `cases.json` contains seven pairs. Each side is an independent flat
 `Record<path,text>` including its independently generated valid `manifest.json`.
 The unsigned test inventories contain `fixture.testGenerated=true`; publisher

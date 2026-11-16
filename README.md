@@ -372,6 +372,10 @@ changes does not establish project equivalence. See the
 [document comparison contract](docs/document-comparison.md) for availability,
 matching, counts and export-evidence limits.
 
+The [approved eager comparison design](docs/document-comparison.md#approved-comparison-design-pending-implementation)
+is pending implementation under IOFabrik #225 and library #199, #200, and #201.
+The current examples and selected-preview APIs above retain their shipped contracts.
+
 Run `npm run dev` and open `/preview/comparison.html` to inspect the initial
 task, program and parameter Inspector components, source-only and mixed changes,
 and unavailable-revision states. The preview uses synthetic comparison deltas;
