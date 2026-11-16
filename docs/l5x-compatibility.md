@@ -12,6 +12,10 @@ This policy leaves parser behavior unchanged: version metadata does not gate par
 
 XML rejection, resource guards, source preservation, and unsupported-content diagnostics remain in place. Runtime validation checks XML and basic L5X structure; XSD checks support fixture QA. Manual XML authoring or repair, Studio import certification, and online PLC operation are outside this offline export scope. Configuration and snapshot values in an export remain in scope as exported data.
 
+The [approved comparison design](document-comparison.md#approved-comparison-design-pending-implementation)
+is pending implementation. Its eager file scope, availability, and detail requirements
+do not change the current profiles, API behavior, or evidence recorded below.
+
 ## Test evidence
 
 The profiles below describe named constructs and export shapes. They are not a percentage derived from the number of entities that happened to survive normalization.

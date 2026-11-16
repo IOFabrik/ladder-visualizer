@@ -4,6 +4,10 @@
 source text independently. It parses each supplied revision internally, so its
 parse result always belongs to the text that the caller supplied.
 
+The API reference below describes shipped behavior. The
+[approved comparison design](#approved-comparison-design-pending-implementation)
+records pending implementation requirements separately.
+
 ```ts
 import { diffDocuments } from 'ladder-visualizer';
 
@@ -149,6 +153,114 @@ and child badges remain separate. Do not sum them into another navigator total.
 The controller API retains `summary.totalChanges` for compatibility. This legacy
 aggregate includes parent and child entity groups, so it is not a count of
 distinct edits. It excludes controller metadata and original-source differences.
+
+## Approved comparison design, pending implementation
+
+Status: approved design, pending implementation. Application work is tracked in
+[IOFabrik #225](https://github.com/IOFabrik/IOFabrik-CE/issues/225). Library work is
+split across [#199](https://github.com/IOFabrik/ladder-visualizer/issues/199),
+[#200](https://github.com/IOFabrik/ladder-visualizer/issues/200), and
+[#201](https://github.com/IOFabrik/ladder-visualizer/issues/201).
+This section defines the target contract. It does not add APIs or change the
+current examples or count contract above. The
+[selected-browsing API reference](selected-preview-browsing.md) also describes
+shipped behavior. The current eager opener can fail structured parsing for an
+entire revision after a file diagnostic, and comparison is not Git-file-scoped.
+
+### Complete context and file scope
+
+The planned comparison loads both complete revision contexts and calculates all
+comparisons during initial loading. L5X uses each complete export. ACD comparison
+uses each complete preview directory, including declarations, dependencies,
+routine descriptors, and ST sidecars. Navigation and non-diff details use those
+complete models. A detached preview XML file or ST sidecar is not a standalone
+L5X project.
+
+Git records determine the files in an ACD comparison and retain each side's
+physical path. The library resolves their logical owners within the full
+contexts. Full-context differences must not add unchanged files to that list.
+Formatting, BOM, metadata, or protected-payload changes can remain source-only
+changes. A Git file change does not prove a typed entity change.
+
+Direct source edits and dependency-derived rendering changes remain distinct.
+For example, changing an AOI parameter from Input to Output can change the
+normalized ports of an unchanged FBD routine. That routine does not become a
+changed file. If its XML also has a whitespace edit, owner filtering alone still
+cannot attribute the derived port changes to a direct routine edit.
+
+### Availability and correspondence
+
+The target reader isolates unavailable files or scopes while retaining healthy
+Pretty views, original bytes, navigation evidence, and source origins. Dependent
+views explain missing definitions or context. Root or owner failures can affect
+multiple dependent files, so fallback boundaries must follow actual dependencies.
+Unreadable, unsupported, protected, or missing context never becomes an empty
+implementation or a fabricated addition or removal.
+
+An unavailable historical preview produces a notice and original-source access
+where possible. Historical comparison offers no generation action. Unknown or
+protected representations retain Raw inspection and an explanation of the limit.
+
+Only established unique counterparts are paired. Ambiguous entries remain
+separate and reachable. Git rename evidence preserves old and new file paths;
+it does not prove a semantic rename. Meaningful order changes, including task
+schedules, UDT members, and AOI interfaces, require explicit comparison evidence.
+Export renumbering alone must not cause cascading edits.
+
+Routine edit variants require reliable identities. Base, named, present-empty,
+and absent variants remain distinct. A representation without a reliable
+comparison stays Raw instead of combining competing bodies into one routine.
+
+### Details, shared rendering, and ownership
+
+The target removes comparison totals, count badges, count-only summaries, and
+count-driven empty or unchanged states. AOI parameter and local-tag changes
+become inspectable records with old and new values and changed fields. Current
+`summary.totalChanges`, parameter summaries, and badge behavior remain shipped
+behavior until this work replaces them. Parser fixture inventory counts are
+separate test evidence and remain useful.
+
+The design requires full-file and comparison views to share ST line rendering
+and syntax highlighting. Each side must retain its own line numbers, source
+origins, and multiline-comment state. Added and removed lines must remain visible
+alongside unchanged context. Both full models must retain the canonical module
+hierarchy, including exported parent, port, bus, and slot context and unresolved
+relationships.
+
+The app owns Git records, revision pairing, complete data delivery, session
+lifetime, navigation, tabs, and native actions. The planned comparison integration
+replaces range and projection delivery with complete revision inputs. Full-file
+browsing retains its selected-content delivery contract. The library
+owns Rockwell parsing, availability, correspondence, direct-source comparison,
+provenance, and reusable rendering. The internal bench exercises those contracts.
+Additional vendors can supply their own models without a universal PLC model.
+The approved work replaces the internal design directly, without migration, deprecation,
+compatibility-shim, or rollout work.
+
+### Required qualification
+
+Implementation starts with independently expected failing tests, then makes them
+pass. Three actual independent review and fix cycles are required. Every P1 and
+P2 finding must be resolved and verified in each cycle.
+
+Qualification requires compatible real cases from both
+[AB-samples](https://github.com/IOFabrik/AB-samples) and
+[proj_1-studio5000](https://github.com/nikteworks/proj_1-studio5000), selected after
+inspection of their contents and export versions. Candidate cases include AB
+ST, AOI, module, and equipment-phase previews; the CF_Read_Write description pair;
+TemperatureControl contact, duplicate-JSR, and FBD changes; and Delta
+coordinate-system tag data. Expected results must come from independent source
+inspection or a suitable native oracle, never from the comparator under test.
+Controlled copies must be labeled separately from unmodified real projects.
+
+Evidence must record full source commits, the installed library revision,
+export and controller versions, input hashes, and expected and observed results.
+Private corpus payloads must stay out of public fixtures and public reports. App
+qualification must use the installed public package, including its exports,
+types, and styles, without source aliases or local-library symlinks.
+Authored fixture results, component and browser checks, native exporter results,
+Windows desktop acceptance, and SDK acceptance remain separate evidence.
+The existing corpus gates and examples do not establish these pending criteria.
 
 ## Export evidence and remaining acceptance work
 

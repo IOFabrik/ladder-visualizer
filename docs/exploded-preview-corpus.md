@@ -5,6 +5,11 @@ fixtures and negative contracts. It requires neither AB-samples nor a native
 producer, ACD file or SDK. The authorized corpus gate is an explicit additional
 command; an omitted or failed run provides no release pass.
 
+The [approved comparison qualification](document-comparison.md#required-qualification)
+is pending implementation under IOFabrik #225 and library #199, #200, and #201.
+The gates below describe current behavior. They do not establish per-file
+availability, Git-scoped direct-source comparison, or the planned detail contract.
+
 Build the package, then supply absolute paths to the pinned sample checkout,
 producer checkout, directory containing the producer assemblies, and a new empty
 evidence directory outside both checkouts:

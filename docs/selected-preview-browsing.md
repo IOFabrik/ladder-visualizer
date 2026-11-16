@@ -6,6 +6,10 @@ capture, controls original-file reads, and releases it when browsing ends.
 Selected loading does not call `openExplodedPreview` or reconstruct a complete
 controller.
 
+This page documents the shipped selected-browsing APIs. The
+[approved eager comparison design](document-comparison.md#approved-comparison-design-pending-implementation)
+is pending implementation and does not change this current API reference.
+
 ## Metadata and identities
 
 The index contains programs, AOIs, tasks, routines, declarations, and
