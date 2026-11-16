@@ -182,6 +182,11 @@ contexts. Full-context differences must not add unchanged files to that list.
 Formatting, BOM, metadata, or protected-payload changes can remain source-only
 changes. A Git file change does not prove a typed entity change.
 
+The app excludes only the manifest and `.gitattributes` files from the bundled
+preview and opens their text diffs separately. The current `metadataFiles`
+classification does not justify dropping other requested files, including
+`export-options.yaml`, from that comparison.
+
 Direct source edits and dependency-derived rendering changes remain distinct.
 For example, changing an AOI parameter from Input to Output can change the
 normalized ports of an unchanged FBD routine. That routine does not become a
