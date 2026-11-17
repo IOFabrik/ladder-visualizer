@@ -266,6 +266,25 @@ describe('eager full-project file availability', () => {
     } finally { projection.mockRestore(); clock.mockRestore(); }
   });
 
+
+  it.each(['RLL', 'ST', 'FBD'])('marks an omitted %s body partial instead of certifying an empty routine', async type => {
+    const input = fixture({ ...healthy(), [brokenPath]: `<Routine Name="Broken" Type="${type}"/>` });
+    const revision = await openExplodedPreview(input.source);
+    expectHealthy(revision);
+    expect(availability(revision, brokenPath)).toMatchObject({ state: 'partial', diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: 'PREVIEW_ROUTINE_BODY_UNAVAILABLE', path: brokenPath }),
+    ]) });
+    expect(revision.readRaw(brokenPath)).toEqual(input.originals[brokenPath]);
+  });
+
+  it.each(['RLL', 'ST'])('retains an explicitly empty %s body as available without requiring an unlisted sidecar', async type => {
+    const input = fixture({ ...healthy(), [brokenPath]: `<Routine Name="Broken" Type="${type}"><${type}Content/></Routine>` });
+    const revision = await openExplodedPreview(input.source);
+    expectHealthy(revision);
+    expect(availability(revision, brokenPath)).toMatchObject({ state: 'available', diagnostics: [] });
+    expect(revision.readRaw(brokenPath)).toEqual(input.originals[brokenPath]);
+  });
+
   it('does not turn an uninterpretable counterpart into a proven routine removal', async () => {
     const previous = await openExplodedPreview(fixture({ ...healthy(), [brokenPath]: routine('Broken', 'OTE(Output);') }).source);
     const current = await openExplodedPreview(fixture({ ...healthy(), [brokenPath]: '<Routine Name="Broken" Type="RLL"><RLLContent>' }).source);

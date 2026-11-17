@@ -79,6 +79,11 @@ export function previewFileAvailability(snapshot: PreviewSnapshot, integrity: Pr
     check();
     if (type.resolution === 'Unresolved' || type.resolution === 'Conflict') unresolved.add(type.name);
   }
+  const bodies = new Set<string>();
+  for (const element of result.data?.sourceElements ?? []) {
+    check();
+    if (['RLLContent', 'STContent', 'FBDContent'].includes(element.name)) bodies.add(`${element.parentPath}/${element.name}`);
+  }
   const files = paths.map(path => {
     check(path);
     const owners = lookup.ownersOf(path), role = roles.get(path);
@@ -89,6 +94,8 @@ export function previewFileAvailability(snapshot: PreviewSnapshot, integrity: Pr
       if (resource.kind === 'routine') {
         if (!['RLL', 'ST', 'FBD'].includes(resource.data.type)) add({ code: 'PREVIEW_RAW_ROUTINE_CONTENT', path,
           message: `Routine ${resource.data.name} has ${resource.data.type} content that requires Raw inspection.` });
+        else if (!bodies.has(`${resource.sourcePath}/${resource.data.type}Content`)) add({ code: 'PREVIEW_ROUTINE_BODY_UNAVAILABLE', path,
+          message: `No ${resource.data.type} body was exported for routine ${resource.data.name}. Routine fields remain inspectable. Use Raw to inspect this file.` });
         for (const issue of resource.data.fbd?.diagnostics ?? []) add({ code: issue.code, path, message: issue.message });
         for (const rung of resource.data.rungs) {
           check(path);
