@@ -54,6 +54,7 @@ import type {
 
 import { diffFBD } from './diffFBD';
 import { diffTasks } from './diffTasks';
+import { alignSequence as alignRungSequence, exactSequenceAnchors as exactRungAnchors } from './sequence-alignment';
 
 import { matchByKey, diffProperties, valuesEqual } from './matching';
 
@@ -393,100 +394,6 @@ export function diffRoutines(
 // ============================================================================
 
 const RUNG_PROPS = ['comment', 'type'];
-
-interface RungSequencePair { oldIndex?: number; newIndex?: number }
-
-/** Hirschberg alignment keeps score rows, rather than a table for the entire routine. */
-function alignRungSequence(
-  oldStart: number, oldEnd: number, newStart: number, newEnd: number,
-  cost: (oldIndex: number, newIndex: number) => number,
-): RungSequencePair[] {
-  const prefix: RungSequencePair[] = [];
-  while (oldStart < oldEnd && newStart < newEnd && cost(oldStart, newStart) === 0) {
-    prefix.push({ oldIndex: oldStart++, newIndex: newStart++ });
-  }
-  if (oldStart === oldEnd) return prefix.concat(Array.from({ length: newEnd - newStart },
-    (_, index) => ({ newIndex: newStart + index })));
-  if (newStart === newEnd) return prefix.concat(Array.from({ length: oldEnd - oldStart },
-    (_, index) => ({ oldIndex: oldStart + index })));
-  if (oldEnd - oldStart === 1) {
-    let match: number | undefined, best = 2;
-    for (let index = newStart; index < newEnd; index++) {
-      const value = cost(oldStart, index);
-      if (value < best) { best = value; match = index; }
-    }
-    if (match === undefined) prefix.push({ oldIndex: oldStart });
-    for (let index = newStart; index < newEnd; index++) {
-      prefix.push({ newIndex: index, oldIndex: index === match ? oldStart : undefined });
-    }
-    return prefix;
-  }
-  const middle = (oldStart + oldEnd) >>> 1;
-  const scoreRow = (start: number, end: number, reverse: boolean) => {
-    const row = Float64Array.from({ length: newEnd - newStart + 1 }, (_, index) => index);
-    for (let i = 0; i < end - start; i++) {
-      let diagonal = row[0];
-      row[0] = i + 1;
-      for (let j = 1; j < row.length; j++) {
-        const previous = row[j];
-        row[j] = Math.min(previous + 1, row[j - 1] + 1, diagonal + cost(
-          reverse ? end - i - 1 : start + i,
-          reverse ? newEnd - j : newStart + j - 1));
-        diagonal = previous;
-      }
-    }
-    return row;
-  };
-  let forward = scoreRow(oldStart, middle, false), backward = scoreRow(middle, oldEnd, true);
-  let split = 0, best = Infinity;
-  for (let index = 0; index < forward.length; index++) {
-    const value = forward[index] + backward[backward.length - index - 1];
-    if (value < best) { best = value; split = index; }
-  }
-  // Release the score rows before descending into either half.
-  forward = backward = new Float64Array(0);
-  return prefix.concat(
-    alignRungSequence(oldStart, middle, newStart, newStart + split, cost),
-    alignRungSequence(middle, oldEnd, newStart + split, newEnd, cost));
-}
-
-/** Myers is fast for ordinary edits; cap its trace and retain the bounded-memory fallback. */
-function exactRungAnchors(oldKeys: string[], newKeys: string[]): Array<{ oldIndex: number; newIndex: number }> {
-  const trace: Int32Array[] = [];
-  for (let depth = 0; depth <= oldKeys.length + newKeys.length; depth++) {
-    if ((depth + 1) ** 2 > 1_000_000) break;
-    const frontier = new Int32Array(2 * depth + 1).fill(-1);
-    const previous = trace[depth - 1];
-    for (let diagonal = -depth; diagonal <= depth; diagonal += 2) {
-      const left = previous?.[diagonal + depth - 2] ?? -1;
-      const right = previous?.[diagonal + depth] ?? -1;
-      let x = depth === 0 ? 0 : diagonal === -depth || (diagonal !== depth && left < right)
-        ? right : left + 1;
-      let y = x - diagonal;
-      while (x < oldKeys.length && y < newKeys.length && oldKeys[x] === newKeys[y]) { x++; y++; }
-      frontier[diagonal + depth] = x;
-      if (x < oldKeys.length || y < newKeys.length) continue;
-      trace.push(frontier);
-      const anchors: Array<{ oldIndex: number; newIndex: number }> = [];
-      x = oldKeys.length; y = newKeys.length;
-      for (let step = depth; step > 0; step--) {
-        const k = x - y, row = trace[step - 1];
-        const priorK = k === -step || (k !== step && (row[k + step - 2] ?? -1) < (row[k + step] ?? -1))
-          ? k + 1 : k - 1;
-        const priorX = row[priorK + step - 1], priorY = priorX - priorK;
-        while (x > priorX && y > priorY) anchors.push({ oldIndex: --x, newIndex: --y });
-        x = priorX; y = priorY;
-      }
-      while (x > 0 && y > 0) anchors.push({ oldIndex: --x, newIndex: --y });
-      return anchors.reverse();
-    }
-    trace.push(frontier);
-  }
-  return alignRungSequence(0, oldKeys.length, 0, newKeys.length,
-    (i, j) => oldKeys[i] === newKeys[j] ? 0 : Infinity).flatMap(pair =>
-    pair.oldIndex === undefined || pair.newIndex === undefined ? []
-      : [{ oldIndex: pair.oldIndex, newIndex: pair.newIndex }]);
-}
 
 /** Exported numbers change on insertion. Reserve unchanged sequence anchors first. */
 function alignRungs(

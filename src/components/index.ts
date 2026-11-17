@@ -42,6 +42,7 @@ export { AOILocalTagTable, type AOILocalTagTableProps } from './AOILocalTagTable
 
 // Structured Text Viewer
 export { StructuredTextViewer, type StructuredTextViewerProps } from './StructuredTextViewer';
+export { StructuredTextComparison, type StructuredTextComparisonProps } from './StructuredTextComparison';
 export { RawRoutineViewer, type RawRoutineViewerProps } from './RawRoutineViewer';
 
 // Module Info Table
