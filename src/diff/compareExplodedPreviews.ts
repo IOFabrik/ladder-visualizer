@@ -3,7 +3,7 @@ import { canonicalPreviewPath, hasTrustedPreviewInventory } from '../parsers/exp
 import type { NormalizedRoutine, PlcResource } from '../types';
 import { diffParsedDocuments, type ParsedDocumentDiff, type ParsedDocumentRevision, type DocumentComparisonLimit } from './diffParsedDocuments';
 import type { PreviewFileDiagnostic, PreviewFileEvidence } from './diffPreviewFiles';
-import type { L5XDiff, RoutineDiff } from './types';
+import type { CorrespondenceIssue, L5XDiff, RoutineDiff } from './types';
 import { scopePreviewDiff, previewScopeIndex, type PreviewScopeIndex } from './scopePreviewDiff';
 import { unknownPreviewCounterpart, unknownPreviewTaskCounterpart } from './preview-counterparts';
 
@@ -40,6 +40,8 @@ export interface PreviewFileSubject extends ParsedDocumentDiff {
   readonly state: 'changed' | 'source-only' | 'unchanged' | 'unavailable';
   readonly entries: readonly PreviewResourcePair[];
   readonly routines: readonly AffectedPreviewRoutine[];
+  /** Uncertain occurrences remain inspectable even when typed comparison is unavailable. */
+  readonly correspondence: readonly CorrespondenceIssue[];
 }
 export interface ExplodedPreviewComparison {
   readonly previous: ExplodedPreviewRevision;
@@ -154,9 +156,11 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
       || old.value.evidence.state === 'captured' && previous.availability.find(entry => entry.path === oldPath)?.state === 'unavailable'
       || next.value.evidence.state === 'captured' && current.availability.find(entry => entry.path === newPath)?.state === 'unavailable';
     let typed = !unavailable && comparison.typed ? scopePreviewDiff(comparison.typed, oldIndex, newIndex, oldPath, newPath, blocked) : undefined;
+    const correspondence = Object.freeze((typed?.correspondence ?? []).map(issue => Object.freeze({ ...issue,
+      oldItems: Object.freeze([...issue.oldItems]), newItems: Object.freeze([...issue.newItems]) })));
     const unknownTask = typed?.tasks?.some(task => task.kind === 'added' && unknownPreviewTaskCounterpart(previous, task.newTask!.name)
       || task.kind === 'removed' && unknownPreviewTaskCounterpart(current, task.oldTask!.name));
-    const ambiguous = entries.some(entry => entry.state === 'unavailable') || !!typed?.correspondence?.length;
+    const ambiguous = entries.some(entry => entry.state === 'unavailable') || !!correspondence.length;
     const unavailableBody = limits.some(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT' && limit.sourcePath
       && (limit.revision !== 'current' && old.value.owners.some(resource => resource.sourcePath === limit.sourcePath)
         || limit.revision !== 'previous' && next.value.owners.some(resource => resource.sourcePath === limit.sourcePath)));
@@ -179,7 +183,7 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
     const source = Object.freeze({ status: !known ? 'unavailable' as const : equal ? 'identical' as const : 'different' as const, fidelity: 'bytes' as const });
     const state = !typed ? 'unavailable' : hasChanges(typed) ? 'changed' : source.status === 'different' || oldPath !== newPath ? 'source-only' : 'unchanged';
     subjects.push(Object.freeze({ file: Object.freeze({ ...file }), previous: old.value, current: next.value, source, state,
-      typed, coverage: { typed: typed ? 'available' as const : 'unavailable' as const, complete: false as const, limits }, entries: Object.freeze(entries), routines: Object.freeze(routines) }));
+      typed, coverage: { typed: typed ? 'available' as const : 'unavailable' as const, complete: false as const, limits }, entries: Object.freeze(entries), routines: Object.freeze(routines), correspondence }));
   }
   const diagnostics = Object.freeze([...previous.diagnostics.map(issue => Object.freeze({ ...issue, revision: 'previous' as const })),
     ...current.diagnostics.map(issue => Object.freeze({ ...issue, revision: 'current' as const }))]);

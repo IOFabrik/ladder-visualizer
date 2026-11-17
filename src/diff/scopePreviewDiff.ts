@@ -1,5 +1,6 @@
 import type { ExplodedPreviewRevision } from '../parsers/exploded-preview/open-exploded-preview';
 import type { PlcResource } from '../types';
+import { groupedAttribute } from '../parsers/exploded-preview/v2/shared/read-root-attributes';
 import { summarizeDiff } from './diffControllers';
 import { valuesEqual } from './matching';
 import type { L5XDiff, PropertyChange, RoutineDiff } from './types';
@@ -23,8 +24,14 @@ export function previewScopeIndex(revision: ExplodedPreviewRevision): PreviewSco
   const register = (resource: PlcResource, values: readonly unknown[], prefix: string, collection?: string, element?: string) => values.forEach((value, index) => {
     if (!value || typeof value !== 'object') return;
     const sourcePath = collection && element ? `${resource.sourcePath}/${collection}[1]/${element}[${index + 1}]` : undefined;
-    const header = sourcePath && headers.get(sourcePath);
-    const confirmed = header && (header.attributes.Name ?? '') === ('name' in value ? value.name : undefined) ? sourcePath : undefined;
+    const header = sourcePath ? headers.get(sourcePath) : undefined;
+    const nativeName = header?.attributes.Name;
+    const normalizedName = 'name' in value ? value.name : undefined;
+    // Local array position still identifies the captured declaration when its
+    // name is missing. It never establishes a cross-revision counterpart.
+    const sameName = nativeName === undefined || nativeName === ''
+      ? normalizedName === undefined || normalizedName === '' : groupedAttribute(nativeName) === normalizedName;
+    const confirmed = header?.name === element && sameName ? sourcePath : undefined;
     objects.set(value, { resource, prefix: `${prefix}.${index}`, ...(confirmed ? { sourcePath: confirmed } : {}) });
     if (confirmed) {
       const fieldIndex = fields.get(resource) ?? new Map<string, Set<string>>(); fields.set(resource, fieldIndex);

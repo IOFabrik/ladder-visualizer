@@ -74,6 +74,10 @@ preserves both paths without proving that logical declarations are counterparts.
 changes, unchanged input, and unavailable comparison. Formatting, BOM, line
 endings, or protected-payload changes can remain source-only. Missing or
 unreadable evidence remains unavailable; it does not establish deletion.
+`subject.correspondence` retains the uncertain old/current objects and owner even
+when typed comparison is unavailable. Missing nested names still have physical
+source ownership. They require Raw instead of becoming an unchanged declaration
+or a proven addition or removal.
 `metadataFiles` contains only supplied `manifest.json` and `.gitattributes`
 records. Other requested files, including `export-options.yaml`, remain subjects.
 

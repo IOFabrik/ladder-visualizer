@@ -337,6 +337,11 @@ Original bytes determine `source.status` independently of typed changes;
 Uncertain counterparts remain distinct rather than establishing an addition or
 removal. Physical paths are case-sensitive.
 
+`subject.correspondence` retains uncertain old/current occurrences, their owner,
+and the reason matching is unavailable. These records remain available when
+`typed` is omitted. Missing names do not erase nested AOI declarations or UDT
+members, and an unnamed declaration cannot prove absence of a named counterpart.
+
 `metadataFiles` contains supplied `manifest.json` and `.gitattributes` records.
 They stay outside PLC subjects. Export options remain ordinary file subjects.
 The library reads manifests internally to verify complete captures. The
