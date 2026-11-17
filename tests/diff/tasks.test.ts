@@ -118,19 +118,23 @@ describe('task comparison through the public API', () => {
     expect(diff.summary.totalChanges).toBe(0);
   });
 
-  it('matches duplicate task names one-to-one before pairing edited tasks', () => {
+  it('reserves unique unchanged task signatures and retains unresolved duplicates', () => {
     const first = task('Task', { rate: 10 });
     const second = task('Task', { rate: 20 });
     const edited = task('Task', { rate: 30 });
     expect(compare([first, second], [second, first]).tasks).toEqual([]);
     const diff = compare([first, second], [edited, first]);
 
-    expect(diff.tasks).toHaveLength(1);
-    expect(diff.tasks[0].oldTask).toBe(second);
-    expect(diff.tasks[0].newTask).toBe(edited);
-    expect(diff.summary.tasks.modified).toBe(1);
-    expect(compare([first, first], [first]).summary.tasks.removed).toBe(1);
-    expect(compare([first], [first, first]).summary.tasks.added).toBe(1);
+    expect(diff.tasks).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'tasks', key: 'Task', reason: 'duplicate-key', oldItems: [second], newItems: [edited] }]);
+    expect(diff.summary.tasks.modified).toBe(0);
+    const fewer = compare([first, first], [first]), more = compare([first], [first, first]);
+    expect(fewer.summary.tasks.removed).toBe(0);
+    expect(fewer.correspondence![0].oldItems).toEqual([first, first]);
+    expect(fewer.correspondence![0].newItems).toEqual([first]);
+    expect(more.summary.tasks.added).toBe(0);
+    expect(more.correspondence![0].oldItems).toEqual([first]);
+    expect(more.correspondence![0].newItems).toEqual([first, first]);
   });
 
   it.each(['33', '34', '35'])('compares parsed v%s task settings and order', (version) => {

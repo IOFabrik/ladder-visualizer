@@ -4,6 +4,7 @@ import type {
   NormalizedFBDElement,
   NormalizedFBDConnection,
   NormalizedFBDAttachment,
+  PlcVendorFragment,
 } from '../types';
 import type { ChangeKind, PropertyChange } from './types';
 
@@ -12,8 +13,13 @@ export interface FBDPropertyChange extends PropertyChange {
   category: FBDChangeCategory;
 }
 export interface FBDDiffDiagnostic {
-  code: 'FBD_DIFF_SHEET_ID_AMBIGUOUS' | 'FBD_DIFF_ELEMENT_ID_AMBIGUOUS';
+  code: 'FBD_DIFF_SHEET_ID_AMBIGUOUS' | 'FBD_DIFF_ELEMENT_ID_AMBIGUOUS' | 'FBD_DIFF_SOURCE_UNAVAILABLE';
   message: string;
+}
+/** Physical FBDContent fragments, before dependency-derived port metadata is applied. */
+export interface FBDDirectSources {
+  previous?: PlcVendorFragment['value'];
+  current?: PlcVendorFragment['value'];
 }
 export interface FBDItemDiff<T> {
   kind: ChangeKind | 'unchanged';
@@ -264,50 +270,159 @@ function elementComparable(element: NormalizedFBDElement): unknown {
   };
 }
 
+type SourceObject = Record<string, unknown>;
+type ElementComparable = (element: NormalizedFBDElement, old: boolean) => SourceObject | undefined;
+function sourceObject(value: unknown): SourceObject | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as SourceObject : undefined;
+}
+function sourceArray(value: unknown): unknown[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value];
+}
+function sourceString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+function sourceTokens(value: unknown): string[] {
+  return sourceString(value)?.trim().split(/\s+/).filter(Boolean) ?? [];
+}
+function sourceBoolean(value: unknown): boolean | undefined {
+  const text = sourceString(value);
+  if (text !== undefined && /^(true|yes|1)$/i.test(text)) return true;
+  if (text !== undefined && /^(false|no|0)$/i.test(text)) return false;
+  return undefined;
+}
+function sourceText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  const node = sourceObject(value);
+  if (!node) return undefined;
+  const direct = sourceString(node['#cdata']) ?? sourceString(node['#text'])
+    ?? sourceString(sourceArray(node.Value)[0]);
+  return direct ?? sourceArray(node.LocalizedText).map(sourceText).find(text => text !== undefined);
+}
+
+/** Select only fields declared in the element itself, never catalog/definition-derived ports. */
+function directElementComparable(sourceKind: string, node: SourceObject): SourceObject {
+  const common = {
+    position: { x: sourceString(node['@_X']), y: sourceString(node['@_Y']) },
+    verified: sourceBoolean(node['@_Verified']),
+  };
+  const visiblePins = {
+    declared: Object.prototype.hasOwnProperty.call(node, '@_VisiblePins'),
+    pins: sourceTokens(node['@_VisiblePins']),
+  };
+  const children = (name: string, fields: Record<string, string>) => sourceArray(node[name]).map(value => {
+    const child = sourceObject(value) ?? {};
+    return Object.fromEntries(Object.entries(fields).map(([field, attribute]) =>
+      [field, sourceString(child[`@_${attribute}`])]));
+  });
+  switch (sourceKind) {
+    case 'IRef': case 'ORef':
+      return { ...common, kind: 'reference', referenceType: sourceKind === 'IRef' ? 'input' : 'output',
+        operand: sourceString(node['@_Operand']), hideDescription: sourceBoolean(node['@_HideDesc']) };
+    case 'ICon': case 'OCon':
+      return { ...common, kind: 'connector', connectorType: sourceKind === 'ICon' ? 'input' : 'output',
+        name: sourceString(node['@_Name']) };
+    case 'Block':
+      return { ...common, kind: 'block', instruction: sourceString(node['@_Type'])?.trim(),
+        operand: sourceString(node['@_Operand']), visiblePins,
+        arrays: children('Array', { name: 'Name', operand: 'Operand' }),
+        hideDescription: sourceBoolean(node['@_HideDesc']), autotuneTag: sourceString(node['@_AutotuneTag']) };
+    case 'AddOnInstruction':
+      return { ...common, kind: 'add-on-instruction', name: sourceString(node['@_Name']) ?? '',
+        operand: sourceString(node['@_Operand']), visiblePins,
+        bindings: children('InOutParameter', { name: 'Name', argument: 'Argument' }) };
+    case 'Function':
+      return { ...common, kind: 'function', instruction: sourceString(node['@_Type'])?.trim()
+        ?? sourceString(node['@_Name'])?.trim() ?? '', visiblePins };
+    case 'JSR': case 'SBR': case 'RET':
+      return { ...common, kind: 'routine-control', operation: sourceKind,
+        routine: sourceString(node['@_Routine']),
+        inputParameters: sourceTokens(sourceKind === 'RET' ? undefined : node[sourceKind === 'SBR' ? '@_Ret' : '@_In']),
+        returnParameters: sourceTokens(sourceKind === 'SBR' ? undefined : node[sourceKind === 'RET' ? '@_In' : '@_Ret']) };
+    case 'TextBox':
+      return { ...common, kind: 'text-box', width: sourceString(node['@_Width']), text: sourceText(node.Text) };
+    default:
+      return { ...common, kind: 'placeholder', sourceKind };
+  }
+}
+
+function directSourceSheet(source: PlcVendorFragment['value'] | undefined, index: number | undefined,
+  expected: NormalizedFBDSheet | undefined): SourceObject | undefined {
+  const sheet = index === undefined ? undefined : sourceObject(sourceArray(sourceObject(source)?.Sheet)[index]);
+  return sheet && expected && numericId(sourceString(sheet['@_Number'])) === sheetId(expected) ? sheet : undefined;
+}
+function directSheetElements(sheet: SourceObject | undefined) {
+  const entries = new Map<string, SourceObject[]>();
+  for (const [kind, values] of Object.entries(sheet ?? {})) {
+    if (kind.startsWith('@_') || kind.startsWith('#') || ['Description', 'Wire', 'FeedbackWire', 'Attachment'].includes(kind)) continue;
+    for (const value of sourceArray(values)) {
+      const node = sourceObject(value), id = numericId(sourceString(node?.['@_ID']));
+      if (node && id !== undefined) entries.set(id, [...(entries.get(id) ?? []), directElementComparable(kind, node)]);
+    }
+  }
+  return (element: NormalizedFBDElement): SourceObject | undefined => {
+    const id = numericId(element.id), matches = id === undefined ? undefined : entries.get(id);
+    return matches?.length === 1 ? matches[0] : undefined;
+  };
+}
+
 /** Source IDs are only addresses. Reserve semantic matches before considering edits. */
-function pairElements(oldItems: NormalizedFBDElement[], newItems: NormalizedFBDElement[]): Pair<NormalizedFBDElement>[] {
+function pairElements(oldItems: NormalizedFBDElement[], newItems: NormalizedFBDElement[],
+  comparable: ElementComparable = element => elementComparable(element) as SourceObject): Pair<NormalizedFBDElement>[] {
   const sourcePairs = pairUnique(oldItems, newItems, (element) => numericId(element.id));
   const invalidOld = new Set(sourcePairs.filter((pair) => pair.ambiguous).map((pair) => pair.oldIndex));
   const invalidNew = new Set(sourcePairs.filter((pair) => pair.ambiguous).map((pair) => pair.newIndex));
+  // Missing or duplicate physical evidence must not be replaced with inferred metadata.
+  const unavailableIds = new Set<string | undefined>();
+  oldItems.forEach((element, index) => { if (!comparable(element, true)) {
+    invalidOld.add(index); unavailableIds.add(numericId(element.id));
+  } });
+  newItems.forEach((element, index) => { if (!comparable(element, false)) {
+    invalidNew.add(index); unavailableIds.add(numericId(element.id));
+  } });
+  oldItems.forEach((element, index) => { if (unavailableIds.has(numericId(element.id))) invalidOld.add(index); });
+  newItems.forEach((element, index) => { if (unavailableIds.has(numericId(element.id))) invalidNew.add(index); });
   const matches = new Map<number, number>(), used = new Set<number>();
-  const exactKey = (element: NormalizedFBDElement) => stable(elementComparable(element));
-  const identity = (element: NormalizedFBDElement, operand = true) => stable(
-    Object.fromEntries(Object.entries(element).filter(([key]) =>
+  const exactKey = (element: NormalizedFBDElement, old: boolean) => stable(comparable(element, old));
+  const identity = (element: NormalizedFBDElement, old: boolean, operand = true) => stable(
+    Object.fromEntries(Object.entries(comparable(element, old) ?? {}).filter(([key]) =>
       ['kind', 'instruction', 'name', 'referenceType', 'connectorType', 'operation', 'sourceKind',
         'routine', 'text', ...(operand ? ['operand'] : [])].includes(key)))
   );
-  const addressesByContent = (items: NormalizedFBDElement[]) => {
+  const addressesByContent = (items: NormalizedFBDElement[], old: boolean) => {
     const groups = new Map<string, string[]>();
     items.forEach(element => {
-      const key = identity(element), ids = groups.get(key) ?? [];
+      const key = identity(element, old), ids = groups.get(key) ?? [];
       ids.push(numericId(element.id) ?? '(missing)');
       groups.set(key, ids);
     });
     return new Map([...groups].map(([key, ids]) => [key, stable(ids.sort())]));
   };
-  const oldAddresses = addressesByContent(oldItems), newAddresses = addressesByContent(newItems);
+  const oldAddresses = addressesByContent(oldItems, true), newAddresses = addressesByContent(newItems, false);
   // An unchanged semantic group at the same unique addresses retains correspondence
   // through real moves/metadata edits, including repeated elements.
   for (const pair of sourcePairs) {
-    if (pair.ambiguous || !pair.oldValue || !pair.newValue) continue;
-    const key = identity(pair.oldValue);
-    if (key === identity(pair.newValue) && oldAddresses.get(key) === newAddresses.get(key)) {
+    if (pair.ambiguous || !pair.oldValue || !pair.newValue || invalidOld.has(pair.oldIndex) || invalidNew.has(pair.newIndex)) continue;
+    const key = identity(pair.oldValue, true);
+    if (key === identity(pair.newValue, false) && oldAddresses.get(key) === newAddresses.get(key)) {
       matches.set(pair.newIndex!, pair.oldIndex!);
       used.add(pair.oldIndex!);
     }
   }
   for (const keyOf of [
     exactKey,
-    (element: NormalizedFBDElement) => identity(element),
-    (element: NormalizedFBDElement) => identity(element, false),
-    (element: NormalizedFBDElement) => stable([element.kind, element.position]),
+    (element: NormalizedFBDElement, old: boolean) => identity(element, old),
+    (element: NormalizedFBDElement, old: boolean) => identity(element, old, false),
+    (element: NormalizedFBDElement, old: boolean) => {
+      const value = comparable(element, old); return stable([value?.kind, value?.position]);
+    },
   ]) {
     const candidates = (items: NormalizedFBDElement[], old: boolean) => items
-      .map((element, index) => ({ element, index }))
+      .map((element, index) => ({ element, index, old }))
       .filter(({ index }) => old ? !invalidOld.has(index) && !used.has(index)
         : !invalidNew.has(index) && !matches.has(index));
     for (const pair of pairUnique(candidates(oldItems, true), candidates(newItems, false),
-      (item) => keyOf(item.element))) {
+      (item) => keyOf(item.element, item.old))) {
       if (pair.oldValue && pair.newValue) {
         matches.set(pair.newValue.index, pair.oldValue.index);
         used.add(pair.oldValue.index);
@@ -319,7 +434,8 @@ function pairElements(oldItems: NormalizedFBDElement[], newItems: NormalizedFBDE
   if (sourcePairs.every(pair => !pair.ambiguous && pair.oldValue && pair.newValue)
     && [...matches].every(([next, old]) => numericId(oldItems[old].id) === numericId(newItems[next].id))) {
     for (const pair of sourcePairs) {
-      if (matches.has(pair.newIndex!) || used.has(pair.oldIndex!) || pair.oldValue!.kind !== pair.newValue!.kind) continue;
+      if (invalidOld.has(pair.oldIndex) || invalidNew.has(pair.newIndex) || matches.has(pair.newIndex!) || used.has(pair.oldIndex!)
+        || comparable(pair.oldValue!, true)?.kind !== comparable(pair.newValue!, false)?.kind) continue;
       matches.set(pair.newIndex!, pair.oldIndex!);
       used.add(pair.oldIndex!);
     }
@@ -329,20 +445,20 @@ function pairElements(oldItems: NormalizedFBDElement[], newItems: NormalizedFBDE
     return { newValue, newIndex, oldIndex,
       oldValue: oldIndex === undefined ? undefined : oldItems[oldIndex],
       ambiguous: invalidNew.has(newIndex) || (oldIndex === undefined && oldItems.some(
-        (element, index) => !used.has(index) && identity(element, false) === identity(newValue, false))),
+        (element, index) => !used.has(index) && identity(element, true, false) === identity(newValue, false, false))),
     };
   });
   oldItems.forEach((oldValue, oldIndex) => {
     if (!used.has(oldIndex)) result.push({ oldValue, oldIndex,
       ambiguous: invalidOld.has(oldIndex) || newItems.some((element, index) =>
-        !matches.has(index) && identity(element, false) === identity(oldValue, false)),
+        !matches.has(index) && identity(element, false, false) === identity(oldValue, true, false)),
     });
   });
   return result;
 }
 
-/** Compare only normalized FBD content. Preserved XML/protected payloads require document comparison. */
-export function diffFBD(oldBody?: NormalizedFBDBody, newBody?: NormalizedFBDBody): FBDDiff {
+/** Source evidence restricts changes to direct fields while retaining full normalized rendering context. */
+export function diffFBD(oldBody?: NormalizedFBDBody, newBody?: NormalizedFBDBody, directSources?: FBDDirectSources): FBDDiff {
   const diagnostics: FBDDiffDiagnostic[] = [];
   const propertyChanges = properties(
     oldBody && { sheetSize: oldBody.sheetSize, orientation: oldBody.orientation },
@@ -371,7 +487,19 @@ export function diffFBD(oldBody?: NormalizedFBDBody, newBody?: NormalizedFBDBody
         code: 'FBD_DIFF_SHEET_ID_AMBIGUOUS',
         message: `Sheet ${number}: missing or duplicate source sheet number; versions are not paired.`,
       });
-    const elements = pairElements(oldValue?.elements ?? [], newValue?.elements ?? []).map((elementPair) => {
+    const previousSheet = directSourceSheet(directSources?.previous, pair.oldIndex, oldValue);
+    const currentSheet = directSourceSheet(directSources?.current, pair.newIndex, newValue);
+    const previousSource = directSheetElements(previousSheet);
+    const currentSource = directSheetElements(currentSheet);
+    const comparable: ElementComparable = directSources
+      ? (element, old) => (old ? previousSource : currentSource)(element)
+      : element => elementComparable(element) as SourceObject;
+    if (directSources && ((oldValue && !previousSheet) || (newValue && !currentSheet) || [
+      ...(oldValue?.elements ?? []).filter(element => !previousSource(element)),
+      ...(newValue?.elements ?? []).filter(element => !currentSource(element)),
+    ].length)) diagnostics.push({ code: 'FBD_DIFF_SOURCE_UNAVAILABLE',
+      message: `Sheet ${number}: missing or duplicate direct source; affected elements are not paired.` });
+    const elements = pairElements(oldValue?.elements ?? [], newValue?.elements ?? [], comparable).map((elementPair) => {
       if (elementPair.ambiguous)
         diagnostics.push({
           code: 'FBD_DIFF_ELEMENT_ID_AMBIGUOUS',
@@ -380,8 +508,8 @@ export function diffFBD(oldBody?: NormalizedFBDBody, newBody?: NormalizedFBDBody
       return itemDiff(
         elementPair,
         properties(
-          elementPair.oldValue && elementComparable(elementPair.oldValue),
-          elementPair.newValue && elementComparable(elementPair.newValue)
+          elementPair.oldValue && comparable(elementPair.oldValue, true),
+          elementPair.newValue && comparable(elementPair.newValue, false)
         ),
         elementCategory((elementPair.newValue ?? elementPair.oldValue)!)
       );

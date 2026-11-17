@@ -15,7 +15,7 @@ function compare(before: string, after: string) {
 }
 
 describe('program local-tag comparison through the public API', () => {
-  it.each(['33', '34', '35'])('matches duplicate v%s local names one-to-one', (version) => {
+  it.each(['33', '34', '35'])('retains unresolved duplicate v%s local names without guessing edits', (version) => {
     const first = '<LocalTag Name="X" DataType="DINT" />';
     const second = '<LocalTag Name="X" DataType="BOOL" />';
     const source = (locals: string) => fixture(version).replace(/<LocalTags>[\s\S]*?<\/LocalTags>/,
@@ -26,12 +26,19 @@ describe('program local-tag comparison through the public API', () => {
     expect(compare(original, source(second)).summary.tags).toEqual({ added: 0, removed: 1, modified: 0 });
     expect(compare(source(second), original).summary.tags).toEqual({ added: 1, removed: 0, modified: 0 });
     const changed = compare(original, source('<LocalTag Name="X" DataType="REAL" />' + first));
-    expect(changed.summary.tags).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(changed.programs[0].localTagDiffs?.[0]).toMatchObject({
-      oldTag: { dataType: 'BOOL' }, newTag: { dataType: 'REAL' },
-    });
-    expect(compare(source(first + first), source(first)).summary.tags.removed).toBe(1);
-    expect(compare(source(first), source(first + first)).summary.tags.added).toBe(1);
+    expect(changed.summary.tags).toEqual({ added: 0, removed: 0, modified: 0 });
+    expect(changed.programs).toEqual([]);
+    expect(changed.correspondence).toMatchObject([{
+      collection: 'localTags', owner: { kind: 'program', name: 'ProgramLocals' }, key: 'X', reason: 'duplicate-key',
+      oldItems: [{ dataType: 'BOOL' }], newItems: [{ dataType: 'REAL' }],
+    }]);
+    const fewer = compare(source(first + first), source(first)), more = compare(source(first), source(first + first));
+    expect(fewer.summary.tags.removed).toBe(0);
+    expect(fewer.correspondence![0].oldItems).toHaveLength(2);
+    expect(fewer.correspondence![0].newItems).toHaveLength(1);
+    expect(more.summary.tags.added).toBe(0);
+    expect(more.correspondence![0].oldItems).toHaveLength(1);
+    expect(more.correspondence![0].newItems).toHaveLength(2);
   });
 
   it.each(['33', '34', '35'])('ignores v%s local default attribute order and detects value edits', (version) => {

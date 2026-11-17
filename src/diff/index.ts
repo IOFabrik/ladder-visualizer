@@ -16,8 +16,10 @@
 export { diffControllers } from './diffControllers';
 export { diffDocuments } from './diffDocuments';
 export { compareExplodedPreviews } from './compareExplodedPreviews';
-export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide } from './compareExplodedPreviews';
+export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide, GitPreviewFileChange,
+  PreviewFileSubject, PreviewSubjectSide, PreviewResourcePair } from './compareExplodedPreviews';
 export type { PreviewFileChange, PreviewFilePair, PreviewFileEvidence, PreviewFileDiagnostic } from './diffPreviewFiles';
+export { diffPreviewFiles } from './diffPreviewFiles';
 export type {
   DocumentRevisionInput,
   DocumentRevision,
@@ -37,6 +39,8 @@ export type {
   RungDiff,
   STDiff,
   RoutineDiff,
+  RoutineEditComparison,
+  CorrespondenceIssue,
   ProgramDiff,
   ParameterDiff,
   TaskDiff,
@@ -79,4 +83,4 @@ export {
 export { matchByKey, matchByNumericKey, diffProperties, valuesEqual } from './matching';
 
 export { diffFBD } from './diffFBD';
-export type { FBDDiff, FBDSheetDiff, FBDItemDiff, FBDPropertyChange, FBDChangeCategory, FBDDiffDiagnostic } from './diffFBD';
+export type { FBDDiff, FBDSheetDiff, FBDItemDiff, FBDPropertyChange, FBDChangeCategory, FBDDiffDiagnostic, FBDDirectSources } from './diffFBD';

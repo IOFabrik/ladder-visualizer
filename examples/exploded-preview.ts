@@ -1,8 +1,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import {
-  openExplodedPreview, compareExplodedPreviews,
-  type PreviewSource, type ExplodedPreviewRevision, type ExplodedPreviewComparison,
+  openExplodedPreview, compareExplodedPreviews, diffPreviewFiles,
+  type PreviewSource, type ExplodedPreviewRevision, type ExplodedPreviewComparison, type GitPreviewFileChange,
 } from 'ladder-visualizer';
 
 // Adapters enumerate actual files, including manifest.json, and supply original bytes.
@@ -49,24 +49,35 @@ async function main(): Promise<void> {
   if (paths.length !== 2) throw new Error('Usage: node exploded-preview.js PREVIOUS.preview CURRENT.preview');
   const previous: ExplodedPreviewRevision = await openExplodedPreview(await folderSource(paths[0]));
   const current: ExplodedPreviewRevision = await openExplodedPreview(await folderSource(paths[1]));
-  const comparison: ExplodedPreviewComparison = compareExplodedPreviews(previous, current);
-  const affectedRoutines = comparison.affectedRoutines.map(affected => {
-    const sides: Record<string, unknown> = {};
-    for (const side of ['previous', 'current'] as const) {
-      const selected = affected[side];
-      if (!selected) continue;
-      // A resource and its original-file lookup always belong to the same revision.
-      sides[side] = { owner: selected.owner.data.name, ownerKind: selected.owner.kind,
-        routine: selected.routine.data.name, origin: comparison[side].resolveSource(selected.routine.id)[0] };
-    }
-    return { name: affected.diff.name, ...sides };
-  });
-  console.log(JSON.stringify({ previous: describe(previous), current: describe(current),
-    summary: comparison.typed?.summary ?? null, controllerChanges: comparison.typed?.controllerInfo.changes ?? null,
-    coverage: comparison.coverage, projectFiles: comparison.projectFiles, metadataFiles: comparison.metadataFiles,
-    unavailable: comparison.unavailable, diagnostics: comparison.diagnostics, affectedRoutines,
-    originalFiles: comparison.projectFiles.map(file => ({ path: file.path,
-      previous: original(previous, file.path), current: original(current, file.path) })),
+  // This folder example has no Git transport. Its illustrative file subjects
+  // come from captured byte observations; applications pass actual Git records.
+  const bytes = diffPreviewFiles(previous, current);
+  const files: GitPreviewFileChange[] = [...bytes.projectFiles, ...bytes.metadataFiles]
+    .map(file => ({ path: file.path, status: file.kind }));
+  for (const file of bytes.unavailable) {
+    if (!files.some(record => record.path === file.path)) files.push({ path: file.path, status: 'modified' });
+  }
+  const comparison: ExplodedPreviewComparison = compareExplodedPreviews(previous, current, files);
+  const subjects = comparison.subjects.map(subject => ({
+    file: subject.file, state: subject.state, source: subject.source, coverage: subject.coverage,
+    previous: subject.previous.evidence, current: subject.current.evidence,
+    controllerChanges: subject.typed?.controllerInfo.changes ?? null,
+    routines: subject.routines.map(affected => {
+      const sides: Record<string, unknown> = {};
+      for (const side of ['previous', 'current'] as const) {
+        const selected = affected[side];
+        if (!selected) continue;
+        // Resolve each physical origin through the revision that owns the model.
+        sides[side] = { owner: selected.owner.data.name, ownerKind: selected.owner.kind,
+          routine: selected.routine.data.name, origin: comparison[side].resolveSource(selected.routine.sourcePath)[0] };
+      }
+      return { name: affected.diff.name, kind: affected.diff.kind, ...sides };
+    }),
+    originals: { previous: original(previous, subject.previous.path), current: original(current, subject.current.path) },
+  }));
+  console.log(JSON.stringify({ subjectSource: 'folder-byte-observations',
+    previous: describe(previous), current: describe(current), subjects,
+    metadataFiles: comparison.metadataFiles, diagnostics: comparison.diagnostics,
   }, null, 2));
 }
 

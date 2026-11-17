@@ -9,8 +9,10 @@ it('keeps side jobs independent, retains failed opened objects and aborts both o
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const jobs: Array<{ signal: AbortSignal; resolve: (revision: api.ExplodedPreviewRevision) => void }> = [];
   const opening = vi.spyOn(api, 'openExplodedPreview').mockImplementation((_source, options) => new Promise(resolve => jobs.push({ signal: options!.signal!, resolve })));
+  const bytes = vi.spyOn(api, 'diffPreviewFiles').mockImplementation((previous, current) => ({ previous, current,
+    projectFiles: [], metadataFiles: [], unavailable: [], diagnostics: [], source: { status: 'unavailable', fidelity: 'bytes' } }));
   const comparing = vi.spyOn(api, 'compareExplodedPreviews').mockImplementation((previous, current) => ({ previous, current,
-    coverage: { typed: 'unavailable', complete: false, limits: [] }, affectedRoutines: [], projectFiles: [], metadataFiles: [], unavailable: [], diagnostics: [], source: { status: 'unavailable', fidelity: 'bytes' } }));
+    subjects: [], metadataFiles: [], diagnostics: [] }));
   const container = document.createElement('div'), root = createRoot(container); document.body.append(container);
   const select = async (side: string, name: string) => {
     const input = container.querySelector<HTMLInputElement>(`input[aria-label="${side} preview folder"]`)!;
@@ -28,27 +30,34 @@ it('keeps side jobs independent, retains failed opened objects and aborts both o
     const failed = { entries: [], parseResult: { success: false }, diagnostics: [{ path: 'missing.xml', code: 'MISSING_PREVIEW_ENTRY', message: 'Missing original' }] } as unknown as api.ExplodedPreviewRevision;
     const healthy = { entries: [], parseResult: { success: true }, diagnostics: [] } as unknown as api.ExplodedPreviewRevision;
     await act(async () => { jobs[2].resolve(failed); jobs[1].resolve(healthy); });
-    expect(comparing).toHaveBeenLastCalledWith(failed, healthy);
+    expect(comparing).toHaveBeenLastCalledWith(failed, healthy, []);
     expect(container.textContent).toContain('missing.xml');
     await act(async () => jobs[0].resolve(healthy));
-    expect(comparing).toHaveBeenLastCalledWith(failed, healthy);
+    expect(comparing).toHaveBeenLastCalledWith(failed, healthy, []);
     act(() => root.unmount()); mounted = false;
     expect(jobs[1].signal.aborted).toBe(true); expect(jobs[2].signal.aborted).toBe(true);
   } finally {
-    if (mounted) act(() => root.unmount()); container.remove(); opening.mockRestore(); comparing.mockRestore(); vi.unstubAllGlobals();
+    if (mounted) act(() => root.unmount()); container.remove(); opening.mockRestore(); comparing.mockRestore(); bytes.mockRestore(); vi.unstubAllGlobals();
   }
 });
 
-it('reports supported controller-property edits even though the legacy entity total excludes them', async () => {
+it('reports supported controller-property edits from file subjects without comparison totals', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const input = (name: string) => ({ state: 'present' as const, source: `<RSLogix5000Content TargetName="${name}" TargetType="Controller"><Controller Name="${name}"><Programs/></Controller></RSLogix5000Content>` });
   const documentDiff = api.diffDocuments(input('Previous'), input('Current'));
-  expect(documentDiff.typed?.summary.totalChanges).toBe(0);
-  expect(documentDiff.typed?.controllerInfo.changes).toHaveLength(1);
+  expect(documentDiff.typed?.controllerInfo.changes.some(change => change.property === 'name'
+    && change.oldValue === 'Previous' && change.newValue === 'Current')).toBe(true);
   const revision = { entries: [], parseResult: { success: true }, diagnostics: [] } as unknown as api.ExplodedPreviewRevision;
   const opening = vi.spyOn(api, 'openExplodedPreview').mockResolvedValue(revision);
-  const comparing = vi.spyOn(api, 'compareExplodedPreviews').mockReturnValue({ ...documentDiff, previous: revision, current: revision,
-    affectedRoutines: [], projectFiles: [], metadataFiles: [], unavailable: [], diagnostics: [], source: { status: 'different', fidelity: 'bytes' } });
+  const path = 'RSLogix5000Content/RSLogix5000Content.xml';
+  const evidence = { state: 'captured' as const, sizeBytes: 0 };
+  const bytes = vi.spyOn(api, 'diffPreviewFiles').mockImplementation((previous, current) => ({ previous, current,
+    projectFiles: [{ path, kind: 'modified', previous: evidence, current: evidence }], metadataFiles: [], unavailable: [], diagnostics: [],
+    source: { status: 'different', fidelity: 'bytes' } }));
+  const comparing = vi.spyOn(api, 'compareExplodedPreviews').mockReturnValue({ previous: revision, current: revision,
+    subjects: [{ ...documentDiff, file: { path, status: 'modified' }, state: 'changed',
+      previous: { path, evidence, owners: [] }, current: { path, evidence, owners: [] },
+      source: { status: 'different', fidelity: 'bytes' }, routines: [], entries: [] }], metadataFiles: [], diagnostics: [] });
   const container = document.createElement('div'), root = createRoot(container); document.body.append(container);
   try {
     await act(async () => root.render(<PreviewComparisonPanel />));
@@ -58,7 +67,7 @@ it('reports supported controller-property edits even though the legacy entity to
       Object.defineProperty(element, 'files', { configurable: true, value: [file] });
       await act(async () => { element.dispatchEvent(new Event('change', { bubbles: true })); });
     }
-    expect(container.textContent).toContain('Controller properties changed: 1');
+    expect(container.textContent).toContain('Controller properties changed.');
     expect(container.textContent).not.toContain('No supported logic changes');
-  } finally { act(() => root.unmount()); container.remove(); opening.mockRestore(); comparing.mockRestore(); vi.unstubAllGlobals(); }
+  } finally { act(() => root.unmount()); container.remove(); opening.mockRestore(); comparing.mockRestore(); bytes.mockRestore(); vi.unstubAllGlobals(); }
 });

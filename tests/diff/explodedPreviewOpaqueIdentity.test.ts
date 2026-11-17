@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compareExplodedPreviews, diffDocuments, openExplodedPreview, parseDocumentString } from '../../src';
+import { compareExplodedPreviews, diffDocuments, openExplodedPreview, parseDocumentString, type GitPreviewFileChange } from '../../src';
 import { diffParsedDocuments } from '../../src/diff/diffParsedDocuments';
 import { openedPreviewStates } from '../../src/parsers/exploded-preview/open-exploded-preview';
 import cases from '../fixtures/exploded-preview/native-values/cases.json';
@@ -24,6 +24,15 @@ function pack(files: Record<string, string>) {
     files: Object.entries(bytes).map(([path, data]) => ({ path, sizeBytes: data.byteLength, sha256: hash(data) })) }));
   return { bytes, source: { entries: Object.entries(bytes).map(([path, data]) => ({ path, sizeBytes: data.byteLength })), readBytes: async (path: string) => bytes[path] } };
 }
+function gitFiles(previous: Record<string, Uint8Array>, current: Record<string, Uint8Array>): GitPreviewFileChange[] {
+  return [...new Set([...Object.keys(previous), ...Object.keys(current)])].sort().flatMap(path => {
+    const old = previous[path], next = current[path];
+    if (old && next && old.byteLength === next.byteLength && old.every((value, index) => value === next[index])) return [];
+    return [{ path, status: old ? next ? 'modified' as const : 'removed' as const : 'added' as const }];
+  });
+}
+const parsedPair = (previous: Awaited<ReturnType<typeof openExplodedPreview>>, current: Awaited<ReturnType<typeof openExplodedPreview>>) =>
+  diffParsedDocuments({ state: 'present', parseResult: previous.parseResult }, { state: 'present', parseResult: current.parseResult });
 const sourceTextLimit = { code: 'SOURCE_TEXT_ONLY', message: 'Original source comparison preserves decoded text. It does not compare bytes, decode protected content or certify project equivalence.' };
 function coreOracle(oracle: ReturnType<typeof diffDocuments>) {
   // Only the known single-file wrapper limit differs from parsed comparisons.
@@ -71,17 +80,31 @@ describe('logical opaque identity without rewriting physical captures', () => {
       const [previous, current] = reverse ? [newRevision, oldRevision] : [oldRevision, newRevision];
       const [oldNative, newNative] = reverse ? [native('decoded-opaque-identity'), native(id)] : [native(id), native('decoded-opaque-identity')];
       const oracle = diffDocuments({ state: 'present', source: oldNative }, { state: 'present', source: newNative });
-      const comparison = compareExplodedPreviews(previous, current);
-      expect(assertDocumentParity({ typed: comparison.typed, coverage: comparison.coverage }, coreOracle(oracle), `${id}/${variant}/${reverse}`).equal).toBe(true);
-      expect(comparison.typed!.summary.totalChanges).toBe(0);
-      expect(comparison.typed!.programs).toEqual([]);
-      expect(comparison.typed!.aois).toEqual([]);
-      expect(comparison.typed!.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
-      expect(comparison.affectedRoutines).toEqual([]);
-      expect(comparison.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: reverse ? 'current' : 'previous',
+      const whole = parsedPair(previous, current);
+      expect(assertDocumentParity(whole, coreOracle(oracle), `${id}/${variant}/${reverse}`).equal).toBe(true);
+      expect(whole.typed!.summary.totalChanges).toBe(0);
+      expect(whole.typed!.programs).toEqual([]);
+      expect(whole.typed!.aois).toEqual([]);
+      expect(whole.typed!.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
+      const records = reverse ? gitFiles(newInput.bytes, oldInput.bytes) : gitFiles(oldInput.bytes, newInput.bytes);
+      const comparison = compareExplodedPreviews(previous, current, records);
+      expect(comparison.subjects.map(subject => subject.file)).toEqual(records.filter(record => record.path !== 'manifest.json'));
+      for (const subject of comparison.subjects) {
+        expect(subject.routines).toEqual([]);
+        if (subject.typed) {
+          expect(subject.typed.programs).toEqual([]);
+          expect(subject.typed.aois).toEqual([]);
+        }
+      }
+      expect(comparison.subjects.find(subject => subject.file.path === aoiFile)!.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: reverse ? 'current' : 'previous',
         message: 'Decoded comparison is unavailable for encoded Routine Protected. Use Raw to inspect the payload.' }));
       const expected = reverse ? expectedByteChanges(newInput.bytes, oldInput.bytes) : expectedByteChanges(oldInput.bytes, newInput.bytes);
-      expect({ projectFiles: comparison.projectFiles, metadataFiles: comparison.metadataFiles, source: comparison.source, diagnostics: comparison.diagnostics, unavailable: comparison.unavailable }).toEqual(expected);
+      expect(comparison.subjects.map(subject => ({ path: subject.file.path, kind: subject.file.status,
+        previous: subject.previous.evidence, current: subject.current.evidence }))).toEqual(expected.projectFiles);
+      expect(comparison.subjects.every(subject => subject.source.status === 'different' && subject.source.fidelity === 'bytes')).toBe(true);
+      expect(comparison.metadataFiles).toEqual(expected.metadataFiles.map((file: { path: string; kind: string }) => ({ path: file.path, status: file.kind })));
+      expect(comparison.diagnostics).toEqual(expected.diagnostics);
+      expect(expected.unavailable).toEqual([]);
       physical(oldRevision, oldCase, variant); physical(newRevision, newCase, variant);
       expect(JSON.stringify([oldRevision.parseResult.data!.encodedData, newRevision.parseResult.data!.encodedData])).toBe(captures);
     });
@@ -104,11 +127,12 @@ describe('logical opaque identity without rewriting physical captures', () => {
       expect(revision.parseResult.data!.sourceElements!.find(header => header.sourcePath === target))
         .toMatchObject({ name: 'EncodedData', attributes: { Name: 'Protected', EncodedType: 'Routine', Use: 'Target' } });
       expect(target).toContain('/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[2]/Routines[1]/EncodedData[1]');
-      const comparison = compareExplodedPreviews(revision, revision);
-      expect(assertDocumentParity({ typed: comparison.typed, coverage: comparison.coverage }, coreOracle(oracle), id).equal).toBe(true);
-      expect(comparison.typed).toBeUndefined();
-      expect(comparison.coverage.limits).toContainEqual(expect.objectContaining({ code: 'OPAQUE_EXPORT_TARGET' }));
-      expect(comparison.affectedRoutines).toEqual([]);
+      expect(assertDocumentParity(parsedPair(revision, revision), coreOracle(oracle), id).equal).toBe(true);
+      const comparison = compareExplodedPreviews(revision, revision, [{ path: aoiFile, status: 'modified' }]);
+      expect(comparison.subjects).toHaveLength(1);
+      expect(comparison.subjects[0]).toMatchObject({ state: 'unavailable', source: { status: 'identical' }, routines: [] });
+      expect(comparison.subjects[0].typed).toBeUndefined();
+      expect(comparison.subjects[0].coverage.limits).toContainEqual(expect.objectContaining({ code: 'OPAQUE_EXPORT_TARGET' }));
       physical(revision, row, variant);
     }
   });
@@ -121,9 +145,11 @@ describe('logical opaque identity without rewriting physical captures', () => {
     newFiles[skeleton] = newFiles[skeleton].replace('<Routines/>', `<Routines>${decodedRoutine}</Routines>`);
     const oldRevision = await openExplodedPreview(pack(oldFiles).source), newRevision = await openExplodedPreview(pack(newFiles).source);
     expect(oldRevision.diagnostics).toEqual([]); expect(newRevision.diagnostics).toEqual([]);
-    const comparison = reverse ? compareExplodedPreviews(newRevision, oldRevision) : compareExplodedPreviews(oldRevision, newRevision);
+    const records = [programFile, skeleton, aoiFile].map(path => ({ path, status: 'modified' as const }));
+    const comparison = reverse ? compareExplodedPreviews(newRevision, oldRevision, records) : compareExplodedPreviews(oldRevision, newRevision, records);
     const kind = reverse ? 'removed' : 'added';
-    expect(comparison.affectedRoutines.map(focus => {
+    expect(comparison.subjects.map(subject => subject.file)).toEqual(records);
+    expect(comparison.subjects.flatMap(subject => subject.routines).map(focus => {
       const side = reverse ? focus.previous! : focus.current!;
       return { ownerKind: side.owner.kind, owner: side.owner.data.name, name: focus.diff.name, kind: focus.diff.kind };
     })).toEqual([

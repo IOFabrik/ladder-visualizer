@@ -16,25 +16,22 @@ const skeletonPath = 'RSLogix5000Content/RSLogix5000Content.xml';
 const namesIn = directory => readdirSync(directory, { withFileTypes: true })
   .filter(row => row.isDirectory() && row.name.endsWith('.preview')).map(row => row.name).sort();
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-const contract = comparison => Object.fromEntries(['typed', 'coverage', 'affectedRoutines', 'projectFiles', 'metadataFiles', 'unavailable', 'diagnostics', 'source']
+const contract = comparison => Object.fromEntries(['subjects', 'metadataFiles', 'diagnostics']
   .map(key => [key, comparison[key]]));
 
 function scenarioInvariant(project, scenario, comparison) {
-  if (!comparison.typed || comparison.coverage.typed !== 'available' || comparison.typed.summary.totalChanges !== 0
-    || comparison.affectedRoutines.length !== 0 || comparison.unavailable.length !== 0 || comparison.diagnostics.length !== 0) {
-    throw new Error(`${project}/${scenario}: expected a supported comparison with zero legacy changes and affected routines`);
-  }
-  const changes = comparison.typed.controllerInfo.changes;
+  if (comparison.diagnostics.length) throw new Error(`${project}/${scenario}: unexpected revision diagnostics`);
   if (scenario === 'description') {
-    if (changes.length !== 1 || changes[0].property !== 'description' || changes[0].newValue !== description
-      || !same(comparison.projectFiles.map(row => [row.path, row.kind]), [[skeletonPath, 'modified']])
-      || !same(comparison.metadataFiles.map(row => [row.path, row.kind]), [['manifest.json', 'modified']])
-      || comparison.source.status !== 'different' || comparison.source.fidelity !== 'bytes') {
-      throw new Error(`${project}/${scenario}: expected only the deterministic controller description and skeleton/manifest byte changes`);
+    const subject = comparison.subjects[0], changes = subject?.typed?.controllerInfo.changes;
+    if (comparison.subjects.length !== 1 || subject.file.path !== skeletonPath || subject.file.status !== 'modified'
+      || subject.state !== 'changed' || subject.coverage.typed !== 'available' || subject.routines.length
+      || !changes || changes.length !== 1 || changes[0].property !== 'description' || changes[0].newValue !== description
+      || !same(comparison.metadataFiles, [{ path: 'manifest.json', status: 'modified' }])
+      || subject.source.status !== 'different' || subject.source.fidelity !== 'bytes') {
+      throw new Error(`${project}/${scenario}: expected only the authored controller-description subject and manifest record`);
     }
-  } else if (changes.length || comparison.projectFiles.length || comparison.metadataFiles.length
-    || comparison.source.status !== 'identical' || comparison.source.fidelity !== 'bytes') {
-    throw new Error(`${project}/${scenario}: self/shuffled comparison must have no typed, original-file or metadata changes`);
+  } else if (comparison.subjects.length || comparison.metadataFiles.length) {
+    throw new Error(`${project}/${scenario}: identical physical inputs must have no file subjects or metadata records`);
   }
 }
 function independentCopies(project, previous, current) {
@@ -135,11 +132,13 @@ export async function runComparisonCorpus({ samplesRoot, producerRoot, vendorAss
           if (scenario === 'description') row.currentInventory = accountPreviewFiles(`${name}/current`, currentFiles, next.layout);
           // Keep only this pair's models live; proof replacements use these exact retained objects.
           const oracle = api.diffDocuments({ state: 'present', source: oldSource }, { state: 'present', source: scenario === 'description' ? newSource : oldSource });
-          const comparison = api.compareExplodedPreviews(previous, next);
+          const observed = expectedByteChanges(previousFiles, nextFiles);
+          const records = [...observed.projectFiles, ...observed.metadataFiles].map(file => ({ path: file.path, status: file.kind }));
+          const comparison = api.compareExplodedPreviews(previous, next, records);
           const result = assertPreviewComparisonParity({ project: `${name}/${scenario}`, previous, current: next, previousFiles, currentFiles: nextFiles, oracle, comparison });
           scenarioInvariant(name, scenario, comparison);
           const evidenceFile = `${name}.${scenario}.json`;
-          const evidence = { scenario, passed: true, ...result, source: comparison.source };
+          const evidence = { scenario, passed: true, ...result, sources: comparison.subjects.map(subject => ({ path: subject.file.path, ...subject.source })) };
           writeCorpusJson(join(output, 'scenarios', evidenceFile), { ...evidence, result: contract(comparison) });
           row.scenarios.push({ ...evidence, evidenceFile });
         }

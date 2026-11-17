@@ -1,5 +1,5 @@
 import type { NormalizedTask } from '../types';
-import type { TaskDiff } from './types';
+import type { CorrespondenceIssue, TaskDiff } from './types';
 import { diffProperties, matchByKey } from './matching';
 
 const TASK_PROPS = [
@@ -8,8 +8,9 @@ const TASK_PROPS = [
 ];
 
 /** Match tasks by name and retain the execution order of scheduled programs. */
-export function diffTasks(oldTasks: NormalizedTask[], newTasks: NormalizedTask[]): TaskDiff[] {
-  const { added, removed, matched } = matchByKey(oldTasks, newTasks, (task) => task.name);
+export function diffTasks(oldTasks: NormalizedTask[], newTasks: NormalizedTask[], correspondence: CorrespondenceIssue[]): TaskDiff[] {
+  const { added, removed, matched, uncertain } = matchByKey(oldTasks, newTasks, (task) => task.name);
+  for (const group of uncertain) correspondence.push({ collection: 'tasks', ...group });
   const diffs: TaskDiff[] = [];
 
   for (const task of added) {

@@ -3,7 +3,7 @@ import { buildDocument } from '../l5x/build-document';
 import { createFailureResult, type ParseResult } from '../parser-interface';
 import { createParseError } from '../parse-error';
 import {
-  capturePreviewSnapshot, verifyPreviewManifest,
+  capturePreviewSnapshot, verifyPreviewManifest, hasTrustedPreviewInventory,
   type PreviewDiagnostic, type PreviewIntegrity, type PreviewSnapshot, type PreviewSnapshotEntry, type PreviewSource,
 } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
@@ -50,11 +50,9 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
     let lookup = emptySourceLookup;
     try {
       operation.check();
-      const locallyUnavailable = new Set(['PREVIEW_READ_FAILED', 'UNREADABLE_PREVIEW_ENTRY', 'MISSING_PREVIEW_ENTRY']);
       // Unknown file bytes do not certify integrity. They can coexist with
       // independently hash-verified files when the manifest/provenance is intact.
-      const trustedFiles = integrity.manifest && integrity.diagnostics.every(issue => locallyUnavailable.has(issue.code));
-      if ((integrity.status === 'valid' || trustedFiles) && layout.available) {
+      if (hasTrustedPreviewInventory(integrity) && layout.available) {
         assembly = readController(snapshot, layout);
         diagnostics.push(...assembly.diagnostics);
         if (assembly.available) {

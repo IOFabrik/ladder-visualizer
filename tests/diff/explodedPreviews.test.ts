@@ -33,6 +33,8 @@ function source(files: Files, reverse = false) {
 const open = (files: Files, reverse = false) => api.openExplodedPreview(source(files, reverse));
 const routine = (instruction: string, name = 'Logic') => `<Routine Name="${name}" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${instruction};</Text></Rung></RLLContent></Routine>`;
 const path = (folder: string, name = 'Logic') => `${root}/Programs/${folder}/Routines/${name}.xml`;
+const modified = (path: string): api.GitPreviewFileChange => ({ path, status: 'modified' });
+const dayFiles = () => [modified(mainRoutine), modified('manifest.json')];
 function owned(first: string, second: string, aoi: string): Files {
   return pack({ [options]: paired('current')[options],
     [skeleton]: encode(`<RSLogix5000Content TargetName="C" TargetType="Controller"><Controller Name="C"><AddOnInstructionDefinitions><AddOnInstructionDefinition Name="One"><Routines>${routine(aoi)}</Routines></AddOnInstructionDefinition></AddOnInstructionDefinitions><Programs/></Controller></RSLogix5000Content>`),
@@ -52,23 +54,25 @@ function assertFocus(revision: api.ExplodedPreviewRevision, selected: api.Previe
 describe('public comparison of two already-opened preview revisions', () => {
   it('exports the synchronous composer while retaining private helpers', () => {
     expect(api.compareExplodedPreviews).toBeTypeOf('function');
-    expect(api).not.toHaveProperty('diffParsedDocuments'); expect(api).not.toHaveProperty('diffPreviewFiles');
+    expect(api).not.toHaveProperty('diffParsedDocuments');
+    expect(api.diffPreviewFiles).toBeTypeOf('function');
   });
 
   it('compares the explicit DayOfWeek pair despite different ACD digests and focuses exact original owners', async () => {
     const previous = await open(paired('previous')), current = await open(paired('current'));
     expect(previous.integrity.manifest!.source.sha256).not.toBe(current.integrity.manifest!.source.sha256);
-    const result = api.compareExplodedPreviews(previous, current);
+    const result = api.compareExplodedPreviews(previous, current, dayFiles());
     expect(result).not.toBeInstanceOf(Promise); expect(result.previous).toBe(previous); expect(result.current).toBe(current);
-    expect(result.typed?.summary).toMatchObject({ totalChanges: 3, programs: { modified: 1 }, routines: { modified: 1 }, rungs: { modified: 1 } });
-    expect(result.projectFiles.map(file => [file.path, file.kind])).toEqual([[mainRoutine, 'modified']]);
-    expect(result.metadataFiles.map(file => [file.path, file.kind])).toEqual([['manifest.json', 'modified']]);
-    expect(result.coverage).toMatchObject({ typed: 'available', complete: false });
-    expect(result.coverage.limits.map(limit => limit.code)).toEqual(['NORMALIZED_FIELDS_ONLY', 'PARTIAL_PARSE', 'PARTIAL_PARSE']);
-    expect(result.coverage.limits.slice(1).map(limit => limit.revision)).toEqual(['previous', 'current']);
-    expect(result.source).toEqual({ status: 'different', fidelity: 'bytes' });
-    expect(result.affectedRoutines).toHaveLength(1);
-    const focus = result.affectedRoutines[0], diff = result.typed!.programs[0].routineDiffs[0];
+    expect(result.subjects.map(subject => subject.file)).toEqual([modified(mainRoutine)]);
+    expect(result.metadataFiles).toEqual([modified('manifest.json')]);
+    const subject = result.subjects[0];
+    expect(subject.state).toBe('changed');
+    expect(subject.coverage).toMatchObject({ typed: 'available', complete: false });
+    expect(subject.coverage.limits.map(limit => limit.code)).toEqual(['NORMALIZED_FIELDS_ONLY', 'PARTIAL_PARSE', 'PARTIAL_PARSE']);
+    expect(subject.coverage.limits.slice(1).map(limit => limit.revision)).toEqual(['previous', 'current']);
+    expect(subject.source).toEqual({ status: 'different', fidelity: 'bytes' });
+    expect(subject.routines).toHaveLength(1);
+    const focus = subject.routines[0], diff = subject.typed!.programs[0].routineDiffs[0];
     expect(focus.diff).toBe(diff);
     expect(diff).toMatchObject({ name: 'Test_DOW', rungDiffs: [{ kind: 'modified', oldRung: { number: 1 }, newRung: { number: 1 } }] });
     assertFocus(previous, focus.previous!, diff.oldRoutine); assertFocus(current, focus.current!, diff.newRoutine);
@@ -76,22 +80,22 @@ describe('public comparison of two already-opened preview revisions', () => {
     expect(location.filePath).toBe(mainRoutine);
     expect(new TextDecoder().decode(current.readRaw(location.filePath))).toContain('XIO(Test_CurrentDate)');
     expect(previous.parseResult.data!.source.format).toBe('l5x');
-    expect(Object.isFrozen(result.affectedRoutines)).toBe(true); expect(Object.isFrozen(focus)).toBe(true);
+    expect(Object.isFrozen(subject.routines)).toBe(true); expect(Object.isFrozen(focus)).toBe(true);
     expect(Object.isFrozen(focus.current)).toBe(true);
   });
 
   it('supports self/reverse comparison and shuffled input enumeration without changing model identity', async () => {
     const previous = await open(paired('previous')), current = await open(paired('current'), true);
-    const same = api.compareExplodedPreviews(previous, previous);
-    expect(same.typed?.summary.totalChanges).toBe(0); expect(same.affectedRoutines).toEqual([]);
-    expect(same.source.status).toBe('identical'); expect(same.projectFiles).toEqual([]); expect(same.metadataFiles).toEqual([]);
-    const reversed = api.compareExplodedPreviews(current, previous);
-    expect(reversed.typed?.summary.totalChanges).toBe(3);
-    expect(reversed.affectedRoutines[0].diff.oldRoutine).toBe(current.parseResult.data!.resources.find(resource => resource.kind === 'routine')!.data);
-    expect(reversed.affectedRoutines[0].diff.newRoutine).toBe(previous.parseResult.data!.resources.find(resource => resource.kind === 'routine')!.data);
+    const same = api.compareExplodedPreviews(previous, previous, [modified(mainRoutine)]).subjects[0];
+    expect(same.state).toBe('unchanged'); expect(same.routines).toEqual([]);
+    expect(same.source.status).toBe('identical');
+    const reversed = api.compareExplodedPreviews(current, previous, dayFiles()).subjects[0];
+    expect(reversed.state).toBe('changed');
+    expect(reversed.routines[0].diff.oldRoutine).toBe(current.parseResult.data!.resources.find(resource => resource.kind === 'routine')!.data);
+    expect(reversed.routines[0].diff.newRoutine).toBe(previous.parseResult.data!.resources.find(resource => resource.kind === 'routine')!.data);
   });
 
-  it.each(['CRLF', 'BOM', 'manifest'])('keeps %s byte changes independent of zero typed changes', async edit => {
+  it.each(['CRLF', 'BOM', 'manifest'])('keeps %s byte changes independent of supported typed changes', async edit => {
     const files = paired('previous');
     let changed: Files;
     if (edit === 'manifest') {
@@ -103,27 +107,33 @@ describe('public comparison of two already-opened preview revisions', () => {
       expect(content).not.toEqual(original);
       changed = pack({ ...files, [mainRoutine]: content });
     }
-    const result = api.compareExplodedPreviews(await open(files), await open(changed));
-    expect(result.typed?.summary.totalChanges).toBe(0); expect(result.affectedRoutines).toEqual([]);
-    expect(result.source.status).toBe('different'); expect(result.coverage.typed).toBe('available');
+    const records = edit === 'manifest' ? [modified('manifest.json')] : dayFiles();
+    const result = api.compareExplodedPreviews(await open(files), await open(changed), records);
     expect(result.metadataFiles.map(file => file.path)).toEqual(['manifest.json']);
-    expect(result.projectFiles.map(file => file.path)).toEqual(edit === 'manifest' ? [] : [mainRoutine]);
+    expect(result.subjects.map(subject => subject.file.path)).toEqual(edit === 'manifest' ? [] : [mainRoutine]);
+    if (edit !== 'manifest') {
+      const subject = result.subjects[0];
+      expect(subject.state).toBe('source-only');
+      expect(subject.routines).toEqual([]);
+      expect(subject.source.status).toBe('different'); expect(subject.coverage.typed).toBe('available');
+    }
   });
 
   it('selects same-named program/AOI routines through original model/owner identity in diff traversal order', async () => {
     const previous = await open(owned('XIC(A)', 'XIC(B)', 'XIC(C)'));
     const current = await open(owned('XIO(A)', 'XIO(B)', 'XIO(C)'));
-    const result = api.compareExplodedPreviews(previous, current);
-    expect(result.affectedRoutines.map(focus => [focus.diff.name, focus.current!.owner.kind, focus.current!.owner.data.name]))
+    const result = api.compareExplodedPreviews(previous, current, [modified(path('A')), modified(path('B')), modified(skeleton)]);
+    const routines = result.subjects.flatMap(subject => subject.routines);
+    expect(routines.map(focus => [focus.diff.name, focus.current!.owner.kind, focus.current!.owner.data.name]))
       .toEqual([['Logic', 'program', 'One'], ['Logic', 'program', 'Two'], ['Logic', 'aoi', 'One']]);
-    const diffs = [...result.typed!.programs, ...result.typed!.aois].flatMap(owner => owner.routineDiffs ?? []);
-    for (const [index, focus] of result.affectedRoutines.entries()) {
+    const diffs = result.subjects.flatMap(subject => [...subject.typed!.programs, ...subject.typed!.aois].flatMap(owner => owner.routineDiffs ?? []));
+    for (const [index, focus] of routines.entries()) {
       expect(focus.diff).toBe(diffs[index]);
       assertFocus(previous, focus.previous!, focus.diff.oldRoutine); assertFocus(current, focus.current!, focus.diff.newRoutine);
     }
-    expect(current.resolveSource(result.affectedRoutines[0].current!.routine.sourcePath)[0].filePath).toBe(path('A'));
-    expect(current.resolveSource(result.affectedRoutines[1].current!.routine.sourcePath)[0].filePath).toBe(path('B'));
-    expect(current.resolveSource(result.affectedRoutines[2].current!.routine.sourcePath)[0].filePath).toBe(skeleton);
+    expect(current.resolveSource(routines[0].current!.routine.sourcePath)[0].filePath).toBe(path('A'));
+    expect(current.resolveSource(routines[1].current!.routine.sourcePath)[0].filePath).toBe(path('B'));
+    expect(current.resolveSource(routines[2].current!.routine.sourcePath)[0].filePath).toBe(skeleton);
   });
 
   it('uses sourcePath for origins when revision-local resource IDs and resource array order differ', async () => {
@@ -131,33 +141,46 @@ describe('public comparison of two already-opened preview revisions', () => {
     const document = original.parseResult.data!, ids = new Map(document.resources.map((resource, index) => [resource.id, `changed-${index}`]));
     const resources = document.resources.map(resource => ({ ...resource, id: ids.get(resource.id)!, ownerId: resource.ownerId && ids.get(resource.ownerId) })).reverse();
     const current = { ...original, parseResult: { ...original.parseResult, data: { ...document, resources } } };
-    const focus = api.compareExplodedPreviews(previous, current).affectedRoutines[0];
+    const focus = api.compareExplodedPreviews(previous, current, [modified(mainRoutine)]).subjects[0].routines[0];
     assertFocus(current, focus.current!, focus.diff.newRoutine);
     expect(focus.current!.routine.id).not.toBe(focus.current!.routine.sourcePath);
     expect(current.resolveSource(focus.current!.routine.sourcePath)[0].filePath).toBe(mainRoutine);
     expect(current.resolveSource(focus.current!.routine.id)).toEqual([]);
   });
 
-  it.each(['rename', 'move'])('keeps an unsupported routine %s as addition/removal with its own side selection', async edit => {
+  it.each(['rename', 'move'])('keeps original side ownership and explicit uncertainty for a routine %s', async edit => {
     const files = owned('XIC(A)', 'XIC(B)', 'XIC(C)'), changed = { ...files };
-    if (edit === 'rename') { delete changed[path('A')]; changed[path('A', 'Renamed')] = encode(routine('XIC(A)', 'Renamed')); }
-    else { delete changed[path('A')]; changed[path('B', 'Moved')] = encode(routine('XIC(A)', 'Logic')); }
+    const destination = edit === 'rename' ? path('A', 'Renamed') : path('B', 'Moved');
+    delete changed[path('A')];
+    changed[destination] = encode(routine('XIC(A)', edit === 'rename' ? 'Renamed' : 'Logic'));
     const previous = await open(files), current = await open(pack(changed));
-    const result = api.compareExplodedPreviews(previous, current), focus = result.affectedRoutines;
-    expect(focus.map(item => item.diff.kind).sort()).toEqual(['added', 'removed']);
-    for (const item of focus) {
-      if (item.diff.kind === 'added') { expect(item.previous).toBeUndefined(); assertFocus(current, item.current!, item.diff.newRoutine); }
-      else { expect(item.current).toBeUndefined(); assertFocus(previous, item.previous!, item.diff.oldRoutine); }
+    const result = api.compareExplodedPreviews(previous, current, [{ path: destination, oldPath: path('A'), status: 'renamed' }]);
+    const subject = result.subjects[0];
+    expect(subject.previous.path).toBe(path('A')); expect(subject.current.path).toBe(destination);
+    expect(previous.readRaw(subject.previous.path)).toEqual(files[path('A')]);
+    expect(current.readRaw(subject.current.path)).toEqual(changed[destination]);
+    if (edit === 'rename') {
+      expect(subject.routines.map(item => item.diff.kind).sort()).toEqual(['added', 'removed']);
+      for (const item of subject.routines) {
+        if (item.diff.kind === 'added') { expect(item.previous).toBeUndefined(); assertFocus(current, item.current!, item.diff.newRoutine); }
+        else { expect(item.current).toBeUndefined(); assertFocus(previous, item.previous!, item.diff.oldRoutine); }
+      }
+    } else {
+      // The destination already owns another Logic routine. A filename move
+      // cannot establish which same-name PLC entry is its counterpart.
+      expect(subject.coverage.limits.some(limit => limit.code === 'AMBIGUOUS_CORRESPONDENCE')).toBe(true);
+      expect(subject.entries.some(entry => entry.state === 'unavailable' && entry.current?.kind === 'routine')).toBe(true);
+      expect(current.ownersOf(destination).some(resource => resource.kind === 'routine' && resource.data.name === 'Logic')).toBe(true);
     }
   });
 
   it('retains a supported header edit and focus while a routine body becomes unavailable', async () => {
     const files = paired('previous'), changed = { ...files, [mainRoutine]: encode('<Routine Name="Test_DOW" Type="RLL"><Description>Changed</Description><ExternalContent><ExternalRoutineXml>opaque</ExternalRoutineXml></ExternalContent></Routine>') };
-    const previous = await open(files), current = await open(pack(changed)), result = api.compareExplodedPreviews(previous, current);
-    const focus = result.affectedRoutines[0];
+    const previous = await open(files), current = await open(pack(changed)), result = api.compareExplodedPreviews(previous, current, [modified(mainRoutine)]);
+    const subject = result.subjects[0], focus = subject.routines[0];
     expect(focus.diff).toMatchObject({ bodyComparison: 'unavailable', propertyChanges: [expect.objectContaining({ property: 'description' })] });
-    expect(focus.diff.rungDiffs).toBeUndefined(); expect(result.typed?.summary.rungs.removed).toBe(0);
-    expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision: 'current' }));
+    expect(focus.diff.rungDiffs).toBeUndefined();
+    expect(subject.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision: 'current' }));
     assertFocus(current, focus.current!, focus.diff.newRoutine);
     expect(new TextDecoder().decode(current.readRaw(mainRoutine))).toContain('opaque');
   });
@@ -176,10 +199,12 @@ describe('public comparison of two already-opened preview revisions', () => {
     expect(failed.ownersOf(skeleton).some(resource => resource.kind === 'controller')).toBe(true);
     if (failure !== 'unsupported directory') expect(failed.parseResult.data!.resources.some(resource => resource.kind === 'routine')).toBe(false);
     for (const [previous, current, side] of [[healthy, failed, 'current'], [failed, healthy, 'previous']] as const) {
-      const result = api.compareExplodedPreviews(previous, current);
-      expect(result.typed).toBeUndefined(); expect(result.affectedRoutines).toEqual([]);
-      expect(result.coverage).toMatchObject({ typed: 'unavailable', complete: false });
-      expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_REVISION', revision: side, message: expect.stringContaining(expectedPath) }));
+      const result = api.compareExplodedPreviews(previous, current, [modified(expectedPath)]);
+      const subject = result.subjects[0];
+      expect(subject.state).toBe('unavailable');
+      expect(subject.typed).toBeUndefined(); expect(subject.routines).toEqual([]);
+      expect(subject.coverage).toMatchObject({ typed: 'unavailable', complete: false });
+      expect(subject.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT' }));
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ path: expectedPath, revision: side }));
       expect(result.previous).toBe(previous); expect(result.current).toBe(current);
       const healthySide = side === 'current' ? result.previous : result.current;
@@ -199,7 +224,7 @@ describe('public comparison of two already-opened preview revisions', () => {
       vi.spyOn(globalThis.crypto.subtle, 'digest'), vi.spyOn(operations, 'createPreviewOperation')];
     try {
       const oldReads = oldSource.readBytes.mock.calls.length, newReads = newSource.readBytes.mock.calls.length;
-      api.compareExplodedPreviews(previous, current); api.compareExplodedPreviews(current, previous);
+      api.compareExplodedPreviews(previous, current, dayFiles()); api.compareExplodedPreviews(current, previous, dayFiles());
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
       expect(oldSource.readBytes).toHaveBeenCalledTimes(oldReads); expect(newSource.readBytes).toHaveBeenCalledTimes(newReads);
       expect(file.ordered).toBe(ordered); expect(file.sourceElements).toBe(headers);

@@ -80,7 +80,7 @@ describe('program parameter comparison', () => {
     expect(diff.summary.parameters.modified).toBe(1);
   });
 
-  it('reserves unchanged duplicate declarations before matching edited duplicates', () => {
+  it('reserves unique unchanged declarations and retains edited duplicates as uncertain', () => {
     const first = parameter('Value', { dataType: 'DINT' });
     const second = parameter('Value', { dataType: 'BOOL' });
     const changed = parameter('Value', { dataType: 'REAL' });
@@ -88,8 +88,10 @@ describe('program parameter comparison', () => {
     expect(diffControllers(original, controller([program({ parameters: [second, first] })]))
       .summary.parameters).toEqual({ added: 0, removed: 0, modified: 0 });
     const diff = diffControllers(original, controller([program({ parameters: [changed, first] })]));
-    expect(diff.programs[0].parameterDiffs?.[0]).toMatchObject({ oldParameter: second, newParameter: changed });
-    expect(diff.summary.parameters).toEqual({ added: 0, removed: 0, modified: 1 });
+    expect(diff.programs).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'parameters', owner: { kind: 'program', name: 'Main' },
+      key: 'Value', reason: 'duplicate-key', oldItems: [second], newItems: [changed] }]);
+    expect(diff.summary.parameters).toEqual({ added: 0, removed: 0, modified: 0 });
     expect(diffControllers(original, controller([program({ parameters: [first] })]))
       .summary.parameters.removed).toBe(1);
     expect(diffControllers(controller([program({ parameters: [first] })]), original)
@@ -220,12 +222,14 @@ describe('program properties and task assignment ownership', () => {
     ]);
   });
 
-  it('retains a changed declaration when either revision has ambiguous program names', () => {
+  it('retains ambiguous program declarations without inferring their task assignment edits', () => {
     const before = controller([program({ executingTaskName: 'A' }), program()], [task('A', ['Main'])]);
     const after = controller([program({ executingTaskName: 'B' }), program()], [task('B', ['Main'])]);
     const diff = diffControllers(before, after);
-    expect(diff.programs[0].propertyChanges).toEqual([
-      { property: 'executingTaskName', oldValue: 'A', newValue: 'B' },
-    ]);
+    expect(diff.programs).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'programs', key: 'Main', reason: 'duplicate-key',
+      oldItems: [before.programs[0]], newItems: [after.programs[0]] }]);
+    expect(diff.correspondence![0].oldItems[0]).toBe(before.programs[0]);
+    expect(diff.correspondence![0].newItems[0]).toBe(after.programs[0]);
   });
 });

@@ -21,6 +21,8 @@ import type {
   NormalizedDataType,
   NormalizedDataTypeMember,
   NormalizedAOI,
+  AOIParameter,
+  AOILocalTag,
   NormalizedModule,
   NormalizedRoutineType,
 } from '../types';
@@ -115,6 +117,8 @@ export interface RoutineDiff {
   routineType?: NormalizedRoutineType;
   /** Set by document-aware comparison when an exported body cannot be compared. */
   bodyComparison?: 'unavailable';
+  /** Separate source edit bodies. An absent label is distinct from an explicit Current label. */
+  editComparisons?: RoutineEditComparison[];
   /** For RLL routines: per-rung diffs. Only present when kind is 'modified'. */
   rungDiffs?: RungDiff[];
   /** Complete sequence alignment, including unchanged rungs and original source numbers. */
@@ -137,12 +141,38 @@ export interface RoutineDiff {
   };
 }
 
+export interface RoutineEditComparison {
+  onlineEditType?: string;
+  previousSourcePath?: string;
+  currentSourcePath?: string;
+  state: 'changed' | 'unchanged' | 'unavailable';
+  previous?: NormalizedRoutine;
+  current?: NormalizedRoutine;
+  diff?: RoutineDiff;
+}
+
+/** Retained Rockwell occurrences whose names do not establish unique counterparts. */
+export interface CorrespondenceIssue {
+  collection: string;
+  owner?: { kind: 'program' | 'aoi' | 'dataType'; name: string };
+  key?: string;
+  reason: 'duplicate-key' | 'missing-key';
+  oldItems: readonly (NormalizedTask | NormalizedProgram | NormalizedProgramParameter | NormalizedRoutine |
+    NormalizedTag | NormalizedProgramLocalTag | NormalizedDataType | NormalizedDataTypeMember | NormalizedAOI |
+    AOIParameter | AOILocalTag | NormalizedModule)[];
+  newItems: readonly (NormalizedTask | NormalizedProgram | NormalizedProgramParameter | NormalizedRoutine |
+    NormalizedTag | NormalizedProgramLocalTag | NormalizedDataType | NormalizedDataTypeMember | NormalizedAOI |
+    AOIParameter | AOILocalTag | NormalizedModule)[];
+}
+
 // ============================================================================
 // Program Diff
 // ============================================================================
 
 /** A diff entry for a single program. */
 export interface ProgramDiff {
+  /** This owner supplies context for a directly changed child file; its header is not a subject edit. */
+  contextOnly?: boolean;
   /** Program name (used as the match key). */
   name: string;
   /** The kind of change at the program level. */
@@ -246,6 +276,8 @@ export interface DataTypeDiff {
 
 /** A diff entry for an Add-On Instruction. */
 export interface AOIDiff {
+  /** This owner supplies context for a directly changed child file; its interface is not a subject edit. */
+  contextOnly?: boolean;
   /** AOI name (used as the match key). */
   name: string;
   /** The kind of change. */
@@ -302,6 +334,7 @@ export interface ModuleDiff {
  * This is the primary output of `diffControllers()`.
  */
 export interface L5XDiff {
+  correspondence?: CorrespondenceIssue[];
   /** Changes to controller-level metadata. */
   controllerInfo: ControllerInfoDiff;
   /** Program-level diffs (includes routine and program-tag diffs). */

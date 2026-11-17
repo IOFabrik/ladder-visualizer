@@ -10,11 +10,13 @@ it('links changed originals by exact routine ownership, including sidecars, with
   const revision = (owners: Record<string, PlcResource[]>) => ({ ownersOf: vi.fn(path => owners[path] ?? []) }) as unknown as ExplodedPreviewRevision;
   const previous = revision({ 'actual.xml': [oldRoutine], 'shared.xml': [oldRoutine, otherRoutine] });
   const current = revision({ 'body.st': [newRoutine], 'other.xml': [otherRoutine], 'shared.xml': [otherRoutine, newRoutine] });
-  const projectFiles = paths.map(path => ({ path, kind: 'modified', previous: { state: 'captured', sizeBytes: 1 }, current: { state: 'captured', sizeBytes: 1 } }));
-  const comparison = { previous, current, projectFiles } as unknown as ExplodedPreviewComparison;
+  const subjects = paths.map(path => ({ file: { path, status: 'modified' },
+    previous: { path, owners: previous.ownersOf(path) }, current: { path, owners: current.ownersOf(path) } }));
+  const comparison = { previous, current, subjects } as unknown as ExplodedPreviewComparison;
   const focused = { previous: { routine: oldRoutine }, current: { routine: newRoutine } } as AffectedPreviewRoutine;
-  expect(focusedPreviewFiles(comparison, focused)).toEqual([projectFiles[1], projectFiles[2], projectFiles[4]]);
+  vi.clearAllMocks();
+  expect(focusedPreviewFiles(comparison, focused)).toEqual([subjects[1], subjects[2], subjects[4]]);
   expect(focusedPreviewFiles(comparison, undefined)).toEqual([]);
-  expect(previous.ownersOf).toHaveBeenCalledWith('body.st');
-  expect(current.ownersOf).toHaveBeenCalledWith('body.st');
+  expect(previous.ownersOf).not.toHaveBeenCalled();
+  expect(current.ownersOf).not.toHaveBeenCalled();
 });

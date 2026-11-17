@@ -6,76 +6,97 @@
 
 /**
  * Match two arrays of entities by a key extractor function.
- * Returns added, removed, and matched (old+new) pairs.
+ * Retains established changes, matched pairs, and unresolved occurrences.
  */
 export interface MatchResult<T> {
   added: T[];
   removed: T[];
   matched: Array<{ oldItem: T; newItem: T }>;
+  uncertain: Array<{
+    key?: string;
+    reason: 'duplicate-key' | 'missing-key';
+    oldItems: T[];
+    newItems: T[];
+  }>;
 }
 
 /**
- * Match entities from two arrays using a string key function.
- * Preserves order from the new array for matched + added items.
- * Duplicate keys match one-to-one, reserving unchanged pairs before edited pairs.
+ * Match established names without assigning unresolved entities by position.
+ * Duplicate names require a unique unchanged source signature on both sides.
+ * Missing identities and unresolved duplicate groups retain every occurrence.
  */
 export function matchByKey<T>(
   oldItems: T[],
   newItems: T[],
-  keyFn: (item: T) => string,
+  keyFn: (item: T) => string | undefined | null,
 ): MatchResult<T> {
-  const oldMap = new Map<string, number[]>();
-  for (const [index, item] of oldItems.entries()) {
-    const key = keyFn(item);
-    const indices = oldMap.get(key) ?? [];
-    indices.push(index);
-    oldMap.set(key, indices);
-  }
-
-  const newMap = new Map<string, number[]>();
-  for (const [index, item] of newItems.entries()) {
-    const key = keyFn(item);
-    const indices = newMap.get(key) ?? [];
-    indices.push(index);
-    newMap.set(key, indices);
+  const oldMap = new Map<string, number[]>(), newMap = new Map<string, number[]>();
+  const missingOld: number[] = [], missingNew: number[] = [];
+  for (const [items, groups, missing] of [
+    [oldItems, oldMap, missingOld], [newItems, newMap, missingNew],
+  ] as const) {
+    for (const [index, item] of items.entries()) {
+      const key = keyFn(item);
+      if (typeof key !== 'string' || key === '') {
+        missing.push(index);
+        continue;
+      }
+      const indices = groups.get(key) ?? [];
+      indices.push(index);
+      groups.set(key, indices);
+    }
   }
 
   const matches = new Map<number, number>();
-  for (const [key, newIndices] of newMap) {
-    const candidates = oldMap.get(key) ?? [];
-    const pending: number[] = [];
-    for (const newIndex of newIndices) {
-      const exactIndex = candidates.length === 1 && newIndices.length === 1
-        ? 0
-        : candidates.findIndex((oldIndex) => sourceValuesEqual(oldItems[oldIndex], newItems[newIndex]));
-      if (exactIndex >= 0) {
-        matches.set(newIndex, candidates.splice(exactIndex, 1)[0]);
-      } else {
-        pending.push(newIndex);
-      }
+  const unresolvedOld = new Set(missingOld), unresolvedNew = new Set(missingNew);
+  const uncertain: MatchResult<T>['uncertain'] = [];
+  if (missingOld.length || missingNew.length) uncertain.push({
+    reason: 'missing-key', oldItems: missingOld.map(index => oldItems[index]),
+    newItems: missingNew.map(index => newItems[index]),
+  });
+  const signatures = (items: T[], indices: number[]) => {
+    const groups = new Map<string, number[]>();
+    for (const index of indices) {
+      const signature = sourceSignature(items[index]);
+      if (signature === undefined) continue;
+      const occurrences = groups.get(signature) ?? [];
+      occurrences.push(index);
+      groups.set(signature, occurrences);
     }
-    for (const newIndex of pending) {
-      const oldIndex = candidates.shift();
-      if (oldIndex !== undefined) matches.set(newIndex, oldIndex);
+    return groups;
+  };
+  for (const [key, newer] of newMap) {
+    const older = oldMap.get(key) ?? [];
+    if (!older.length) continue;
+    if (older.length === 1 && newer.length === 1) {
+      matches.set(newer[0], older[0]);
+      continue;
+    }
+    const oldSignatures = signatures(oldItems, older), newSignatures = signatures(newItems, newer);
+    for (const [signature, newIndices] of newSignatures) {
+      const oldIndices = oldSignatures.get(signature);
+      if (oldIndices?.length === 1 && newIndices.length === 1) matches.set(newIndices[0], oldIndices[0]);
+    }
+    const pairedOld = new Set(newer.map(index => matches.get(index)));
+    const pendingOld = older.filter(index => !pairedOld.has(index));
+    const pendingNew = newer.filter(index => !matches.has(index));
+    if (pendingOld.length && pendingNew.length) {
+      pendingOld.forEach(index => unresolvedOld.add(index));
+      pendingNew.forEach(index => unresolvedNew.add(index));
+      uncertain.push({ key, reason: 'duplicate-key',
+        oldItems: pendingOld.map(index => oldItems[index]), newItems: pendingNew.map(index => newItems[index]) });
     }
   }
 
-  const added: T[] = [];
-  const matched: Array<{ oldItem: T; newItem: T }> = [];
-
+  const added: T[] = [], matched: MatchResult<T>['matched'] = [];
   for (const [index, item] of newItems.entries()) {
     const oldIndex = matches.get(index);
-    if (oldIndex !== undefined) {
-      matched.push({ oldItem: oldItems[oldIndex], newItem: item });
-    } else {
-      added.push(item);
-    }
+    if (oldIndex !== undefined) matched.push({ oldItem: oldItems[oldIndex], newItem: item });
+    else if (!unresolvedNew.has(index)) added.push(item);
   }
-
-  const matchedOldIndices = new Set(matches.values());
-  const removed = oldItems.filter((_item, index) => !matchedOldIndices.has(index));
-
-  return { added, removed, matched };
+  const pairedOld = new Set(matches.values());
+  const removed = oldItems.filter((_item, index) => !pairedOld.has(index) && !unresolvedOld.has(index));
+  return { added, removed, matched, uncertain };
 }
 
 /**
@@ -121,14 +142,10 @@ function sortObjectKeys(_key: string, value: unknown): unknown {
   return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
 }
 
-/** Derived RLL metadata must never decide which duplicate source entity matches. */
-function sourceValuesEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  try {
-    return JSON.stringify(a, sourceObjectKeys) === JSON.stringify(b, sourceObjectKeys);
-  } catch {
-    return false;
-  }
+// Derived metadata must never establish duplicate source identity.
+function sourceSignature(value: unknown): string | undefined {
+  try { return JSON.stringify(value, sourceObjectKeys); }
+  catch { return undefined; }
 }
 
 function sourceObjectKeys(key: string, value: unknown): unknown {
@@ -136,8 +153,11 @@ function sourceObjectKeys(key: string, value: unknown): unknown {
   const record = value as Record<string, unknown>;
   const instruction = typeof record.mnemonic === 'string' && Array.isArray(record.operands);
   const rung = typeof record.raw === 'string' && Array.isArray(record.instructions) && Array.isArray(record.elements);
+  const moduleNode = typeof record.id === 'number' && typeof record.inhibited === 'boolean'
+    && Array.isArray(record.ports) && Array.isArray(record.connections);
   const source = Object.fromEntries(Object.entries(record).filter(([name]) =>
-    !(instruction && (name === 'binding' || name === 'category')) && !(rung && name === 'diagnostics')));
+    !(instruction && (name === 'binding' || name === 'category')) && !(rung && name === 'diagnostics')
+    && !(moduleNode && (name === 'id' || name === 'parentId' || name === 'category'))));
   return sortObjectKeys(key, source);
 }
 

@@ -289,11 +289,11 @@ describe('eager full-project file availability', () => {
     const previous = await openExplodedPreview(fixture({ ...healthy(), [brokenPath]: routine('Broken', 'OTE(Output);') }).source);
     const current = await openExplodedPreview(fixture({ ...healthy(), [brokenPath]: '<Routine Name="Broken" Type="RLL"><RLLContent>' }).source);
     expectHealthy(current);
-    const comparison = compareExplodedPreviews(previous, current);
+    const comparison = compareExplodedPreviews(previous, current, [{ path: brokenPath, status: 'modified' }]).subjects[0];
     expect(comparison.typed).toBeUndefined();
     expect(comparison.coverage.typed).toBe('unavailable');
-    expect(comparison.projectFiles).toContainEqual(expect.objectContaining({ path: brokenPath, kind: 'modified' }));
-    expect(comparison.affectedRoutines).toEqual([]);
+    expect(comparison.file).toEqual({ path: brokenPath, status: 'modified' });
+    expect(comparison.routines).toEqual([]);
   });
 
   it.each(['invalid manifest', 'hash mismatch', 'unsafe path', 'resource limit', 'unsafe XML entity'] as const)('preserves whole-project rejection for %s', async kind => {

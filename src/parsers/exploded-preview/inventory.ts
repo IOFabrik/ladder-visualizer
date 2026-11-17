@@ -212,6 +212,12 @@ export interface PreviewIntegrity {
   readonly diagnostics: readonly PreviewDiagnostic[];
 }
 
+/** The manifest/inventory is accepted even when some declared bytes are locally unavailable. */
+export function hasTrustedPreviewInventory(integrity: PreviewIntegrity): boolean {
+  return !!integrity.manifest && integrity.diagnostics.every(issue =>
+    ['PREVIEW_READ_FAILED', 'UNREADABLE_PREVIEW_ENTRY', 'MISSING_PREVIEW_ENTRY'].includes(issue.code));
+}
+
 function freezeDiagnostics(diagnostics: PreviewDiagnostic[]): readonly PreviewDiagnostic[] {
   return Object.freeze(diagnostics.sort((left, right) =>
     comparePaths(left.path, right.path) || comparePaths(left.code, right.code)).map(item => Object.freeze(item)));

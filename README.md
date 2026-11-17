@@ -296,38 +296,57 @@ elements exist in the `.st` file. Original descriptor attributes still resolve t
 their XML file. The demo's **Open original ST** opens the selected revision's
 sidecar separately from **Open original XML**.
 
-Compare an explicit pair of opened revisions synchronously, including revisions
-with different source ACD digests:
+Compare two complete opened revisions synchronously. Supply the physical file
+records captured by your Git adapter, including original paths for renames and
+copies:
 
 ```ts
-import { compareExplodedPreviews, type ExplodedPreviewRevision } from 'ladder-visualizer';
+import {
+	compareExplodedPreviews,
+	type ExplodedPreviewRevision,
+	type GitPreviewFileChange,
+} from 'ladder-visualizer';
 
-function comparePair(previous: ExplodedPreviewRevision, current: ExplodedPreviewRevision) {
-  const comparison = compareExplodedPreviews(previous, current);
-  const affected = comparison.affectedRoutines[0];
-  const selection = affected?.current ?? affected?.previous;
-  const revision = affected?.current ? comparison.current : comparison.previous;
-  const origin = selection && revision.resolveSource(selection.routine.sourcePath)[0];
-  const original = origin && revision.readRaw(origin.filePath);
-  return { comparison, original };
+function comparePair(
+	previous: ExplodedPreviewRevision,
+	current: ExplodedPreviewRevision,
+	gitFiles: readonly GitPreviewFileChange[],
+) {
+	const comparison = compareExplodedPreviews(previous, current, gitFiles);
+	const subject = comparison.subjects[0];
+	const affected = subject?.routines[0];
+	const selection = affected?.current ?? affected?.previous;
+	const revision = affected?.current ? comparison.current : comparison.previous;
+	const origin = selection && revision.resolveSource(selection.routine.sourcePath)[0];
+	const original = origin && revision.readRaw(origin.filePath);
+	return { comparison, subject, original };
 }
 ```
 
-`typed` and `coverage` describe supported normalized changes. `projectFiles`
-compares original bytes independently, while `metadataFiles` contains
-`manifest.json`, `export-options.yaml` and `.gitattributes` changes. BOMs, line
-endings and packaging edits can change bytes with zero typed changes.
-`source.fidelity` is `bytes`; unavailable
-inventory evidence is explicit in `unavailable` and side-tagged `diagnostics`.
-Physical path matching across revisions is case-sensitive.
+`subjects` follows the supplied file records. Each subject retains both physical
+paths, captured evidence, owning resources, supported `typed` changes, and
+`coverage`. Its `routines` retain the original owner and routine resources from
+each revision. Complete revision context does not add unchanged dependency files
+to the subject list. Resolve an origin through the same revision that owns its
+resource.
 
-`affectedRoutines` retains each RoutineDiff and its original program/AOI owner and
-routine resources on the available sides, in diff traversal order. Resolve its
-`routine.sourcePath` through that same revision to open the original XML. Failed
-opens remain unavailable for typed comparison; their readable originals and the
-healthy revision remain accessible. Comparison never reparses either side, and
-`coverage.complete` remains false: these results do not certify whole-project
-equivalence or Studio importability.
+A subject's `state` is `changed`, `source-only`, `unchanged`, or `unavailable`.
+Original bytes determine `source.status` independently of typed changes;
+`source.fidelity` is `bytes`. Formatting, BOMs, and line endings can produce a
+`source-only` subject. Unavailable interpretation retains readable originals.
+Uncertain counterparts remain distinct rather than establishing an addition or
+removal. Physical paths are case-sensitive.
+
+`metadataFiles` contains supplied `manifest.json` and `.gitattributes` records.
+They stay outside PLC subjects. Export options remain ordinary file subjects.
+The library reads manifests internally to verify complete captures. The
+[folder example](examples/exploded-preview.ts) uses the public `diffPreviewFiles`
+byte API to derive illustrative folder subjects. Those observations are not Git
+records and do not replace an application's Git adapter.
+
+Comparison performs no I/O and does not reopen either revision.
+`coverage.complete` remains false. Supported comparisons do not certify
+whole-project equivalence or Studio importability.
 
 ## L5X input safety
 
