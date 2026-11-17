@@ -409,14 +409,15 @@ enables the built-in dark-mode variables.
 `diffControllers` compares supported normalized fields, including task settings,
 ordered program schedules, program metadata, scoped parameters and local tags.
 Use `diffDocuments` when original L5X source must remain inspectable alongside
-typed results. Source status and typed counts are independent, and zero typed
-changes does not establish project equivalence. See the
+typed results. Source status and typed records are independent. An empty supported
+diff does not establish project equivalence. See the
 [document comparison contract](docs/document-comparison.md) for availability,
-matching, counts and export-evidence limits.
+matching, inspectable details and export-evidence limits.
 
 The [approved eager comparison design](docs/document-comparison.md#approved-comparison-design-pending-implementation)
-is pending implementation under IOFabrik #225 and library #199, #200, and #201.
-The current examples and selected-preview APIs above retain their shipped contracts.
+tracks the library's eager reader, scoped records and shared presentation alongside
+remaining IOFabrik #225 application integration and qualification. Selected-preview
+APIs remain separate full-file browsing tools.
 
 Run `npm run dev` and open `/preview/comparison.html` to inspect the initial
 task, program and parameter Inspector components, source-only and mixed changes,

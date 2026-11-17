@@ -135,7 +135,8 @@ function highlightLine(line: string, initialBlockEnd?: '*)' | '*/'): Highlighted
       let str = quote;
       i++;
       while (i < line.length && line[i] !== quote) {
-        if (line[i] === '\\' && i + 1 < line.length) {
+        // Logix uses dollar escapes for embedded quotes and literal dollars.
+        if (line[i] === '$' && i + 1 < line.length) {
           str += line[i] + line[i + 1];
           i += 2;
         } else {

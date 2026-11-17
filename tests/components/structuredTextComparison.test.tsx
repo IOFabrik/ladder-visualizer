@@ -70,6 +70,34 @@ describe('public Structured Text comparison', () => {
     expect([...sideCode(root, 'previous', 2).querySelectorAll('.st-keyword')].map(span => span.textContent)).toEqual(['IF', 'THEN']);
   });
 
+  it.each([
+    "'It$'s /* literal text'",
+    "'It$'s (* literal text'",
+    "'Price $$$'quoted /* literal text'",
+    "'Hex $27 /* literal text'",
+  ])('keeps Logix escapes inside the exact string token %s', literal => {
+    const source = lines(`Message := ${literal};`, 'IF Ready THEN');
+    const root = render(source, source);
+    for (const side of ['previous', 'current'] as const) {
+      const first = sideCode(root, side, 0), next = sideCode(root, side, 1);
+      expect(first.textContent).toBe(source[0].text);
+      expect(first.querySelector('.st-string')?.textContent).toBe(literal);
+      expect(first.querySelector('.st-comment')).toBeNull();
+      expect(next.querySelector('.st-comment')).toBeNull();
+      expect([...next.querySelectorAll('.st-keyword')].map(span => span.textContent)).toEqual(['IF', 'THEN']);
+    }
+  });
+
+  it.each(["Message := 'Price $$'; /* actual comment", "Path := 'C:\\'; /* actual comment"])(
+    'closes a Logix string before the actual comment in %s', text => {
+      const source = lines(text, 'still comment */ IF Ready THEN');
+      const root = render(source, source);
+      expect(sideCode(root, 'previous', 0).querySelector('.st-comment')?.textContent).toBe('/* actual comment');
+      expect(sideCode(root, 'previous', 1).querySelector('.st-comment')?.textContent).toBe('still comment */');
+      expect([...sideCode(root, 'previous', 1).querySelectorAll('.st-keyword')].map(span => span.textContent)).toEqual(['IF', 'THEN']);
+    },
+  );
+
   it('retains blank lines, tabs, spaces and the final empty line without inserting source characters', () => {
     const previous = [{ number: 10, text: '\tIF  Ready THEN' }, { number: 11, text: '' }, { number: 12, text: '  END_IF;' }, { number: 13, text: '' }];
     const current = previous.slice(0, -1);

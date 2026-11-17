@@ -9,8 +9,9 @@ test('selects typed task, program and parameter details without hiding Raw', asy
   await expect(attributes.getByRole('row').filter({ hasText: 'FutureSetting' })).toContainText('added');
   await expect(page.getByRole('table', { name: 'scheduledProgramNames' })).toContainText('PeriodicProgramB');
   const navigator = page.getByRole('navigation', { name: 'Changed entries' });
-  await expect(navigator.getByRole('img', { name: '1 changed tasks' })).toHaveText('1');
-  await expect(navigator.getByRole('img', { name: '1 changed programs' })).toHaveText('1');
+  await expect(navigator.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await expect(navigator.getByRole('heading', { name: 'Programs', exact: true })).toBeVisible();
+  await expect(navigator.getByRole('img')).toHaveCount(0);
   await navigator.getByRole('button', { name: 'Program ProgramParamsV35 modified' }).click();
   await expect(page.getByRole('table', { name: 'Property comparison' })).toContainText('disabled');
   await expect(attributes.getByRole('row').filter({ hasText: 'Disabled' })).toContainText('modified');
@@ -22,7 +23,7 @@ test('selects typed task, program and parameter details without hiding Raw', asy
   await expect(page.locator('main')).toHaveClass(/ladder-visualizer-dark/);
 });
 
-test('shows different source and hides zero typed badges for a source-only edit', async ({ page }) => {
+test('shows source-only evidence without comparison count badges', async ({ page }) => {
   await page.goto('/preview/comparison.html');
   await page.getByRole('combobox', { name: 'Example' }).selectOption('source');
   await expect(page.getByRole('region', { name: 'Comparison status' })).toContainText('Original source different');

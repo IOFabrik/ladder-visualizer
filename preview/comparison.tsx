@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  AttributeTable, ChangeCountBadge, ComparisonPropertyGrid, ComparisonSequence, diffDocuments, findSourceElement,
+  AttributeTable, ComparisonPropertyGrid, ComparisonSequence, diffDocuments, findSourceElement,
   type ChangeKind, type ComparisonPropertyRow, type DocumentRevision, type DocumentRevisionInput,
 } from '../src';
 import '../src/styles/index.css';
@@ -111,7 +111,7 @@ function Preview() {
     <div className="comparison-workspace">
       <nav aria-label="Changed entries">
         {groups.map(group => <section key={group.title}>
-          <h2>{group.title} <ChangeCountBadge count={group.entries.length} label={`changed ${group.title.toLowerCase()}`} /></h2>
+          <h2>{group.title}</h2>
           {group.entries.map(entry => <button key={entry.id} type="button" aria-pressed={entry.id === selected?.id}
             onClick={() => setSelectedId(entry.id)}>{entry.title}<small>{entry.kind}</small></button>)}
         </section>)}
