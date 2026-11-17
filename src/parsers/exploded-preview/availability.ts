@@ -10,41 +10,96 @@ export interface PreviewFileAvailability {
   readonly diagnostics: readonly PreviewDiagnostic[];
 }
 
-export function previewFileAvailability(snapshot: PreviewSnapshot, integrity: PreviewIntegrity, layout: PreviewLayout,
-  result: ParseResult<PlcDocument>, lookup: PlcSourceLookup, diagnostics: readonly PreviewDiagnostic[]): readonly PreviewFileAvailability[] {
+function pathsOf(snapshot: PreviewSnapshot, integrity: PreviewIntegrity): string[] {
   const paths = new Set(snapshot.entries.map(entry => entry.path));
   for (const entry of integrity.manifest?.files ?? []) {
     const path = canonicalPreviewPath(entry.path);
     if (path) paths.add(path);
   }
-  const document = result.data;
-  const controller = document?.resources.find(resource => resource.kind === 'controller');
-  const unresolved = new Set(controller?.kind === 'controller'
-    ? controller.data.dataTypeCatalog?.filter(type => type.resolution === 'Unresolved' || type.resolution === 'Conflict').map(type => type.name) : []);
-  return Object.freeze([...paths].sort().map(path => {
-    const notices = diagnostics.filter(issue => issue.path === path);
-    const owners = lookup.ownersOf(path);
-    const role = layout.entries.find(entry => entry.path === path)?.role;
-    const unavailable = !result.success || snapshot.readRaw(path) === undefined || role === 'unsupported'
-      || !['manifest', 'attributes', 'options'].includes(role ?? '') && !owners.length;
-    if (unavailable && !notices.length) notices.push({ code: 'PREVIEW_CONTEXT_UNAVAILABLE', path,
-      message: 'This file cannot be interpreted with the available controller and owner context. Use Raw to inspect readable originals.' });
-    for (const resource of owners) {
-      if (resource.kind === 'routine') {
-        if (!['RLL', 'ST', 'FBD'].includes(resource.data.type)) notices.push({ code: 'PREVIEW_RAW_ROUTINE_CONTENT', path,
-          message: `Routine ${resource.data.name} has ${resource.data.type} content that requires Raw inspection.` });
-        for (const issue of resource.data.fbd?.diagnostics ?? []) notices.push({ code: issue.code, path, message: issue.message });
+  return [...paths].sort();
+}
+
+function fileAvailability(path: string, unavailable: boolean, notices: readonly PreviewDiagnostic[]): PreviewFileAvailability {
+  const unique = [...new Map(notices.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()];
+  if (unavailable && !unique.length) unique.push({ code: 'PREVIEW_CONTEXT_UNAVAILABLE', path,
+    message: 'This file cannot be interpreted with the available controller and owner context. Use Raw to inspect readable originals.' });
+  return Object.freeze({ path, state: unavailable ? 'unavailable' : unique.length ? 'partial' : 'available',
+    diagnostics: Object.freeze(unique.map(issue => Object.freeze(issue))) });
+}
+
+/** Terminal failures retain a bounded inventory and raw bytes without doing more interpretation work. */
+export function unavailablePreviewFiles(snapshot: PreviewSnapshot, integrity: PreviewIntegrity,
+  diagnostics: readonly PreviewDiagnostic[]): readonly PreviewFileAvailability[] {
+  const notices = new Map<string, PreviewDiagnostic[]>();
+  for (const issue of diagnostics) {
+    const items = notices.get(issue.path) ?? [];
+    items.push(issue); notices.set(issue.path, items);
+  }
+  return Object.freeze(pathsOf(snapshot, integrity).map(path => fileAvailability(path, true,
+    [...notices.get(path) ?? [], ...notices.get('') ?? []])));
+}
+
+export function previewFileAvailability(snapshot: PreviewSnapshot, integrity: PreviewIntegrity, layout: PreviewLayout,
+  result: ParseResult<PlcDocument>, lookup: PlcSourceLookup, diagnostics: readonly PreviewDiagnostic[]): readonly PreviewFileAvailability[] {
+  const check = (path?: string) => snapshot.operation.check(path);
+  check();
+  const paths = pathsOf(snapshot, integrity), knownPaths = new Set(paths);
+  const roles = new Map(layout.entries.map(entry => [entry.path, entry.role]));
+  const notices = new Map<string, PreviewDiagnostic[]>();
+  const add = (issue: PreviewDiagnostic) => {
+    check(issue.path);
+    const items = notices.get(issue.path) ?? [];
+    items.push(issue); notices.set(issue.path, items);
+  };
+  for (const issue of diagnostics) add(issue);
+  for (const warning of result.warnings ?? []) {
+    check();
+    let location = warning.location?.path ?? '';
+    while (location) {
+      check();
+      const physical = knownPaths.has(location) ? [location] : lookup.resolveSource(location).map(origin => origin.filePath);
+      if (physical.length) {
+        for (const path of new Set(physical)) add({ code: warning.code ?? 'PARTIAL_PREVIEW_CONTENT', path, message: warning.message });
+        break;
       }
-      if (resource.kind === 'tag' && unresolved.has(resource.data.dataType)) notices.push({ code: 'PREVIEW_MISSING_TYPE_DEFINITION', path,
+      const parent = location.lastIndexOf('/');
+      location = parent > 0 ? location.slice(0, parent) : '';
+    }
+  }
+  // Resolve every preserved fragment once, rather than once for every physical file.
+  for (const fragment of result.data?.fragments ?? []) {
+    check();
+    if (fragment.reason === 'source-representation') continue;
+    for (const origin of lookup.resolveSource(fragment.path)) add({ code: 'PREVIEW_PRESERVED_CONTENT', path: origin.filePath,
+      message: fragment.reason === 'protected' ? 'Protected content is retained for Raw inspection.' : 'Unmodeled source content is retained for Raw inspection.' });
+  }
+  const controller = result.data?.resources.find(resource => resource.kind === 'controller');
+  const unresolved = new Set<string>();
+  if (controller?.kind === 'controller') for (const type of controller.data.dataTypeCatalog ?? []) {
+    check();
+    if (type.resolution === 'Unresolved' || type.resolution === 'Conflict') unresolved.add(type.name);
+  }
+  const files = paths.map(path => {
+    check(path);
+    const owners = lookup.ownersOf(path), role = roles.get(path);
+    const unavailable = !result.success || snapshot.getEntry(path)?.state !== 'captured' || role === 'unsupported'
+      || !['manifest', 'attributes', 'options'].includes(role ?? '') && !owners.length;
+    for (const resource of owners) {
+      check(path);
+      if (resource.kind === 'routine') {
+        if (!['RLL', 'ST', 'FBD'].includes(resource.data.type)) add({ code: 'PREVIEW_RAW_ROUTINE_CONTENT', path,
+          message: `Routine ${resource.data.name} has ${resource.data.type} content that requires Raw inspection.` });
+        for (const issue of resource.data.fbd?.diagnostics ?? []) add({ code: issue.code, path, message: issue.message });
+        for (const rung of resource.data.rungs) {
+          check(path);
+          for (const issue of rung.diagnostics ?? []) add({ code: issue.code, path, message: issue.message });
+        }
+      }
+      if (resource.kind === 'tag' && unresolved.has(resource.data.dataType)) add({ code: 'PREVIEW_MISSING_TYPE_DEFINITION', path,
         message: `The definition of ${resource.data.dataType} is unavailable. Supported tag fields remain inspectable.` });
     }
-    for (const fragment of document?.fragments ?? []) {
-      if (fragment.reason === 'source-representation') continue;
-      if (lookup.resolveSource(fragment.path).some(origin => origin.filePath === path)) notices.push({ code: 'PREVIEW_PRESERVED_CONTENT', path,
-        message: fragment.reason === 'protected' ? 'Protected content is retained for Raw inspection.' : 'Unmodeled source content is retained for Raw inspection.' });
-    }
-    const unique = [...new Map(notices.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()];
-    return Object.freeze({ path, state: unavailable ? 'unavailable' as const : unique.length ? 'partial' as const : 'available' as const,
-      diagnostics: Object.freeze(unique.map(issue => Object.freeze(issue))) });
-  }));
+    return fileAvailability(path, unavailable, notices.get(path) ?? []);
+  });
+  check();
+  return Object.freeze(files);
 }

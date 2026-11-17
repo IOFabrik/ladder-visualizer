@@ -16,10 +16,10 @@ const optionsPath = `${root}/export-options.yaml`;
 const options = 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n';
 const encode = (value: string) => new TextEncoder().encode(value);
 const modulePath = (stem: string) => `${root}/Modules/${stem}.xml`;
-async function open(modules: Record<string, string>, inline = '', reverse = false, omitParent = false) {
+async function open(modules: Record<string, string>, inline = '', reverse = false, omitParent = false, healthy = false) {
   const files = {
     [optionsPath]: options,
-    [skeletonPath]: `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Fixture" TargetType="Controller"><Controller Name="Fixture">${omitParent ? '' : `<Modules>${inline}</Modules>`}</Controller></RSLogix5000Content>`,
+    [skeletonPath]: `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Fixture" TargetType="Controller"><Controller Name="Fixture">${healthy ? '<Tags><Tag Name="Healthy"/></Tags>' : ''}${omitParent ? '' : `<Modules>${inline}</Modules>`}</Controller></RSLogix5000Content>`,
     ...Object.fromEntries(Object.entries(modules).map(([stem, xml]) => [modulePath(stem), xml])),
   };
   const entries = Object.entries(files).map(([path, text]) => ({ path, sizeBytes: encode(text).byteLength }));
@@ -32,6 +32,16 @@ function orderedModules(result: ReturnType<typeof readController>): OrderedXmlNo
 const attributes = (node: OrderedXmlNode) => node[':@'] as XmlNode ?? {};
 const markers = (result: ReturnType<typeof readController>) => orderedModules(result).map(node => attributes(node)['@_Marker']);
 const members = (value: unknown) => value === undefined ? [] : Array.isArray(value) ? value : [value];
+
+const openWithHealthySibling = (modules: Record<string, string>, inline = '', reverse = false, omitParent = false) =>
+  open(modules, inline, reverse, omitParent, true);
+function expectHealthyController(result: ReturnType<typeof readController>) {
+  expect(result.available).toBe(true);
+  expect((result.controller!.grouped.Tags as XmlNode).Tag).toMatchObject({ '@_Name': 'Healthy' });
+  const tags = result.controller!.ordered.find(node => 'Tags' in node)!.Tags as OrderedXmlNode[];
+  const healthy = tags.find(node => 'Tag' in node)!;
+  expect(result.origins.get(healthy)).toMatchObject({ path: skeletonPath });
+}
 
 describe('producer-compatible detached module ordering', () => {
   it('visits root, child, then grandchild despite their reverse stem order, retaining subtree and source identity', async () => {
@@ -171,8 +181,11 @@ describe('producer-compatible detached module ordering', () => {
 
   it.each(['<Module Name ParentModule="Root"/>', '<Module Name="Root&#0;Part"/>', '<Module Name="Root&#x110000;Part"/>'])
     ('diagnoses module graph attributes that cannot be interpreted safely', async original => {
-      const { result, snapshot } = await open({ invalid: original });
-      expect(result.available).toBe(false);
+      const { result, snapshot } = await openWithHealthySibling({ healthy: '<Module Name="Healthy" ParentModule="Healthy" Marker="healthy"/>', invalid: original });
+      expectHealthyController(result);
+      expect(markers(result)).toEqual(['healthy']);
+      expect(result.origins.get(orderedModules(result)[0])?.path).toBe(modulePath('healthy'));
+      expect(result.files.has(modulePath('invalid'))).toBe(false);
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: modulePath('invalid') }));
       expect(snapshot.readRaw(modulePath('invalid'))).toEqual(encode(original));
     });
@@ -181,8 +194,11 @@ describe('producer-compatible detached module ordering', () => {
     ['\u0000', '\u0001', '\u0008', '\u000b', '\u000c', '\u001f', '\uFFFE', '\uFFFF', '<'].map(value => [attribute, value])))
     ('rejects invalid literal XML characters in %s while retaining the physical bytes', async (attribute, value) => {
       const original = `<Module ${attribute}="Before${value}After"/>`;
-      const { result, snapshot } = await open({ invalid: original });
-      expect(result.available).toBe(false);
+      const { result, snapshot } = await openWithHealthySibling({ healthy: '<Module Name="Healthy" ParentModule="Healthy" Marker="healthy"/>', invalid: original });
+      expectHealthyController(result);
+      expect(markers(result)).toEqual(['healthy']);
+      expect(result.origins.get(orderedModules(result)[0])?.path).toBe(modulePath('healthy'));
+      expect(result.files.has(modulePath('invalid'))).toBe(false);
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: modulePath('invalid') }));
       expect(snapshot.readRaw(modulePath('invalid'))).toEqual(encode(original));
     });
@@ -269,10 +285,10 @@ describe('producer-compatible detached module ordering', () => {
     expect((result.controller!.grouped.Modules as XmlNode).__toString).toBe(result.files.get(modulePath('z-future'))!.xml.__toString);
   });
 
-  it('makes a cycle unavailable with each participating physical path and retains raw originals', async () => {
+  it('keeps cyclic modules unavailable while retaining healthy controller data and raw originals', async () => {
     const modules = { a: '<Module Name="A" ParentModule="B"/>', b: '<Module Name="B" ParentModule="A"/>' };
-    const { snapshot, result } = await open(modules);
-    expect(result.available).toBe(false);
+    const { snapshot, result } = await openWithHealthySibling(modules);
+    expectHealthyController(result);
     for (const stem of ['a', 'b'] as const) {
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'PREVIEW_MODULE_CYCLE', path: modulePath(stem) }));
       expect(snapshot.readRaw(modulePath(stem))).toEqual(encode(modules[stem]));
@@ -281,8 +297,8 @@ describe('producer-compatible detached module ordering', () => {
   });
 
   it('diagnoses detached modules when the skeleton has no Modules parent', async () => {
-    const { result } = await open({ a: '<Module Name="A"/>' }, '', false, true);
-    expect(result.available).toBe(false);
+    const { result } = await openWithHealthySibling({ a: '<Module Name="A"/>' }, '', false, true);
+    expectHealthyController(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path: modulePath('a') }));
   });
 });

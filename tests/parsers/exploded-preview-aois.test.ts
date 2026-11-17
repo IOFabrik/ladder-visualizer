@@ -27,6 +27,24 @@ function source(files: Record<string, string>, reverse = false) {
 const comparable = (result: ParseResult<PlcDocument>) => ({ success: result.success, status: result.status,
   warnings: result.warnings?.map(warning => warning.code), data: result.data });
 
+const healthyProgramPath = `${root}/Programs/HealthySibling/HealthySibling.xml`;
+const healthyRoutinePath = `${root}/Programs/HealthySibling/Routines/Logic.xml`;
+const healthyFiles = {
+  [healthyProgramPath]: '<Program Name="HealthySibling" MainRoutineName="Logic"><Routines/></Program>',
+  [healthyRoutinePath]: logic('NOP();'),
+};
+function expectHealthyProgram(revision: Awaited<ReturnType<typeof openExplodedPreview>>) {
+  expect(revision.parseResult.success).toBe(true);
+  expect(revision.parseResult.status).toBe('partial');
+  const resources = revision.parseResult.data!.resources;
+  const program = resources.find(resource => resource.kind === 'program' && resource.data.name === 'HealthySibling')!;
+  expect(program).toBeDefined();
+  const routine = resources.find(resource => resource.kind === 'routine' && resource.ownerId === program.id)!;
+  expect(routine.data).toMatchObject({ name: 'Logic' });
+  expect(revision.resolveSource(routine.sourcePath).map(origin => origin.filePath)).toEqual([healthyRoutinePath]);
+  expect(revision.ownersOf(healthyRoutinePath).some(resource => resource.id === routine.id)).toBe(true);
+}
+
 describe('public exploded AOI owner assembly', () => {
   it('attaches three same-named Logic routines to the program and two distinct AOIs with independent origins', async () => {
     const program = `${root}/Programs/P/P.xml`, programRoutine = `${root}/Programs/P/Routines/Logic.xml`;
@@ -168,9 +186,9 @@ describe('public exploded AOI owner assembly', () => {
     { files: { [descriptor('A', 'Other')]: owner('Other'), [routine('A')]: logic('NOP();') }, code: 'UNEXPECTED_PREVIEW_AOI_DESCRIPTOR', path: descriptor('A', 'Other') },
     { files: { [descriptor('A')]: owner('A'), [`${dir('a')}/Routines/Logic.xml`]: logic('NOP();') }, code: 'AMBIGUOUS_PREVIEW_AOI_DIRECTORY', path: descriptor('A') },
   ])('diagnoses owner failure $code and keeps captured originals', async test => {
-    const revision = await openExplodedPreview(source(test.files));
+    const revision = await openExplodedPreview(source({ ...healthyFiles, ...test.files }));
     expect(revision.integrity.status).toBe('valid');
-    expect(revision.parseResult.success).toBe(false);
+    expectHealthyProgram(revision);
     expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: test.code, path: test.path }));
     for (const [path, xml] of Object.entries(test.files)) expect(revision.readRaw(path)).toEqual(encode(xml));
     expect(revision.ownersOf(Object.keys(test.files)[0])).toEqual([]);
@@ -179,8 +197,8 @@ describe('public exploded AOI owner assembly', () => {
   it.each(['<AddOnInstructionDefinition Name="A"/>', '<AddOnInstructionDefinition Name="A"><Routines/><Routines/></AddOnInstructionDefinition>', '<EncodedData Name="A">protected</EncodedData>'])
     ('rejects owned XML without an unambiguous Routines attachment', async xml => {
       const path = routine('A');
-      const revision = await openExplodedPreview(source({ [descriptor('A')]: xml, [path]: logic('NOP();') }));
-      expect(revision.parseResult.success).toBe(false);
+      const revision = await openExplodedPreview(source({ ...healthyFiles, [descriptor('A')]: xml, [path]: logic('NOP();') }));
+      expectHealthyProgram(revision);
       expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path }));
       expect(revision.readRaw(path)).toEqual(encode(logic('NOP();')));
     });

@@ -12,7 +12,7 @@ import { readController, type PreviewController } from './v2/controller';
 import { classifyPreviewLayout, type PreviewLayout } from './v2/layout';
 import type { PreviewFileOrigin } from './v2/shared/read-xml-collection';
 import { createPreviewSourceLookup, emptySourceLookup } from './source-lookup';
-import { previewFileAvailability, type PreviewFileAvailability } from './availability';
+import { previewFileAvailability, unavailablePreviewFiles, type PreviewFileAvailability } from './availability';
 
 export type { PreviewFileAvailability } from './availability';
 
@@ -88,16 +88,29 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
         path: origins?.get((error.location?.path ?? '').replace(/\/@[^/]+$/, ''))?.path
           ?? layout.entries.find(entry => entry.role === 'skeleton')?.path ?? '', message: error.message });
     }
-    const issues = Object.freeze([...new Map(diagnostics.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()]
+    const freezeIssues = (items: readonly PreviewDiagnostic[]) => Object.freeze([...new Map(items.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()]
       .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
       .map(issue => Object.freeze(issue)));
+    let issues = freezeIssues(diagnostics);
     if (snapshot.operation.failure || !parseResult) parseResult = createFailureResult(issues.map(issue =>
       createParseError(issue.message, { code: issue.code, location: { path: issue.path } })));
     if (parseResult.success && issues.length) parseResult = { ...parseResult, status: 'partial', warnings: [
       ...parseResult.warnings ?? [], ...issues.map(issue => ({ code: issue.code, message: issue.message, location: { path: issue.path } })),
     ] };
+    let availability: readonly PreviewFileAvailability[];
+    try {
+      availability = parseResult.success ? previewFileAvailability(snapshot, integrity, layout, parseResult, lookup, issues)
+        : unavailablePreviewFiles(snapshot, integrity, issues);
+    } catch (error) {
+      if (!(error instanceof PreviewOperationError)) throw error;
+      issues = freezeIssues([...issues, { code: error.issue.code ?? 'PREVIEW_OPERATION_FAILED',
+        path: error.issue.location?.path ?? '', message: error.issue.message }]);
+      parseResult = createFailureResult(issues.map(issue => createParseError(issue.message,
+        { code: issue.code, location: { path: issue.path } })));
+      lookup = emptySourceLookup;
+      availability = unavailablePreviewFiles(snapshot, integrity, issues);
+    }
     parseResult = { ...parseResult, parseTimeMs: performance.now() - started };
-    const availability = previewFileAvailability(snapshot, integrity, layout, parseResult, lookup, issues);
     const revision = Object.freeze({ format: 'exploded-preview' as const, parseResult, integrity, layout, entries: snapshot.entries, diagnostics: issues,
       availability, readRaw: snapshot.readRaw, ...(parseResult.success ? lookup : emptySourceLookup) });
     openedPreviewStates.set(revision, { snapshot, ...(assembly ? { assembly } : {}), ...(origins ? { origins } : {}) });

@@ -98,7 +98,10 @@ describe('v2 physical preview layout and scalar options profile', () => {
     const captured = await snapshot({ ...files(), [path]: bytes('<Unknown />') });
     expect((await verifyPreviewManifest(captured)).status).toBe('valid');
     const result = classifyPreviewLayout(captured);
-    expect(result.available).toBe(false);
+    expect(result.available).toBe(true);
+    expect(result.entries.find(entry => entry.path === `${root}/RSLogix5000Content.xml`)?.role).toBe('skeleton');
+    expect(result.entries.find(entry => entry.path === `${root}/DataTypes/A.xml`)).toMatchObject({ role: 'collection', collection: 'DataTypes' });
+    expect(result.options?.serializationFormat).toBe('Xml');
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code, path, directory }));
     expect(result.entries.find(entry => entry.path === path)?.role).toBe('unsupported');
     expect(captured.readRaw(path)).toEqual(bytes('<Unknown />'));

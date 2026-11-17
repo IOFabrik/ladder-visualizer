@@ -37,15 +37,36 @@ function inlineGraph(definitions: string, types = '') {
     'RSLogix5000Content/RSLogix5000Content.xml': `<RSLogix5000Content TargetName="Fixture" TargetType="Controller" SoftwareRevision="34.01"><Controller Name="Fixture"><DataTypes>${types}</DataTypes><AddOnInstructionDefinitions>${definitions}</AddOnInstructionDefinitions><Programs/></Controller></RSLogix5000Content>` };
 }
 
+const healthyProgramPath = 'RSLogix5000Content/Programs/HealthySibling/HealthySibling.xml';
+const healthyRoutinePath = 'RSLogix5000Content/Programs/HealthySibling/Routines/Logic.xml';
+const healthyFiles = {
+  [healthyProgramPath]: '<Program Name="HealthySibling" MainRoutineName="Logic"><Routines/></Program>',
+  [healthyRoutinePath]: '<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>NOP();</Text></Rung></RLLContent></Routine>',
+};
+
 describe('whole-controller producer-compatible AOI ordering', () => {
   it.each(cases)('matches native order, IDs and coverage for $id', async test => {
     const reference = nativeResults.find(result => result.id === test.id)!;
-    const revision = await openExplodedPreview(source(test.files));
+    const revision = await openExplodedPreview(source('cycle' in test && test.cycle ? { ...test.files, ...healthyFiles } : test.files));
     expect(revision.integrity.status).toBe('valid');
     if ('cycle' in test && test.cycle) {
       expect('error' in reference && reference.error).toContain('Cyclic dependency detected among add-on instructions:');
-      expect(revision.parseResult.success).toBe(false);
-      expect(revision.parseResult.data).toBeUndefined();
+      // Native implosion rejects this cycle. Preview parsing retains independently
+      // readable resources and reports the ordering fault at each physical owner.
+      expect(revision.parseResult.success).toBe(true);
+      expect(revision.parseResult.status).toBe('partial');
+      const resources = revision.parseResult.data!.resources;
+      const program = resources.find(resource => resource.kind === 'program' && resource.data.name === 'HealthySibling')!;
+      expect(program).toBeDefined();
+      const routine = resources.find(resource => resource.kind === 'routine' && resource.ownerId === program.id)!;
+      expect(routine.data).toMatchObject({ name: 'Logic' });
+      expect(revision.resolveSource(routine.id).map(origin => origin.filePath)).toEqual([healthyRoutinePath]);
+      expect(revision.ownersOf(healthyRoutinePath).some(resource => resource.id === routine.id)).toBe(true);
+      for (const name of ['A', 'Z']) {
+        expect(revision.diagnostics).toContainEqual(expect.objectContaining({
+          code: 'PREVIEW_AOI_CYCLE', path: `RSLogix5000Content/AddOnInstructionDefinitions/${name}/${name}.xml`,
+        }));
+      }
       expect(revision.diagnostics.some(issue => issue.code === 'PREVIEW_AOI_CYCLE' && issue.path.includes('AddOnInstructionDefinitions'))).toBe(true);
       for (const [path, text] of Object.entries(test.files)) expect(revision.readRaw(path)).toEqual(encode(text));
       return;

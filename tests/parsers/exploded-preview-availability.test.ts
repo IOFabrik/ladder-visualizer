@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as sourceLookup from '../../src/parsers/exploded-preview/source-lookup';
 import { compareExplodedPreviews, openExplodedPreview, type ExplodedPreviewRevision, type PlcDocument, type PlcResource, type PreviewSource } from '../../src';
 
 // Controlled split-project fixtures exercise failure isolation. They are not Studio export evidence.
@@ -217,6 +218,52 @@ describe('eager full-project file availability', () => {
     expect(controller.data.dataTypeCatalog?.find(type => type.name === 'UnavailableUDT')).toMatchObject({ resolution: 'Unresolved', members: [] });
     expect(availability(revision, fbdPath)).toMatchObject({ state: 'partial', diagnostics: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('UnavailableAOI') })]) });
     expect(availability(revision, tagPath)).toMatchObject({ state: 'partial', diagnostics: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('UnavailableUDT') })]) });
+  });
+
+
+  it('maps unsupported tag encoding warnings back to the affected physical file', async () => {
+    const path = `${root}/Tags/Unsupported.xml`;
+    const input = fixture({ ...healthy(), [path]: '<Tag Name="Unsupported" TagType="Base" DataType="DINT"><Data Format="Mystery">opaque</Data></Tag>' });
+    const revision = await openExplodedPreview(input.source);
+    expectHealthy(revision);
+    expect(revision.parseResult.status).toBe('partial');
+    expect(availability(revision, path)).toMatchObject({ state: 'partial', diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: 'UNSUPPORTED_L5X_TAG_ENCODING', path }),
+    ]) });
+    expect(availability(revision, rllPath).state).toBe('available');
+    expect(revision.readRaw(path)).toEqual(input.originals[path]);
+  });
+
+  it('marks an incompletely parsed rung partial while retaining supported neighboring routines', async () => {
+    const input = fixture({ ...healthy(), [brokenPath]: routine('Broken', 'XIC(;') });
+    const revision = await openExplodedPreview(input.source);
+    expectHealthy(revision);
+    expect(revision.parseResult.status).toBe('partial');
+    expect(availability(revision, brokenPath)).toMatchObject({ state: 'partial', diagnostics: expect.any(Array) });
+    expect(availability(revision, brokenPath).diagnostics.length).toBeGreaterThan(0);
+    expect(revision.readRaw(brokenPath)).toEqual(input.originals[brokenPath]);
+  });
+
+
+  it('enforces the original deadline during availability projection and retains captured originals', async () => {
+    const path = `${root}/Tags/Unsupported.xml`;
+    const input = fixture({ ...healthy(), [path]: '<Tag Name="Unsupported" TagType="Base" DataType="DINT"><Data Format="Mystery">opaque</Data></Tag>' });
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const create = sourceLookup.createPreviewSourceLookup;
+    const projection = vi.spyOn(sourceLookup, 'createPreviewSourceLookup').mockImplementation((...args) => {
+      const lookup = create(...args);
+      return { ...lookup, resolveSource(query) { now = 10_001; return lookup.resolveSource(query); } };
+    });
+    try {
+      const revision = await openExplodedPreview(input.source, { timeoutMs: 10_000 });
+      expect(revision.parseResult.success).toBe(false);
+      expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'PARSE_TIMEOUT' }));
+      expect(revision.parseResult.parseTimeMs).toBe(10_001);
+      expect(revision.availability.every(file => file.state === 'unavailable')).toBe(true);
+      expect(revision.ownersOf(rllPath)).toEqual([]);
+      for (const [path, bytes] of Object.entries(input.originals)) expect(revision.readRaw(path)).toEqual(bytes);
+    } finally { projection.mockRestore(); clock.mockRestore(); }
   });
 
   it('does not turn an uninterpretable counterpart into a proven routine removal', async () => {

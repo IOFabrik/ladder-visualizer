@@ -33,6 +33,17 @@ const element = (nodes: OrderedXmlNode[], name: string) => nodes.find(node => na
 const children = (node: OrderedXmlNode, name: string) => node[name] as OrderedXmlNode[];
 const value = (tagNode: XmlNode) => ((tagNode.Data as XmlNode).DataValue as XmlNode)['@_Value'];
 
+const healthyPath = `${root}/Tags/Healthy.xml`;
+const openWithHealthySibling: typeof open = (files, ...args) => open({ [healthyPath]: tag('Healthy', 99), ...files }, ...args);
+function expectHealthyController(result: ReturnType<typeof readController>) {
+  expect(result.available).toBe(true);
+  const healthy = (result.controller!.grouped.Tags as XmlNode).Tag as XmlNode;
+  expect(healthy).toMatchObject({ '@_Name': 'Healthy' });
+  expect(value(healthy)).toBe('99');
+  const node = element(children(element(result.controller!.ordered, 'Tags'), 'Tags'), 'Tag');
+  expect(result.origins.get(node)).toMatchObject({ path: healthyPath, sourceElement: { sourcePath: '/Tag' } });
+}
+
 describe('program descriptors and explicitly owned tag collections', () => {
   it('keeps same-named controller and two program tags in their own scopes and physical origins', async () => {
     const { result, snapshot } = await open({
@@ -108,8 +119,8 @@ describe('program descriptors and explicitly owned tag collections', () => {
 
   it.each(['<Program Name="P"/>', '<Program Name="P"><Tags/><Tags/></Program>'])
     ('diagnoses a detached tag without a unique Tags wrapper in its own descriptor', async xml => {
-      const { result, snapshot } = await open({ [descriptor('P')]: xml, [tagPath('P')]: tag('Shared', 2) });
-      expect(result.available).toBe(false);
+      const { result, snapshot } = await openWithHealthySibling({ [descriptor('P')]: xml, [tagPath('P')]: tag('Shared', 2) });
+      expectHealthyController(result);
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path: tagPath('P') }));
       expect(result.files.has(tagPath('P'))).toBe(false);
       expect(snapshot.readRaw(tagPath('P'))).toEqual(encode(tag('Shared', 2)));
@@ -117,9 +128,9 @@ describe('program descriptors and explicitly owned tag collections', () => {
 
   it('diagnoses every orphan child path without attaching it to another program or controller', async () => {
     const orphan = [tagPath('Missing'), `${directory('Missing')}/Routines/Logic.xml`, `${directory('Missing')}/Routines/Logic.st`];
-    const { result, snapshot } = await open({ [descriptor('Valid')]: '<Program Name="Valid"><Tags/></Program>',
+    const { result, snapshot } = await openWithHealthySibling({ [descriptor('Valid')]: '<Program Name="Valid"><Tags/></Program>',
       ...Object.fromEntries(orphan.map(path => [path, '<not decoded'])), [tagPath('Valid')]: tag('Shared', 7) });
-    expect(result.available).toBe(false);
+    expectHealthyController(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_PROGRAM_DESCRIPTOR' }));
     for (const path of orphan) {
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'ORPHAN_PREVIEW_PROGRAM_ENTRY', path }));
@@ -128,13 +139,13 @@ describe('program descriptors and explicitly owned tag collections', () => {
     }
     expect(result.programs.map(owner => owner.directory)).toEqual([directory('Valid')]);
     expect(value((result.programs[0].attachment!.grouped.Tags as XmlNode).Tag as XmlNode)).toBe('7');
-    expect((result.controller!.grouped.Tags as XmlNode).Tag).toBeUndefined();
+    expect(((result.controller!.grouped.Tags as XmlNode).Tag as XmlNode)['@_Name']).toBe('Healthy');
   });
 
   it('accounts for mismatched owner-root XML beside a valid descriptor', async () => {
     const extra = descriptor('P', 'Other');
-    const { result, snapshot } = await open({ [descriptor('P')]: '<Program Name="P"><Tags/></Program>', [extra]: '<Program Name="Wrong"/>', [tagPath('P')]: tag('Shared', 2) });
-    expect(result.available).toBe(false);
+    const { result, snapshot } = await openWithHealthySibling({ [descriptor('P')]: '<Program Name="P"><Tags/></Program>', [extra]: '<Program Name="Wrong"/>', [tagPath('P')]: tag('Shared', 2) });
+    expectHealthyController(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNEXPECTED_PREVIEW_PROGRAM_DESCRIPTOR', path: extra }));
     expect(result.files.has(extra)).toBe(false);
     expect(snapshot.readRaw(extra)).toEqual(encode('<Program Name="Wrong"/>'));
@@ -154,8 +165,8 @@ describe('program descriptors and explicitly owned tag collections', () => {
 
   it('rejects mixed-case physical owner-directory aliases without cross-attaching their files', async () => {
     const path = tagPath('p');
-    const { result } = await open({ [descriptor('P')]: '<Program Name="P"><Tags/></Program>', [path]: tag('Shared', 2) });
-    expect(result.available).toBe(false);
+    const { result } = await openWithHealthySibling({ [descriptor('P')]: '<Program Name="P"><Tags/></Program>', [path]: tag('Shared', 2) });
+    expectHealthyController(result);
     for (const rejected of [descriptor('P'), path]) expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_PROGRAM_DIRECTORY', path: rejected }));
     expect(result.programs).toHaveLength(0);
     expect(result.files.has(path)).toBe(false);
@@ -163,8 +174,8 @@ describe('program descriptors and explicitly owned tag collections', () => {
 
   it.each([['ß', 'ss'], ['ı', 'I']])('uses native stem equality rather than uppercase expansion for %s / %s', async (folder, stem) => {
     const wrong = descriptor(folder, stem);
-    const { result } = await open({ [wrong]: '<Program Name="Wrong"><Tags/></Program>', [tagPath(folder)]: tag('Shared', 2) });
-    expect(result.available).toBe(false);
+    const { result } = await openWithHealthySibling({ [wrong]: '<Program Name="Wrong"><Tags/></Program>', [tagPath(folder)]: tag('Shared', 2) });
+    expectHealthyController(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNEXPECTED_PREVIEW_PROGRAM_DESCRIPTOR', path: wrong }));
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'ORPHAN_PREVIEW_PROGRAM_ENTRY', path: tagPath(folder) }));
     expect(result.programs).toHaveLength(0);
@@ -194,8 +205,8 @@ describe('program descriptors and explicitly owned tag collections', () => {
   });
 
   it('diagnoses descriptors and child paths when the controller has no Programs attachment', async () => {
-    const { result } = await open({ [descriptor('P')]: '<Program Name="P"><Tags/></Program>', [tagPath('P')]: tag('Shared', 2) }, false, skeleton(''));
-    expect(result.available).toBe(false);
+    const { result } = await openWithHealthySibling({ [descriptor('P')]: '<Program Name="P"><Tags/></Program>', [tagPath('P')]: tag('Shared', 2) }, false, skeleton(''));
+    expectHealthyController(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path: descriptor('P') }));
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'ORPHAN_PREVIEW_PROGRAM_ENTRY', path: tagPath('P') }));
     expect(result.files.has(descriptor('P'))).toBe(false);
@@ -280,8 +291,8 @@ describe('program descriptors and explicitly owned tag collections', () => {
     '<Program Name="P" MainRoutineName="&#0;"><Tags/></Program>',
     '<Program Name MainRoutineName="Main"><Tags/></Program>',
   ])('diagnoses uninterpretable program metadata without attaching its child files', async original => {
-    const { result, snapshot } = await open({ [descriptor('P')]: original, [tagPath('P')]: tag('Shared', 2) });
-    expect(result.available).toBe(false);
+    const { result, snapshot } = await openWithHealthySibling({ [descriptor('P')]: original, [tagPath('P')]: tag('Shared', 2) });
+    expectHealthyController(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: descriptor('P') }));
     expect(snapshot.readRaw(tagPath('P'))).toEqual(encode(tag('Shared', 2)));
     expect(result.programs).toHaveLength(0);
