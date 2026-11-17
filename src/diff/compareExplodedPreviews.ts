@@ -133,6 +133,8 @@ function routineIndex(revision: ExplodedPreviewRevision): Map<NormalizedRoutine,
 export function compareExplodedPreviews(previous: ExplodedPreviewRevision, current: ExplodedPreviewRevision,
   files: readonly GitPreviewFileChange[]): ExplodedPreviewComparison {
   const comparison = diffParsedDocuments(parsed(previous), parsed(current));
+  const uncertainPrevious = new Set<unknown>(comparison.typed?.correspondence?.flatMap(issue => issue.oldItems) ?? []);
+  const uncertainCurrent = new Set<unknown>(comparison.typed?.correspondence?.flatMap(issue => issue.newItems) ?? []);
   const oldIndex = previewScopeIndex(previous), newIndex = previewScopeIndex(current), pairs = resourcePairs(oldIndex, newIndex);
   const oldRoutines = routineIndex(previous), newRoutines = routineIndex(current);
   const metadataFiles: GitPreviewFileChange[] = [];
@@ -145,7 +147,9 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
     const old = side(previous, oldPath, oldIndex), next = side(current, newPath, newIndex);
     const blocked = new Set<unknown>();
     const entries = pairs(old.value.owners, next.value.owners).map(entry => {
-      const unknown = entry.state === 'added' && entry.current && unknownPreviewCounterpart(previous, current, entry.current)
+      const unknown = entry.previous && entry.previous.kind !== 'rung' && uncertainPrevious.has(entry.previous.data)
+        || entry.current && entry.current.kind !== 'rung' && uncertainCurrent.has(entry.current.data)
+        || entry.state === 'added' && entry.current && unknownPreviewCounterpart(previous, current, entry.current)
         || entry.state === 'removed' && entry.previous && unknownPreviewCounterpart(current, previous, entry.previous);
       if (!unknown && entry.state !== 'unavailable') return entry;
       if (entry.previous) blocked.add(entry.previous.data); if (entry.current) blocked.add(entry.current.data);

@@ -2,7 +2,6 @@ import type { ExplodedPreviewRevision } from '../parsers/exploded-preview/open-e
 import type { PlcResource } from '../types';
 import { groupedAttribute } from '../parsers/exploded-preview/v2/shared/read-root-attributes';
 import { summarizeDiff } from './diffControllers';
-import { valuesEqual } from './matching';
 import type { L5XDiff, PropertyChange, RoutineDiff } from './types';
 
 export interface PreviewScopeIndex {
@@ -137,8 +136,8 @@ export function scopePreviewDiff(diff: L5XDiff, previous: PreviewScopeIndex, cur
     const directOwner = item.kind !== 'modified' && touches(item.oldAOI, item.newAOI);
     const propertyChanges = properties(item.oldAOI, item.newAOI, item.propertyChanges);
     const routineDiffs = item.routineDiffs?.map(routine).filter((item): item is RoutineDiff => !!item);
-    const parameters = touches(item.oldAOI, item.newAOI, 'parameters') && !valuesEqual(item.oldAOI?.parameters, item.newAOI?.parameters);
-    const locals = touches(item.oldAOI, item.newAOI, 'localTags') && !valuesEqual(item.oldAOI?.localTags, item.newAOI?.localTags);
+    const parameters = touches(item.oldAOI, item.newAOI, 'parameters') && Object.values(item.parameterSummary ?? {}).some(Boolean);
+    const locals = touches(item.oldAOI, item.newAOI, 'localTags') && Object.values(item.localTagSummary ?? {}).some(Boolean);
     return directOwner || propertyChanges?.length || routineDiffs?.length || parameters || locals
       ? [{ ...item, ...(item.kind !== 'modified' && !directOwner ? { contextOnly: true } : {}), propertyChanges, routineDiffs, parameterSummary: parameters ? item.parameterSummary : undefined, localTagSummary: locals ? item.localTagSummary : undefined }] : [];
   });

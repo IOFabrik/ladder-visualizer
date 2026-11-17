@@ -6,10 +6,10 @@ import { compareExplodedPreviews, openExplodedPreview } from '../../src';
 const root = 'RSLogix5000Content', skeleton = `${root}/${root}.xml`, options = `${root}/export-options.yaml`;
 const encode = (text: string) => new TextEncoder().encode(text);
 const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
-async function open(path: string, content: string) {
+async function open(path: string, content: string, extra: Record<string, string> = {}) {
   const files = Object.fromEntries(Object.entries({
-    [skeleton]: '<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><AddOnInstructionDefinitions/><DataTypes/></Controller></RSLogix5000Content>',
-    [options]: 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n', [path]: content,
+    [skeleton]: '<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><Tags/><Modules/><Tasks/><Programs/><AddOnInstructionDefinitions/><DataTypes/></Controller></RSLogix5000Content>',
+    [options]: 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n', [path]: content, ...extra,
   }).map(([name, value]) => [name, encode(value)]));
   files['manifest.json'] = encode(JSON.stringify({ schemaVersion: 2, fixture: { testGenerated: true },
     source: { path: 'Controlled.ACD', sizeBytes: 0, sha256: hash(new Uint8Array()) },
@@ -53,5 +53,53 @@ describe.each(cases)('scoped incomplete identity for $name', test => {
     expect(subject.correspondence[0].oldItems).toHaveLength(1); expect(subject.correspondence[0].newItems).toHaveLength(1);
     expect(subject.correspondence[0].oldItems[0].name).toBeUndefined();
     expect(subject.correspondence[0].newItems[0].name).toBeUndefined();
+  });
+});
+
+describe.each(cases.filter(test => test.name.startsWith('AOI')))('independent routine edits beside $name uncertainty', test => {
+  it.each([false, true].flatMap(namedEdit => [false, true].map(reverse => ({ namedEdit, reverse }))))('uses only reliable in-file declarations for changed state ($namedEdit, reverse $reverse)', async ({ namedEdit, reverse }) => {
+    const routinePath = `${root}/AddOnInstructionDefinitions/A/Routines/Logic.xml`;
+    const routine = (text: string) => `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0"><Text><![CDATA[${text}]]></Text></Rung></RLLContent></Routine>`;
+    const descriptor = (type: string, known: string) => test.xml('', type, known).replace('</AddOnInstructionDefinition>', '<Routines/></AddOnInstructionDefinition>');
+    const previous = await open(test.path, descriptor('DINT', 'DINT'), { [routinePath]: routine('NOP();') });
+    const current = await open(test.path, descriptor('REAL', namedEdit ? 'REAL' : 'DINT'), { [routinePath]: routine('AFI();') });
+    const comparison = compareExplodedPreviews(reverse ? current : previous, reverse ? previous : current,
+      [{ path: test.path, status: 'modified' }, { path: routinePath, status: 'modified' }]);
+    const subject = comparison.subjects[0];
+    expect(subject.state).toBe(namedEdit ? 'changed' : 'unavailable');
+    expect(subject.correspondence).toHaveLength(1);
+    if (!namedEdit) expect(subject.typed).toBeUndefined();
+    else {
+      expect(subject.typed?.aois[0].routineDiffs).toEqual([]);
+      const values = test.collection === 'parameters' ? subject.typed?.aois[0].newAOI?.parameters : subject.typed?.aois[0].newAOI?.localTags;
+      expect(values?.find(value => value.name === 'Known')?.dataType).toBe(reverse ? 'DINT' : 'REAL');
+    }
+    expect(comparison.subjects[1].state).toBe('changed');
+    expect(comparison.subjects[1].routines[0].diff.rungDiffs?.[0]).toMatchObject({
+      oldRung: { raw: reverse ? 'AFI();' : 'NOP();' }, newRung: { raw: reverse ? 'NOP();' : 'AFI();' },
+    });
+  });
+});
+
+describe('inline declarations and detached resource correspondence', () => {
+  it.each([false, true])('retains an unnamed inline tag as an uncertain counterpart (reverse %s)', async reverse => {
+    const descriptorPath = `${root}/Programs/P/P.xml`, tagPath = `${root}/Programs/P/Tags/New.xml`;
+    const previous = await open(descriptorPath, '<Program Name="P"><Tags><Tag DataType="DINT"/></Tags></Program>');
+    const current = await open(descriptorPath, '<Program Name="P"><Tags/></Program>', {
+      [tagPath]: '<Tag Name="New" DataType="DINT"/>',
+    });
+    const subject = compareExplodedPreviews(reverse ? current : previous, reverse ? previous : current,
+      [{ path: tagPath, status: reverse ? 'removed' : 'added' }]).subjects[0];
+    expect(subject.state).toBe('unavailable');
+    expect(subject.entries).toHaveLength(1);
+    expect(subject.entries[0].state).toBe('unavailable');
+    const entry = reverse ? subject.entries[0].previous : subject.entries[0].current;
+    expect(entry).toMatchObject({ kind: 'tag', data: { name: 'New' } });
+    expect(subject.correspondence).toHaveLength(1);
+    const issue = subject.correspondence[0];
+    expect(issue.reason).toBe('missing-key');
+    expect(reverse ? issue.oldItems : issue.newItems).toContain(entry!.data);
+    expect(reverse ? issue.newItems : issue.oldItems).toContainEqual(expect.objectContaining({ dataType: 'DINT' }));
+    expect(subject.routines).toEqual([]);
   });
 });
