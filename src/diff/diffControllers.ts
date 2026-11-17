@@ -202,19 +202,8 @@ function diffPrograms(
       name: prog.name,
       kind: 'added',
       newProgram: prog,
-      routineDiffs: prog.routines.map((r) => ({
-        name: r.name,
-        kind: 'added' as const,
-        routineType: r.type,
-        newRoutine: r,
-        fbdDiff: r.fbd ? diffFBD(undefined, r.fbd) : undefined,
-        summary: r.type === 'RLL' ? { rungsAdded: r.rungs.length, rungsRemoved: 0, rungsModified: 0 } : undefined,
-      })),
-      tagDiffs: prog.tags.map((t) => ({
-        name: t.name,
-        kind: 'added' as const,
-        newTag: t,
-      })),
+      routineDiffs: diffRoutines([], prog.routines, correspondence, { kind: 'program', name: prog.name }),
+      tagDiffs: diffTags([], prog.tags, correspondence, { kind: 'program', name: prog.name }),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
       ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
     });
@@ -228,19 +217,8 @@ function diffPrograms(
       name: prog.name,
       kind: 'removed',
       oldProgram: prog,
-      routineDiffs: prog.routines.map((r) => ({
-        name: r.name,
-        kind: 'removed' as const,
-        routineType: r.type,
-        oldRoutine: r,
-        fbdDiff: r.fbd ? diffFBD(r.fbd, undefined) : undefined,
-        summary: r.type === 'RLL' ? { rungsAdded: 0, rungsRemoved: r.rungs.length, rungsModified: 0 } : undefined,
-      })),
-      tagDiffs: prog.tags.map((t) => ({
-        name: t.name,
-        kind: 'removed' as const,
-        oldTag: t,
-      })),
+      routineDiffs: diffRoutines(prog.routines, [], correspondence, { kind: 'program', name: prog.name }),
+      tagDiffs: diffTags(prog.tags, [], correspondence, { kind: 'program', name: prog.name }),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
       ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
     });
@@ -737,7 +715,7 @@ function diffDataTypes(
     diffs.push({
       name: dt.name,
       kind: 'added',
-      memberDiffs: [],
+      memberDiffs: diffDataTypeMembers([], dt.members, correspondence, { kind: 'dataType', name: dt.name }),
       newDataType: dt,
     });
   }
@@ -746,7 +724,7 @@ function diffDataTypes(
     diffs.push({
       name: dt.name,
       kind: 'removed',
-      memberDiffs: [],
+      memberDiffs: diffDataTypeMembers(dt.members, [], correspondence, { kind: 'dataType', name: dt.name }),
       oldDataType: dt,
     });
   }
@@ -851,11 +829,17 @@ function diffAOIs(
   const diffs: AOIDiff[] = [];
 
   for (const aoi of added) {
-    diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi, routineDiffs: diffRoutines([], aoi.routines, correspondence, { kind: 'aoi', name: aoi.name }) });
+    const owner = { kind: 'aoi' as const, name: aoi.name };
+    matchEntities([], aoi.parameters, parameter => parameter.name, correspondence, 'parameters', owner);
+    matchEntities([], aoi.localTags, tag => tag.name, correspondence, 'localTags', owner);
+    diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi, routineDiffs: diffRoutines([], aoi.routines, correspondence, owner) });
   }
 
   for (const aoi of removed) {
-    diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi, routineDiffs: diffRoutines(aoi.routines, [], correspondence, { kind: 'aoi', name: aoi.name }) });
+    const owner = { kind: 'aoi' as const, name: aoi.name };
+    matchEntities(aoi.parameters, [], parameter => parameter.name, correspondence, 'parameters', owner);
+    matchEntities(aoi.localTags, [], tag => tag.name, correspondence, 'localTags', owner);
+    diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi, routineDiffs: diffRoutines(aoi.routines, [], correspondence, owner) });
   }
 
   for (const { oldItem, newItem } of matched) {

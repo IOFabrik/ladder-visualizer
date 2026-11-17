@@ -155,6 +155,12 @@ export function diffParsedDocuments(
     typed.controllerInfo.changes = typed.controllerInfo.changes.map(change => ({ ...change,
       oldValue: oldRevision.state === 'absent' ? undefined : change.oldValue,
       newValue: newRevision.state === 'absent' ? undefined : change.newValue }));
+    // Retain the matching limitation before strict source-body comparison removes uncertain edits.
+    for (const routine of [...typed.programs, ...typed.aois].flatMap(owner => owner.routineDiffs ?? [])) {
+      if (routine.fbdDiff && !routine.fbdDiff.complete) {
+        limits.push({ code: 'INCOMPLETE_FBD_MATCH', message: `Some FBD identities in routine ${routine.name} could not be paired. Unpaired entries do not prove additions or removals.` });
+      }
+    }
     const headerOnly = (diff: RoutineDiff | undefined): RoutineDiff | undefined => {
       if (!diff) return undefined;
       if (diff.kind === 'modified' && !diff.propertyChanges?.length) return undefined;
@@ -206,11 +212,17 @@ export function diffParsedDocuments(
           const compared = compareRoutineSources(oldDocument, newDocument, oldResource, newResource, owner);
           diff = compared.diff;
           if (!compared.available) {
-            for (const [document, resource, side] of [
+            const sides = [
               [oldDocument, oldResource, 'previous'], [newDocument, newResource, 'current'],
-            ] as const) {
-              if (resource && !compareRoutineSources(document, document, resource, resource, owner).available)
-                unavailableLimit(side, resource, name, compared.reason ?? 'Its source bodies cannot be paired.');
+            ] as const;
+            const failedSides = sides.filter(([document, resource]) => resource
+              && !compareRoutineSources(document, document, resource, resource, owner).available);
+            for (const [, resource, side] of failedSides)
+              unavailableLimit(side, resource, name, compared.reason ?? 'Its source bodies cannot be paired.');
+            // Valid individual revisions can still lack reliable cross-revision correspondence.
+            if (!failedSides.length) for (const [, resource, side] of sides) {
+              if (resource) unavailableLimit(side, resource, name,
+                'The source bodies in these revisions do not establish unique counterparts.');
             }
           }
         }
@@ -255,11 +267,6 @@ export function diffParsedDocuments(
     typed = { ...typed, summary: summarizeDiff(typed) };
     if (typed.correspondence?.length) limits.push({ code: 'AMBIGUOUS_CORRESPONDENCE',
       message: 'Some exported names do not establish unique counterparts. Unresolved occurrences remain separate and do not prove additions or removals.' });
-    for (const routine of [...typed.programs, ...typed.aois].flatMap(owner => owner.routineDiffs ?? [])) {
-      if (routine.fbdDiff && !routine.fbdDiff.complete) {
-        limits.push({ code: 'INCOMPLETE_FBD_MATCH', message: `Some FBD identities in routine ${routine.name} could not be paired. Unpaired entries do not prove additions or removals.` });
-      }
-    }
   }
   return { typed, coverage: { typed: typed ? 'available' : 'unavailable', complete: false, limits } };
 }

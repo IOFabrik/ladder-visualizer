@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matchByKey, type MatchResult } from '../../src/diff/matching';
 import { diffControllers } from '../../src/diff/diffControllers';
+import { diffDocuments } from '../../src/diff/diffDocuments';
 import type {
   NormalizedController, NormalizedProgram, NormalizedRoutine, NormalizedTag,
   NormalizedTask, NormalizedDataType, NormalizedDataTypeMember, NormalizedAOI,
@@ -289,5 +290,76 @@ describe('module source signatures', () => {
     expect(result.matched).toEqual([{ oldItem: oldItems[1], newItem: newItems[0] },
       { oldItem: oldItems[0], newItem: newItems[1] }]);
     retainsOccurrences(oldItems, newItems, result);
+  });
+});
+
+function parentChildCase<T extends { name: string }>(
+  parentKind: 'program' | 'aoi' | 'dataType', collection: string, make: (value: number) => T,
+  withChildren: (items: T[]) => Partial<NormalizedController>,
+) {
+  const known = { ...make(1), name: 'Known' }, unknown = { ...make(2), name: '' };
+  const populated = controller(withChildren([known, unknown]));
+  const parent = parentKind === 'program' ? populated.programs[0] : parentKind === 'aoi' ? populated.aois[0] : populated.dataTypes[0];
+  return { label: parentKind + '/' + collection, parentKind, collection, known, unknown, populated, parent };
+}
+const newParentCases = [
+  parentChildCase('program', 'tags', tag, tags => ({ programs: [program('Owner', { tags })] })),
+  parentChildCase('program', 'routines', routine, routines => ({ programs: [program('Owner', { routines })] })),
+  parentChildCase('program', 'parameters', parameter, parameters => ({ programs: [program('Owner', { parameters })] })),
+  parentChildCase('program', 'localTags', localTag, localTags => ({ programs: [program('Owner', { localTags })] })),
+  parentChildCase('aoi', 'routines', routine, routines => ({ aois: [aoi('Owner', { routines })] })),
+  parentChildCase('aoi', 'parameters', aoiParameter, parameters => ({ aois: [aoi('Owner', { parameters })] })),
+  parentChildCase('aoi', 'localTags', aoiLocal, localTags => ({ aois: [aoi('Owner', { localTags })] })),
+  parentChildCase('dataType', 'members', value => ({ name: 'Same', dataType: 'DINT', dimension: value }),
+    members => ({ dataTypes: [dataType('Owner', members)] })),
+];
+
+describe('uncertain children under added and removed parents', () => {
+  it.each(newParentCases.flatMap(test => (['added', 'removed'] as const).map(kind => ({ ...test, kind }))))
+    ('retains unnamed $label children for a parent $kind without inventing child changes', test => {
+      const diff = test.kind === 'added' ? diffControllers(controller(), test.populated) : diffControllers(test.populated, controller());
+      const issue = { collection: test.collection, owner: { kind: test.parentKind, name: 'Owner' }, reason: 'missing-key',
+        oldItems: test.kind === 'removed' ? [test.unknown] : [], newItems: test.kind === 'added' ? [test.unknown] : [] };
+      expect(diff.correspondence).toEqual([issue]);
+      const retained = test.kind === 'added' ? diff.correspondence![0].newItems : diff.correspondence![0].oldItems;
+      expect(retained[0]).toBe(test.unknown);
+      if (test.parentKind === 'program') {
+        const entry = diff.programs[0];
+        expect(test.kind === 'added' ? entry.newProgram : entry.oldProgram).toBe(test.parent);
+        const children = test.collection === 'routines' ? entry.routineDiffs : test.collection === 'tags' ? entry.tagDiffs
+          : test.collection === 'parameters' ? entry.parameterDiffs! : entry.localTagDiffs!;
+        expect(children.map(child => ({ name: child.name, kind: child.kind }))).toEqual([{ name: 'Known', kind: test.kind }]);
+        const summary = test.collection === 'routines' ? diff.summary.routines
+          : test.collection === 'parameters' ? diff.summary.parameters : diff.summary.tags;
+        expect(summary).toEqual({ added: test.kind === 'added' ? 1 : 0, removed: test.kind === 'removed' ? 1 : 0, modified: 0 });
+      } else if (test.parentKind === 'aoi') {
+        const entry = diff.aois[0];
+        expect(test.kind === 'added' ? entry.newAOI : entry.oldAOI).toBe(test.parent);
+        if (test.collection === 'routines') {
+          expect(entry.routineDiffs!.map(child => ({ name: child.name, kind: child.kind }))).toEqual([{ name: 'Known', kind: test.kind }]);
+        } else {
+          const snapshot = test.kind === 'added' ? entry.newAOI! : entry.oldAOI!;
+          const declarations = test.collection === 'parameters' ? snapshot.parameters : snapshot.localTags;
+          expect(declarations.find(child => child.name === 'Known')).toBe(test.known);
+          expect(declarations.find(child => child.name === '')).toBe(test.unknown);
+          expect(test.collection === 'parameters' ? entry.parameterSummary : entry.localTagSummary).toBeUndefined();
+        }
+      } else {
+        const entry = diff.dataTypes[0];
+        expect(test.kind === 'added' ? entry.newDataType : entry.oldDataType).toBe(test.parent);
+        expect(entry.memberDiffs.map(child => ({ name: child.name, kind: child.kind }))).toEqual([{ name: 'Known', kind: test.kind }]);
+      }
+    });
+
+  it.each(['added', 'removed'] as const)('preserves the same uncertainty through public document comparison for a program %s', kind => {
+    const wrap = (programs: string) => '<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><Tags/><Programs>' + programs + '</Programs></Controller></RSLogix5000Content>';
+    const empty = { state: 'present' as const, source: wrap('') };
+    const present = { state: 'present' as const, source: wrap('<Program Name="Owner"><Tags><Tag Name="Known" DataType="DINT"/><Tag DataType="DINT"/></Tags><Routines/></Program>') };
+    const result = kind === 'added' ? diffDocuments(empty, present) : diffDocuments(present, empty);
+    expect(result.typed).toBeDefined();
+    expect(result.typed!.programs[0].tagDiffs.map(tag => ({ name: tag.name, kind: tag.kind }))).toEqual([{ name: 'Known', kind }]);
+    expect(result.typed!.correspondence).toMatchObject([{ collection: 'tags', owner: { kind: 'program', name: 'Owner' },
+      reason: 'missing-key', oldItems: kind === 'removed' ? [{ dataType: 'DINT' }] : [], newItems: kind === 'added' ? [{ dataType: 'DINT' }] : [] }]);
+    expect(result.typed!.summary.tags).toEqual({ added: kind === 'added' ? 1 : 0, removed: kind === 'removed' ? 1 : 0, modified: 0 });
   });
 });

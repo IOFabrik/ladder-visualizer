@@ -145,9 +145,9 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
     const entries = pairs(old.value.owners, next.value.owners).map(entry => {
       const unknown = entry.state === 'added' && entry.current && unknownPreviewCounterpart(previous, current, entry.current)
         || entry.state === 'removed' && entry.previous && unknownPreviewCounterpart(current, previous, entry.previous);
-      if (!unknown) return entry;
+      if (!unknown && entry.state !== 'unavailable') return entry;
       if (entry.previous) blocked.add(entry.previous.data); if (entry.current) blocked.add(entry.current.data);
-      return Object.freeze({ ...entry, state: 'unavailable' as const });
+      return unknown ? Object.freeze({ ...entry, state: 'unavailable' as const }) : entry;
     });
     const limits: DocumentComparisonLimit[] = [...comparison.coverage.limits];
     const unavailable = !valid || [old.value.evidence, next.value.evidence].some(evidence => !['captured', 'absent'].includes(evidence.state))

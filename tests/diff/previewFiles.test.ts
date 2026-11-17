@@ -36,8 +36,8 @@ async function revision(files: Files, settings: { reverse?: boolean; unreadable?
   } finally { snapshot.operation.dispose(); }
 }
 
-describe('private comparison of captured preview originals', () => {
-  it('compares identical bytes independently of enumeration, without XML decoding or public exports', async () => {
+describe('public byte comparison of captured preview originals', () => {
+  it('compares identical bytes independently of enumeration through the public export without XML decoding', async () => {
     const files = base({ [st]: new Uint8Array() }), previous = await revision(files), current = await revision(files, { reverse: true });
     const parse = vi.spyOn(decoder, 'readXml');
     try {
@@ -47,7 +47,7 @@ describe('private comparison of captured preview originals', () => {
       expect(result.source).toEqual({ status: 'identical', fidelity: 'bytes' });
       expect(parse).not.toHaveBeenCalled();
       expect(result.previous).toBe(previous); expect(result.current).toBe(current);
-      expect(publicApi).not.toHaveProperty('diffPreviewFiles');
+      expect(publicApi.diffPreviewFiles).toBe(diffPreviewFiles);
     } finally { parse.mockRestore(); }
   });
 

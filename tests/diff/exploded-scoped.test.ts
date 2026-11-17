@@ -211,3 +211,13 @@ it('does not attribute new detached routine bodies to an added owner descriptor 
   expect(comparison.subjects[0].routines).toEqual([]);
   expect(comparison.current.parseResult.data!.resources.some(resource => resource.kind === 'routine' && resource.data.name === 'Logic')).toBe(true);
 });
+
+it('keeps an unnamed declaration in a newly added owner unavailable instead of claiming a typed addition', async () => {
+  const path = `${root}/Programs/P/Tags/Unknown.xml`;
+  const { comparison } = await pair({ [skeleton]: envelope() }, { ...base(), [owner]: '<Program Name="P"><Tags/><Routines/></Program>', [path]: '<Tag DataType="DINT"/>' }, [file(path, 'added')]);
+  const subject = comparison.subjects[0];
+  expect(subject.state).toBe('unavailable');
+  expect(subject.entries).toContainEqual(expect.objectContaining({ state: 'unavailable', current: expect.objectContaining({ kind: 'tag' }) }));
+  expect(subject.typed).toBeUndefined();
+  expect(new TextDecoder().decode(comparison.current.readRaw(path))).toBe('<Tag DataType="DINT"/>');
+});

@@ -156,6 +156,19 @@ describe('internal coverage-aware parsed-document comparison', () => {
     expect(parity(fbd, ambiguous).coverage.limits).toContainEqual(expect.objectContaining({ code: 'INCOMPLETE_FBD_MATCH' }));
   });
 
+  it.each([false, true])('retains the FBD matching reason alongside strict unavailable-body fallback: reverse=%s', reverse => {
+    const source = read('fbd-level-control-v35'), ambiguous = source.replace('OCon ID="1"', 'OCon ID="0"');
+    expect(ambiguous).not.toBe(source);
+    const result = reverse ? parity(ambiguous, source) : parity(source, ambiguous);
+    expect(result.coverage.limits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'INCOMPLETE_FBD_MATCH' }),
+      expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision: reverse ? 'previous' : 'current',
+        sourcePath: '/RSLogix5000Content/Controller[1]/Programs[1]/Program[1]/Routines[1]/Routine[1]' }),
+    ]));
+    expect(result.typed?.programs).toEqual([]);
+    expect(result.typed?.summary.totalChanges).toBe(0);
+  });
+
   it.each(['identical', 'formatting'])('preserves the synchronous %s single-file wrapper and its source-only limit order', style => {
     const source = day('previous'), current = style === 'identical' ? source : `${source.replace(/\r?\n/g, '\r\n')}\r\n`;
     const oldInput = Object.freeze(present(source)), newInput = Object.freeze(present(current));

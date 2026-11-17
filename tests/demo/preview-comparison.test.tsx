@@ -71,3 +71,173 @@ it('reports supported controller-property edits from file subjects without compa
     expect(container.textContent).not.toContain('No supported logic changes');
   } finally { act(() => root.unmount()); container.remove(); opening.mockRestore(); comparing.mockRestore(); bytes.mockRestore(); vi.unstubAllGlobals(); }
 });
+
+const routinePath = 'RSLogix5000Content/Programs/P/Routines/Logic.xml';
+const body = (type: 'RLL' | 'ST', label: string | undefined, text: string) => {
+  const attribute = label === undefined ? '' : ` OnlineEditType="${label}"`;
+  return type === 'RLL'
+    ? `<RLLContent${attribute}>${text ? `<Rung Number="0" Type="N"><Text><![CDATA[${text}]]></Text></Rung>` : ''}</RLLContent>`
+    : `<STContent${attribute}>${text ? `<Line Number="0"><![CDATA[${text}]]></Line>` : ''}</STContent>`;
+};
+async function authoredRevision(type: 'RLL' | 'ST', content?: string, description = '') {
+  const { createHash } = await import('node:crypto');
+  const encode = (value: string) => new Uint8Array(new TextEncoder().encode(value));
+  const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
+  const options = 'RSLogix5000Content/export-options.yaml';
+  const files: Record<string, Uint8Array> = {
+    [options]: encode('schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n'),
+    'RSLogix5000Content/RSLogix5000Content.xml': encode('<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="C" TargetType="Controller"><Controller Name="C" ProcessorType="1756-L85E"><Programs/></Controller></RSLogix5000Content>'),
+    'RSLogix5000Content/Programs/P/P.xml': encode('<Program Name="P"><Routines/></Program>'),
+  };
+  if (content !== undefined) files[routinePath] = encode(`<Routine Name="Logic" Type="${type}"><Description>${description}</Description>${content}</Routine>`);
+  files['manifest.json'] = encode(JSON.stringify({ schemaVersion: 2, fixture: { testGenerated: true },
+    source: { path: 'Authored.ACD', sizeBytes: 0, sha256: hash(new Uint8Array()) },
+    generator: { helperVersion: 'test', vendorRevision: '923a9675a53637515c8a5088ff7eed41a9b3eb82', formatVersion: 2, configurationSha256: hash(files[options]) },
+    files: Object.entries(files).map(([path, data]) => ({ path, sizeBytes: data.byteLength, sha256: hash(data) })),
+  }));
+  const revision = await api.openExplodedPreview({ entries: Object.entries(files).map(([path, data]) => ({ path, sizeBytes: data.length })), readBytes: async path => files[path] });
+  expect(revision.parseResult.success, JSON.stringify(revision.diagnostics)).toBe(true);
+  return revision;
+}
+async function inspectPair(previous: api.ExplodedPreviewRevision, current: api.ExplodedPreviewRevision,
+  inspect: (container: HTMLDivElement, observations: { opening: ReturnType<typeof vi.spyOn>; comparing: ReturnType<typeof vi.spyOn>; rendering: ReturnType<typeof vi.spyOn> }) => Promise<void>) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const opening = vi.spyOn(api, 'openExplodedPreview').mockResolvedValueOnce(previous).mockResolvedValueOnce(current);
+  const comparing = vi.spyOn(api, 'compareExplodedPreviews');
+  const rendering = vi.spyOn(api, 'InlineDiffRung');
+  const container = document.createElement('div'), root = createRoot(container); document.body.append(container);
+  try {
+    await act(async () => root.render(<PreviewComparisonPanel />));
+    for (const side of ['Previous', 'Current']) {
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label="${side} preview folder"]`)!;
+      const file = new File(['{}'], 'manifest.json'); Object.defineProperty(file, 'webkitRelativePath', { value: `${side}.preview/manifest.json` });
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    }
+    await inspect(container, { opening, comparing, rendering });
+  } finally { act(() => root.unmount()); container.remove(); opening.mockRestore(); comparing.mockRestore(); rendering.mockRestore(); vi.unstubAllGlobals(); }
+}
+const focusedRoutine = (container: HTMLDivElement) => container.querySelector<HTMLElement>('section[aria-label="Focused routine"]')!;
+function editPicker(container: HTMLDivElement) {
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Edit body"]');
+  expect(select, 'the edit body selector must have an accessible name').not.toBeNull();
+  return select!;
+}
+async function chooseBody(select: HTMLSelectElement, label: string) {
+  const option = [...select.options].find(option => option.textContent?.startsWith(label));
+  expect(option, `an explicit option for ${label}`).toBeDefined();
+  await act(async () => { select.value = option!.value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+}
+
+it('defaults to a changed RLL edit body and switches distinct bodies without reopening or recomparing', async () => {
+  const previous = await authoredRevision('RLL', body('RLL', undefined, 'XIC(UnmarkedOnly)OTE(UnmarkedCoil);')
+    + body('RLL', 'Current', 'XIC(CurrentOnly)OTE(CurrentCoil);') + body('RLL', 'PendingEdits', 'XIC(PendingOnly)OTE(PendingCoil);'));
+  const current = await authoredRevision('RLL', body('RLL', undefined, 'XIC(UnmarkedOnly)OTE(UnmarkedCoil);')
+    + body('RLL', 'Current', 'XIO(CurrentOnly)OTE(CurrentCoil);') + body('RLL', 'PendingEdits', 'XIO(PendingOnly)OTE(PendingCoil);'));
+  await inspectPair(previous, current, async (container, { opening, comparing, rendering }) => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    expect([...select.options].map(option => option.textContent)).toEqual(['Unmarked — unchanged', 'Current — changed', 'PendingEdits — changed']);
+    expect(select.selectedOptions[0].textContent).toBe('Current — changed');
+    expect(focused.querySelector('svg')?.textContent).toContain('CurrentOnly');
+    expect(focused.querySelector('svg')?.textContent).not.toMatch(/PendingOnly|UnmarkedOnly/);
+    const edit = comparing.mock.results[0].value.subjects[0].routines[0].diff.editComparisons!.find((edit: api.RoutineEditComparison) => edit.onlineEditType === 'Current')!;
+    const props = rendering.mock.calls.at(-1)![0] as api.InlineDiffRungProps;
+    const node = props.model.nodes.find(node => node.kind === 'instruction')!;
+    expect(node.kind).toBe('instruction');
+    if (node.kind === 'instruction') {
+      expect(node.oldInstruction).toBe(edit.previous!.rungs[0].instructions[0]);
+      expect(node.newInstruction).toBe(edit.current!.rungs[0].instructions[0]);
+      expect(node.oldInstruction?.binding).toBe(edit.previous!.rungs[0].instructions[0].binding);
+      expect(node.newInstruction?.binding).toBe(edit.current!.rungs[0].instructions[0].binding);
+    }
+    await chooseBody(select, 'PendingEdits');
+    expect(focused.querySelector('svg')?.textContent).toContain('PendingOnly');
+    expect(focused.querySelector('svg')?.textContent).not.toMatch(/CurrentOnly|UnmarkedOnly/);
+    await chooseBody(select, 'Unmarked');
+    expect(focused.querySelector('svg')?.textContent).toContain('UnmarkedOnly');
+    expect(focused.querySelector('svg')?.textContent).not.toMatch(/CurrentOnly|PendingOnly/);
+    expect(container.querySelector('nav[aria-label="Focused original files"] button')?.textContent).toBe(routinePath);
+    await act(async () => { container.querySelector<HTMLButtonElement>('nav[aria-label="Focused original files"] button')!.click(); });
+    expect(container.querySelector('pre[aria-label="Previous original text"] code')?.textContent).toBe(new TextDecoder().decode(previous.readRaw(routinePath)));
+    expect(container.querySelector('pre[aria-label="Current original text"] code')?.textContent).toBe(new TextDecoder().decode(current.readRaw(routinePath)));
+    expect(opening.mock.calls.map(call => call[0])).toHaveLength(2);
+    expect(comparing).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each(['added', 'removed'] as const)('keeps %s unmarked, explicit-empty and Current RLL bodies separate', async kind => {
+  const full = await authoredRevision('RLL', body('RLL', undefined, 'XIC(UnmarkedOnly)OTE(UnmarkedCoil);')
+    + body('RLL', '', 'XIC(EmptyLabelOnly)OTE(EmptyLabelCoil);') + body('RLL', 'Current', 'XIC(CurrentOnly)OTE(CurrentCoil);'));
+  const absent = await authoredRevision('RLL');
+  const previous = kind === 'added' ? absent : full, current = kind === 'added' ? full : absent;
+  await inspectPair(previous, current, async (container, { comparing, rendering }) => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    expect([...select.options].map(option => option.textContent)).toEqual(['Unmarked — changed', 'Empty label — changed', 'Current — changed']);
+    for (const [label, operand] of [['Unmarked', 'UnmarkedOnly'], ['Empty label', 'EmptyLabelOnly'], ['Current', 'CurrentOnly']]) {
+      await chooseBody(select, label);
+      expect(focused.querySelector('svg')?.getAttribute('data-state')).toBe(kind);
+      expect(focused.querySelector('svg')?.textContent).toContain(operand);
+      for (const other of ['UnmarkedOnly', 'EmptyLabelOnly', 'CurrentOnly'].filter(value => value !== operand)) expect(focused.querySelector('svg')?.textContent).not.toContain(other);
+      expect(rendering.mock.calls.at(-1)![0].instructionContext).toBe((kind === 'added' ? current : previous).parseResult.context);
+    }
+    expect(comparing).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('selects removed and added bodies inside one modified routine without borrowing Current rungs', async () => {
+  const previous = await authoredRevision('RLL', body('RLL', 'Current', 'XIC(StableOnly)OTE(StableCoil);')
+    + body('RLL', 'Original', 'XIC(RemovedOnly)OTE(RemovedCoil);'));
+  const current = await authoredRevision('RLL', body('RLL', 'Current', 'XIC(StableOnly)OTE(StableCoil);')
+    + body('RLL', 'PendingEdits', 'XIC(AddedOnly)OTE(AddedCoil);'));
+  await inspectPair(previous, current, async (container, { comparing, rendering }) => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    expect(select.selectedOptions[0].textContent).toBe('Original — changed');
+    expect(focused.querySelector('svg')?.getAttribute('data-state')).toBe('removed');
+    expect(focused.querySelector('svg')?.textContent).toContain('RemovedOnly');
+    expect(focused.querySelector('svg')?.textContent).not.toMatch(/StableOnly|AddedOnly/);
+    expect(rendering.mock.calls.at(-1)![0].instructionContext).toBe(previous.parseResult.context);
+    await chooseBody(select, 'PendingEdits');
+    expect(focused.querySelector('svg')?.getAttribute('data-state')).toBe('added');
+    expect(focused.querySelector('svg')?.textContent).toContain('AddedOnly');
+    expect(focused.querySelector('svg')?.textContent).not.toMatch(/StableOnly|RemovedOnly/);
+    expect(rendering.mock.calls.at(-1)![0].instructionContext).toBe(current.parseResult.context);
+    expect(comparing.mock.results[0].value.subjects[0].routines[0].diff.kind).toBe('modified');
+    expect(comparing).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('retains a declared-empty RLL edit body instead of borrowing another body', async () => {
+  const previous = await authoredRevision('RLL');
+  const current = await authoredRevision('RLL', body('RLL', 'Current', '') + body('RLL', 'PendingEdits', 'XIC(PendingOnly)OTE(PendingCoil);'));
+  await inspectPair(previous, current, async container => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    expect(select.selectedOptions[0].textContent).toBe('Current — changed');
+    expect(focused.querySelector('svg')).toBeNull();
+    expect(focused.textContent).toContain('This edit body has no ladder rungs.');
+    await chooseBody(select, 'PendingEdits');
+    expect(focused.querySelector('svg')?.textContent).toContain('PendingOnly');
+  });
+});
+
+it('retains Raw access for uncertain RLL edit bodies without rendering flattened rungs', async () => {
+  const content = body('RLL', 'Current', 'XIC(FirstDuplicate)OTE(A);') + body('RLL', 'Current', 'XIC(SecondDuplicate)OTE(B);');
+  const previous = await authoredRevision('RLL', content, 'Before'), current = await authoredRevision('RLL', content, 'After');
+  await inspectPair(previous, current, async container => {
+    const focused = focusedRoutine(container);
+    expect(focused.querySelector('svg')).toBeNull();
+    expect(focused.textContent).toContain('Routine body comparison is unavailable. Inspect the original files.');
+    expect(container.querySelector('nav[aria-label="Focused original files"] button')?.textContent).toBe(routinePath);
+  });
+});
+
+it('keeps ST edit-body selection explicit without substituting a ladder or flattened text view', async () => {
+  const previous = await authoredRevision('ST', body('ST', 'Current', 'CurrentOnly := 1;') + body('ST', 'PendingEdits', 'PendingOnly := 1;'));
+  const current = await authoredRevision('ST', body('ST', 'Current', 'CurrentOnly := 2;') + body('ST', 'PendingEdits', 'PendingOnly := 2;'));
+  await inspectPair(previous, current, async container => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    await chooseBody(select, 'PendingEdits');
+    expect(focused.querySelector('svg')).toBeNull();
+    expect(focused.textContent).toContain('Structured Text comparison is unavailable here. Inspect the original files.');
+    expect(focused.textContent).not.toMatch(/CurrentOnly|PendingOnly/);
+  });
+});

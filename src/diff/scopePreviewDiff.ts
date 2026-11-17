@@ -86,7 +86,7 @@ export function previewScopeIndex(revision: ExplodedPreviewRevision): PreviewSco
 /** Restrict existing Rockwell change records to fields backed by the selected physical file. */
 export function scopePreviewDiff(diff: L5XDiff, previous: PreviewScopeIndex, current: PreviewScopeIndex,
   oldPath: string, newPath: string, blocked: ReadonlySet<unknown> = new Set()): L5XDiff {
-  const touches = (oldValue: unknown, newValue: unknown, field?: string) => field === undefined && (blocked.has(oldValue) || blocked.has(newValue))
+  const touches = (oldValue: unknown, newValue: unknown, field?: string) => blocked.has(oldValue) || blocked.has(newValue)
     ? false : previous.touches(oldValue, oldPath, field) || current.touches(newValue, newPath, field);
   const properties = (oldValue: unknown, newValue: unknown, changes?: PropertyChange[]) => changes?.filter(change => touches(oldValue, newValue, change.property));
   const oldController = previous.resources.find(resource => resource.kind === 'controller')?.data;

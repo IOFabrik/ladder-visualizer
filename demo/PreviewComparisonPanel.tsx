@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildInlineDiffModel, compareExplodedPreviews, diffPreviewFiles, InlineDiffRung, openExplodedPreview } from '../src';
-import type { AffectedPreviewRoutine, ExplodedPreviewRevision, PreviewFileEvidence, PreviewFilePair } from '../src';
+import type { AffectedPreviewRoutine, ExplodedPreviewRevision, PreviewFileEvidence, PreviewFilePair, RoutineEditComparison } from '../src';
 import { previewFolderSource } from './preview-folder';
 import { SourceFileComparison } from './SourceFileComparison';
 import { focusedPreviewFiles, folderPreviewFileChanges } from './preview-files';
@@ -15,6 +15,7 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
   const [sides, setSides] = useState<Record<Side, Selection>>({ previous: { loading: false }, current: { loading: false } });
   const jobs = useRef<Record<Side, Job>>({ previous: { generation: 0 }, current: { generation: 0 } });
   const [selectedRoutine, setSelectedRoutine] = useState<AffectedPreviewRoutine | null>(null);
+  const [selectedEdit, setSelectedEdit] = useState<{ routine: AffectedPreviewRoutine; edit: RoutineEditComparison } | null>(null);
   const [selectedFile, setSelectedFile] = useState<{ file: PreviewFilePair; previous?: ExplodedPreviewRevision; current?: ExplodedPreviewRevision } | null>(null);
   useEffect(() => () => {
     for (const side of ['previous', 'current'] as const) {
@@ -29,6 +30,7 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
     event.currentTarget.value = '';
     if (!files.length) return;
     setSelectedRoutine(null);
+    setSelectedEdit(null);
     setSelectedFile(null);
     const previous = jobs.current[side], job = { generation: previous.generation + 1, abort: new AbortController() };
     jobs.current[side] = job; previous.abort?.abort();
@@ -53,13 +55,25 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
     ? compareExplodedPreviews(previous, current, folderPreviewFileChanges(bytes)) : undefined, [previous, current, bytes]);
   const affected = comparison?.subjects.flatMap(subject => subject.routines) ?? [];
   const focused = affected.length === 1 ? affected[0] : selectedRoutine && affected.includes(selectedRoutine) ? selectedRoutine : null;
+  const edits = focused?.diff.editComparisons;
+  const edit = selectedEdit?.routine === focused && edits?.includes(selectedEdit.edit) ? selectedEdit.edit
+    : edits?.find(item => item.state === 'changed' && item.diff && item.diff.bodyComparison !== 'unavailable')
+      ?? edits?.find(item => item.state !== 'unavailable') ?? edits?.[0];
+  const bodyDiff = edits ? edit?.diff : focused?.diff;
+  const oldBody = edits ? edit?.previous : bodyDiff?.oldRoutine;
+  const newBody = edits ? edit?.current : bodyDiff?.newRoutine;
+  const bodyType = bodyDiff?.routineType ?? newBody?.type ?? oldBody?.type ?? focused?.diff.routineType;
+  const bodyUnavailable = focused?.diff.bodyComparison === 'unavailable' || bodyDiff?.bodyComparison === 'unavailable'
+    || !!edits && (!edit || edit.state === 'unavailable' || !oldBody && !newBody || edit.state === 'changed' && !bodyDiff);
   const rows = useMemo(() => {
-    if (!focused || focused.diff.bodyComparison === 'unavailable' || focused.diff.routineType !== 'RLL') return [];
-    const diff = focused.diff;
-    const alignment = diff.rungAlignment ?? (diff.kind === 'added' ? diff.newRoutine?.rungs.map(newRung => ({ oldRung: undefined, newRung }))
-      : diff.kind === 'removed' ? diff.oldRoutine?.rungs.map(oldRung => ({ oldRung, newRung: undefined })) : undefined) ?? [];
+    if (!focused || bodyUnavailable || bodyType !== 'RLL') return [];
+    // Once edit bodies are present, only that body's diff and retained rungs
+    // are valid. The full routine arrays combine different source bodies.
+    const alignment = bodyDiff?.rungAlignment ?? (bodyDiff?.kind === 'added' ? newBody?.rungs.map(newRung => ({ oldRung: undefined, newRung }))
+      : bodyDiff?.kind === 'removed' ? oldBody?.rungs.map(oldRung => ({ oldRung, newRung: undefined }))
+        : edit?.state === 'unchanged' ? oldBody?.rungs.map((oldRung, index) => ({ oldRung, newRung: newBody?.rungs[index] })) : undefined) ?? [];
     return alignment.map(pair => buildInlineDiffModel(pair));
-  }, [focused]);
+  }, [focused, bodyUnavailable, bodyType, bodyDiff, oldBody, newBody, edit]);
   const selected = focused?.current ?? focused?.previous;
   const focusedFiles = focusedPreviewFiles(comparison, focused ?? undefined);
   const selectFile = (path: string) => {
@@ -136,11 +150,26 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
       <p>Previous instructions are red; current instructions are green. Unchanged rungs retain surrounding context.</p>
       {focusedFiles.length > 0 && <nav aria-label="Focused original files">{focusedFiles.map(file =>
         <button key={file.file.path} onClick={() => selectFile(file.file.path)}>{file.file.path}</button>)}</nav>}
-      {focused.diff.bodyComparison === 'unavailable' ? <p>Routine body comparison is unavailable.</p>
-        : rows.length ? <div style={{ overflowX: 'auto' }}>{rows.map((model, index) => <InlineDiffRung key={index} model={model}
-          instructionContext={current?.parseResult.context ?? previous?.parseResult.context} />)}</div>
-          : <p>Ladder visualization is unavailable for this routine.</p>}
+      {edits && edits.length > 0 && <label>Edit body{' '}
+        <select aria-label="Edit body" value={edits.indexOf(edit!)} onChange={event => setSelectedEdit({ routine: focused, edit: edits[Number(event.currentTarget.value)] })}>
+          {edits.map((item, index) => <option key={index} value={index}>{editLabel(item)} — {item.state}</option>)}
+        </select>
+      </label>}
+      {bodyUnavailable ? <p>Routine body comparison is unavailable. Inspect the original files.</p>
+        : bodyType === 'ST' ? <p>Structured Text comparison is unavailable here. Inspect the original files.</p>
+          : rows.length ? <div style={{ overflowX: 'auto' }}>{rows.map((model, index) => <InlineDiffRung key={index} model={model}
+            instructionContext={newBody ? current?.parseResult.context : previous?.parseResult.context} />)}</div>
+            : bodyType === 'RLL' && (oldBody || newBody) ? <p>{edits ? 'This edit body has no ladder rungs.' : 'This routine has no ladder rungs.'}</p>
+              : <p>Ladder visualization is unavailable for this routine.</p>}
+
     </section>}
   </section>;
 }
 const ownerNames = { program: 'Program', aoi: 'AOI' };
+
+function editLabel(edit: RoutineEditComparison) {
+  if (edit.onlineEditType === undefined) return 'Unmarked';
+  if (edit.onlineEditType === '') return 'Empty label';
+  // Keep named labels distinct even if a vendor uses one of our absence labels.
+  return ['Unmarked', 'Empty label'].includes(edit.onlineEditType) ? JSON.stringify(edit.onlineEditType) : edit.onlineEditType;
+}
