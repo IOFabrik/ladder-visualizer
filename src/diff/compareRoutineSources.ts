@@ -26,6 +26,23 @@ interface Partition {
 }
 const bodyNames = ['RLLContent', 'STContent', 'FBDContent'];
 const labelKey = (body: Body) => body.onlineEditType === undefined ? '\u0000' : `\u0001${body.onlineEditType}`;
+/** Follow only source elements consumed by the existing body comparators. */
+function comparedBodyElement(header: PlcSourceElement, body: PlcSourceElement): boolean {
+  if (header.sourcePath === body.sourcePath) return true;
+  if (!header.sourcePath.startsWith(body.sourcePath + '/')) return false;
+  const names = header.sourcePath.slice(body.sourcePath.length + 1).split('/').map(name => name.replace(/\[\d+\]$/, ''));
+  const textValues = (values: string[], fbd = false) => values.every(name =>
+    (fbd ? ['Value', 'LocalizedText'] : ['Value', 'LocalizedDescription', 'LocalizedRevisionNote']).includes(name));
+  if (body.name === 'STContent') return names.length === 1 && names[0] === 'Line';
+  if (body.name === 'RLLContent') return names[0] === 'Rung' && (names.length === 1
+    || names[1] === 'Text' && names.length === 2 || names[1] === 'Comment' && textValues(names.slice(2)));
+  if (names[0] !== 'Sheet') return false;
+  if (names.length <= 2) return true;
+  if (names[1] === 'Description') return textValues(names.slice(2));
+  if (names[1] === 'Block') return names.length === 3 && names[2] === 'Array';
+  if (names[1] === 'AddOnInstruction') return names.length === 3 && names[2] === 'InOutParameter';
+  return names[1] === 'TextBox' && names[2] === 'Text' && textValues(names.slice(3), true);
+}
 
 /** Use recorded source ownership, never infer edit boundaries from flattened rung/line numbers. */
 function partition(document: PlcDocument | undefined, resource: RoutineResource | undefined): Partition {
@@ -50,7 +67,7 @@ function partition(document: PlcDocument | undefined, resource: RoutineResource 
   }
   const namespaces = sourceNamespaces(document);
   if (namespaces.resourceForeign(resource) || headers.some(header =>
-    children.some(body => header.sourcePath === body.sourcePath || header.sourcePath.startsWith(body.sourcePath + '/'))
+    children.some(body => comparedBodyElement(header, body))
       && namespaces.foreign(header.sourcePath))) {
     return unavailable('The routine body contains XML in a foreign namespace.');
   }

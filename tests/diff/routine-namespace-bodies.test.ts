@@ -64,6 +64,43 @@ describe('native routine body namespace evidence', () => {
     expect(compare(parsed(source(type, false, 'foreign-body-reset-leaf')), parsed(source(type, true, 'foreign-body-reset-leaf'))).available).toBe(false);
   });
 
+  it.each(['rung Text', 'rung Comment', 'FBD element', 'FBD wire', 'FBD description', 'FBD TextBox text'] as const)('keeps comparison-relevant foreign %s payload unavailable', field => {
+    const make = (changed: boolean) => {
+      let text = source(field.startsWith('rung') ? 'RLL' : 'FBD', false, 'reset');
+      if (field === 'rung Text') text = text.replace('<Text>', '<Text xmlns="urn:foreign">').replace('NOP();', changed ? 'XIC(A)OTE(B);' : 'NOP();');
+      if (field === 'rung Comment') text = text.replace('</Rung>', `<Comment xmlns="urn:foreign">${changed ? 'Current' : 'Previous'}</Comment></Rung>`);
+      if (field === 'FBD element') text = text.replace('<IRef ', '<IRef xmlns="urn:foreign" ').replace('Operand="Previous"', `Operand="${changed ? 'Current' : 'Previous'}"`);
+      if (field === 'FBD wire') text = text.replace('</Sheet>', `<ORef ID="1" X="80" Y="10" Operand="Out1"/><ORef ID="2" X="80" Y="80" Operand="Out2"/><Wire xmlns="urn:foreign" FromID="0" ToID="${changed ? 2 : 1}"/></Sheet>`);
+      if (field === 'FBD description') text = text.replace('</Sheet>', `<Description xmlns="urn:foreign">${changed ? 'Current' : 'Previous'}</Description></Sheet>`);
+      if (field === 'FBD TextBox text') text = text.replace('</Sheet>', `<TextBox ID="1" X="80" Y="10" Width="100"><Text xmlns="urn:foreign">${changed ? 'Current' : 'Previous'}</Text></TextBox></Sheet>`);
+      return text;
+    };
+    const previousSource = make(false), currentSource = make(true);
+    expect(compare(parsed(previousSource), parsed(currentSource)).available).toBe(false);
+    const result = diffDocuments({ state: 'present', source: previousSource }, { state: 'present', source: currentSource });
+    expect(result.typed?.programs).toEqual([]);
+    expect(result.coverage.limits.some(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT')).toBe(true);
+  });
+
+  it.each((['RLL', 'ST', 'FBD'] as const).flatMap(type => [false, true].map(nativeEdit => ({ type, nativeEdit }))))('retains $type comparison beside unrelated foreign extensions: nativeEdit=$nativeEdit', ({ type, nativeEdit }) => {
+    const make = (changed: boolean) => {
+      const extension = `<VendorExtension xmlns="urn:foreign"><Text xmlns="">${changed ? 'Current' : 'Previous'} extension</Text></VendorExtension>`;
+      const text = source(type, changed && nativeEdit, 'reset');
+      return type === 'RLL' ? text.replace('</Rung>', extension + '</Rung>')
+        : type === 'ST' ? text.replace('</Line>', extension + '</Line>')
+          : text.replace(/(<IRef[^>]*?)\/>/, '$1>' + extension + '</IRef>');
+    };
+    const previousSource = make(false), currentSource = make(true);
+    expect(compare(parsed(previousSource), parsed(currentSource)).available).toBe(true);
+    const result = diffDocuments({ state: 'present', source: previousSource }, { state: 'present', source: currentSource });
+    if (nativeEdit) expect(result.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'R', kind: 'modified' }]);
+    else expect(result.typed?.summary.totalChanges).toBe(0);
+    expect(result.source.status).toBe('different');
+    expect(result.coverage.limits.some(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT')).toBe(false);
+    expect(result.oldRevision).toMatchObject({ source: previousSource });
+    expect(result.newRevision).toMatchObject({ source: currentSource });
+  });
+
   it('uses retained namespace headers without reparsing or mutating either model', () => {
     const previous = parsed(source('RLL', false, 'leaf')), current = parsed(source('RLL', true, 'leaf'));
     const snapshot = JSON.stringify([previous.document, current.document]), parse = vi.spyOn(parsers, 'parseDocumentString');
