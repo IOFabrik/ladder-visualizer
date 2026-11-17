@@ -61,7 +61,7 @@ describe('source-aware native document comparison views', () => {
     const previous = parsed(aoi(`<${collection}>${entry('xmlns="urn:foreign"')}</${collection}>`));
     const current = parsed(aoi(`<${collection}>${entry('Name="New"')}</${collection}>`));
     const result = compare(previous, current), change = result.typed!.aois[0];
-    expect(collection === 'Parameters' ? change.parameterSummary : change.localTagSummary).toEqual({ added: 1, removed: 0, modified: 0 });
+    expect(collection === 'Parameters' ? change.parameterDiffs : change.localTagDiffs).toMatchObject([{ name: 'New', kind: 'added' }]);
     expect(change.oldAOI).toBe(previous.data!.resources.find(resource => resource.kind === 'aoi')!.data);
     expect(change.newAOI).toBe(current.data!.resources.find(resource => resource.kind === 'aoi')!.data);
     expect(change.oldAOI?.[collection === 'Parameters' ? 'parameters' : 'localTags']).toHaveLength(1);

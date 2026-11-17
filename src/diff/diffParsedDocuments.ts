@@ -1,7 +1,7 @@
 import type { ParseResult } from '../parsers/parser-interface';
 import { encodedDataAttributeLookup } from '../parsers/l5x/l5x-encoded-data';
 import type { NormalizedController, NormalizedRoutine, NormalizedProgram, NormalizedAOI, PlcDocument } from '../types';
-import { diffControllers, diffRoutines, summarizeDiff } from './diffControllers';
+import { diffControllers, diffRoutines } from './diffControllers';
 import type { ChangeKind, L5XDiff, RoutineDiff } from './types';
 import { compareRoutineSources, type RoutineResource } from './compareRoutineSources';
 import { matchByKey } from './matching';
@@ -142,7 +142,7 @@ export function diffParsedDocuments(
   const newController = controller(newRevision, 'current');
   const oldDocument = oldRevision.state === 'present' ? oldRevision.parseResult.data : undefined;
   const newDocument = newRevision.state === 'present' ? newRevision.parseResult.data : undefined;
-  let typed = oldController && newController ? diffControllers(oldController, newController) : undefined;
+  const typed = oldController && newController ? diffControllers(oldController, newController) : undefined;
   if (typed) {
     typed.controllerInfo.changes = typed.controllerInfo.changes.map(change => ({ ...change,
       oldValue: oldRevision.state === 'absent' ? undefined : change.oldValue,
@@ -251,7 +251,7 @@ export function diffParsedDocuments(
         program.localTagDiffs?.length || program.parameterDiffs?.length || program.propertyChanges?.length);
     typed.aois = typed.aois.filter(aoi => !hasOpaqueCounterpart('AddOnInstructionDefinition', aoi.name, aoi.kind))
       .filter(aoi => aoi.kind !== 'modified' || aoi.routineDiffs?.length || aoi.propertyChanges?.length ||
-        Object.values(aoi.parameterSummary ?? {}).some(Boolean) || Object.values(aoi.localTagSummary ?? {}).some(Boolean));
+        aoi.parameterDiffs?.length || aoi.localTagDiffs?.length);
     typed.tags = typed.tags.filter(item => !hasOpaqueCounterpart('Tag', item.name, item.kind));
     typed.dataTypes = typed.dataTypes.filter(item => !hasOpaqueCounterpart('DataType', item.name, item.kind));
     typed.modules = typed.modules.filter(item => !hasOpaqueCounterpart('Module', item.name, item.kind));
@@ -262,7 +262,6 @@ export function diffParsedDocuments(
     typed.dataTypes = typed.dataTypes.map(item => ({ ...item, oldDataType: original(item.oldDataType), newDataType: original(item.newDataType) }));
     if (typed.correspondence) typed.correspondence = typed.correspondence.map(issue => ({ ...issue,
       oldItems: issue.oldItems.map(original), newItems: issue.newItems.map(original) }));
-    typed = { ...typed, summary: summarizeDiff(typed) };
     if (typed.correspondence?.length) limits.push({ code: 'AMBIGUOUS_CORRESPONDENCE',
       message: 'Some exported names do not establish unique counterparts. Unresolved occurrences remain separate and do not prove additions or removals.' });
   }

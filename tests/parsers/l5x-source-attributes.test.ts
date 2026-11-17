@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from '../diff/expect-records';
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -129,8 +130,8 @@ describe('source attributes for every L5X element', () => {
       const changed = diffAttributes(attributes(oldDoc, oldPath), attributes(newDoc, newPath)).filter(row => row.kind !== 'unchanged');
       expect(changed).toEqual(name === 'A' ? [{ name: 'Future', kind: 'modified', oldValue: 'old', newValue: 'new' }] : []);
     }
-    // Source-only fields stay visible without inflating the normalized diff's counts.
+    // Source-only fields stay visible without inventing normalized change records.
     expect(comparison.source.status).toBe('different');
-    expect(comparison.typed!.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(comparison.typed!);
   });
 });

@@ -37,7 +37,7 @@ describe('Studio 5000 renumbering', () => {
   it('reports the inserted rung instead of modifying the following rung', () => {
     const result = diffControllers(controller(['XIC(Flag)OTE(Output);']),
       controller(['NOP();', 'XIC(Flag)OTE(Output);'])).programs[0].routineDiffs[0];
-    expect(result.summary).toEqual({ rungsAdded: 1, rungsRemoved: 0, rungsModified: 0 });
+
     expect(result.rungDiffs.map(rung => [rung.kind, rung.rungNumber])).toEqual([['added', 0]]);
   });
 
@@ -77,7 +77,7 @@ describe('Studio 5000 renumbering', () => {
     const edit = 'JSR(GroupChanged,0);';
     const next = [logic[0], ...(editFirst ? [edit, 'NOP();'] : ['NOP();', edit]), logic[2]];
     const diff = diffControllers(controller(logic), controller(next)).programs[0].routineDiffs[0];
-    expect(diff.summary).toEqual({ rungsAdded: 1, rungsRemoved: 0, rungsModified: 1 });
+    expect(diff.rungDiffs).toHaveLength(2);
     expect(diff.rungDiffs!.find(rung => rung.kind === 'modified')?.newRung?.raw).toBe(edit);
     expect(diff.rungDiffs!.find(rung => rung.kind === 'added')?.newRung?.raw).toBe('NOP();');
   });
@@ -87,7 +87,8 @@ describe('Studio 5000 renumbering', () => {
     next.programs[0].routines[0].rungs[1].comment = 'Changed comment';
     next.programs[0].routines[0].rungs[2].type = 'Insert';
     const diff = diffControllers(old, next).programs[0].routineDiffs[0];
-    expect(diff.summary).toEqual({ rungsAdded: 0, rungsRemoved: 0, rungsModified: 3 });
+    expect(diff.rungDiffs!.map(rung => [rung.kind, rung.rungNumber, rung.newRung?.raw]))
+      .toEqual(next.programs[0].routines[0].rungs.map(rung => ['modified', rung.number, rung.raw]));
     expect(diff.rungDiffs![1].propertyChanges).toContainEqual({
       property: 'comment', oldValue: undefined, newValue: 'Changed comment',
     });
@@ -198,9 +199,9 @@ describe('Studio 5000 renumbering', () => {
       const memoryBefore = process.resourceUsage().maxRSS;
       const started = performance.now();
       const diff = diffControllers(old, nu);
-      expect(diff.summary.rungs.added).toBe(scenario === 'inserted' ? 1 : 0);
-      expect(diff.summary.rungs.modified).toBe(scenario === 'edited' ? 1 : 0);
-      expect(diff.summary.rungs.removed).toBe(0);
+      expect(diff.programs.flatMap(program => program.routineDiffs).flatMap(routine => routine.rungDiffs ?? []))
+        .toMatchObject(scenario === 'unchanged' ? [] : [{ kind: scenario === 'inserted' ? 'added' : 'modified',
+          rungNumber: 1, newRung: { raw: next[1] } }]);
       expect(process.resourceUsage().maxRSS - memoryBefore).toBeLessThan(64 * 1024);
       expect(performance.now() - started).toBeLessThan(1500);
     }
@@ -253,7 +254,8 @@ describe('Studio 5000 renumbering', () => {
     next.programs[0].routines[0].rungs.forEach(rung => { rung.comment = 'Updated comment'; rung.type = 'Insert'; });
     const started = performance.now();
     const diff = diffControllers(old, next);
-    expect(diff.summary.rungs).toEqual({ added: 0, removed: 0, modified: 3000 });
+    expect(diff.programs[0].routineDiffs[0].rungDiffs!.map(rung => [rung.kind, rung.rungNumber, rung.newRung?.comment, rung.newRung?.type]))
+      .toEqual(raws.map((_, index) => ['modified', index, 'Updated comment', 'Insert']));
     expect(performance.now() - started).toBeLessThan(1500);
   });
 
@@ -268,7 +270,8 @@ describe('Studio 5000 renumbering', () => {
       for (const reverse of [false, true]) {
         const old = controller(reverse ? next : raws), nu = controller(reverse ? raws : next);
         const diff = diffControllers(old, nu).programs[0].routineDiffs[0];
-        expect(diff.summary).toEqual({ rungsAdded: reverse ? 0 : 2, rungsRemoved: reverse ? 2 : 0, rungsModified: 0 });
+        expect(diff.rungDiffs).toHaveLength(2);
+        expect(diff.rungDiffs!.every(rung => rung.kind === (reverse ? 'removed' : 'added'))).toBe(true);
         expect(diff.rungAlignment!.flatMap(pair => pair.oldRung ? [pair.oldRung] : []))
           .toEqual(old.programs[0].routines[0].rungs);
         expect(diff.rungAlignment!.flatMap(pair => pair.newRung ? [pair.newRung] : []))
@@ -281,7 +284,8 @@ describe('Studio 5000 renumbering', () => {
     const old = controller(['NOP();']);
     const next = controller([...Array.from({ length: 1001 }, (_, index) => `XIC(Input${index})OTE(Output);`), 'NOP();']);
     const diff = diffControllers(old, next).programs[0].routineDiffs[0];
-    expect(diff.summary).toEqual({ rungsAdded: 1001, rungsRemoved: 0, rungsModified: 0 });
+    expect(diff.rungDiffs!.map(rung => [rung.kind, rung.rungNumber, rung.newRung?.raw]))
+      .toEqual(next.programs[0].routines[0].rungs.slice(0, 1001).map(rung => ['added', rung.number, rung.raw]));
     expect(diff.rungAlignment!.at(-1)?.oldRung).toBe(old.programs[0].routines[0].rungs[0]);
     expect(diff.rungAlignment!.at(-1)?.newRung?.number).toBe(1001);
   });

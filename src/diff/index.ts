@@ -8,7 +8,7 @@
  * import { diffControllers } from 'ladder-visualizer/diff';
  *
  * const diff = diffControllers(oldController, newController);
- * console.log(diff.summary.totalChanges);
+ * console.log(diff.controllerInfo.changes);
  * ```
  */
 
@@ -49,9 +49,10 @@ export type {
   DataTypeMemberDiff,
   DataTypeDiff,
   AOIDiff,
+  AOIParameterDiff,
+  AOILocalTagDiff,
   ModuleDiff,
   L5XDiff,
-  L5XDiffSummary,
 } from './types';
 
 export type {

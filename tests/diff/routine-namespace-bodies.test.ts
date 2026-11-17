@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it, vi } from 'vitest';
 import * as parsers from '../../src/parsers';
 import { diffDocuments } from '../../src/diff/diffDocuments';
@@ -94,7 +95,7 @@ describe('native routine body namespace evidence', () => {
     expect(compare(parsed(previousSource), parsed(currentSource)).available).toBe(true);
     const result = diffDocuments({ state: 'present', source: previousSource }, { state: 'present', source: currentSource });
     if (nativeEdit) expect(result.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'R', kind: 'modified' }]);
-    else expect(result.typed?.summary.totalChanges).toBe(0);
+    else expectNoTypedChanges(result.typed);
     expect(result.source.status).toBe('different');
     expect(result.coverage.limits.some(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT')).toBe(false);
     expect(result.oldRevision).toMatchObject({ source: previousSource });

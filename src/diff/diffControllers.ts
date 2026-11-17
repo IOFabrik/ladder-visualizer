@@ -30,13 +30,14 @@ import type {
   NormalizedDataType,
   NormalizedDataTypeMember,
   NormalizedAOI,
+  AOIParameter,
+  AOILocalTag,
   NormalizedModule,
   STLine,
 } from '../types';
 
 import type {
   L5XDiff,
-  L5XDiffSummary,
   ControllerInfoDiff,
   ProgramDiff,
   ParameterDiff,
@@ -48,6 +49,8 @@ import type {
   DataTypeDiff,
   DataTypeMemberDiff,
   AOIDiff,
+  AOIParameterDiff,
+  AOILocalTagDiff,
   ModuleDiff,
   CorrespondenceIssue,
 } from './types';
@@ -92,7 +95,7 @@ function declarationOrder(oldItems: Array<{ name: string }>, newItems: Array<{ n
  * @param newController - The "after" state (e.g., current working tree).
  * Compares supported normalized fields only. Preserved XML is outside this API;
  * use diffDocuments to retain independent original-source status and coverage.
- * @returns Per-section details and summary counts, not whole-project equivalence.
+ * @returns Supported change records, not whole-project equivalence.
  */
 export function diffControllers(
   oldController: NormalizedController,
@@ -110,8 +113,6 @@ export function diffControllers(
   const aois = diffAOIs(oldController.aois, newController.aois, correspondence);
   const modules = diffModules(oldController.modules, newController.modules, correspondence);
 
-  const summary = summarizeDiff({ programs, tags, dataTypes, aois, modules, tasks });
-
   return {
     controllerInfo,
     programs,
@@ -120,7 +121,6 @@ export function diffControllers(
     dataTypes,
     aois,
     modules,
-    summary,
     ...(correspondence.length ? { correspondence } : {}),
   };
 }
@@ -319,9 +319,6 @@ export function diffRoutines(
       routineType: routine.type,
       newRoutine: routine,
       fbdDiff: routine.fbd ? diffFBD(undefined, routine.fbd) : undefined,
-      summary: routine.type === 'RLL'
-        ? { rungsAdded: routine.rungs.length, rungsRemoved: 0, rungsModified: 0 }
-        : undefined,
     });
   }
 
@@ -332,9 +329,6 @@ export function diffRoutines(
       routineType: routine.type,
       oldRoutine: routine,
       fbdDiff: routine.fbd ? diffFBD(routine.fbd, undefined) : undefined,
-      summary: routine.type === 'RLL'
-        ? { rungsAdded: 0, rungsRemoved: routine.rungs.length, rungsModified: 0 }
-        : undefined,
     });
   }
 
@@ -348,16 +342,10 @@ export function diffRoutines(
     let rungDiffs: RungDiff[] | undefined;
     let rungAlignment: RoutineDiff['rungAlignment'];
     let stDiff: STDiff | undefined;
-    let summary: RoutineDiff['summary'] | undefined;
 
     if (newItem.type === 'RLL' || oldItem.type === 'RLL') {
       rungAlignment = alignRungs(oldItem.rungs, newItem.rungs);
       rungDiffs = diffRungs(rungAlignment);
-      summary = {
-        rungsAdded: rungDiffs.filter((r) => r.kind === 'added').length,
-        rungsRemoved: rungDiffs.filter((r) => r.kind === 'removed').length,
-        rungsModified: rungDiffs.filter((r) => r.kind === 'modified').length,
-      };
     }
 
     if (newItem.type === 'ST' || oldItem.type === 'ST') {
@@ -381,7 +369,6 @@ export function diffRoutines(
         propertyChanges: propertyChanges.length > 0 ? propertyChanges : undefined,
         oldRoutine: oldItem,
         newRoutine: newItem,
-        summary,
       });
     }
   }
@@ -722,6 +709,40 @@ const AOI_LOCAL_TAG_PROPS = [
   'defaultValue', 'defaultData',
 ];
 
+function diffAOIParameters(oldParameters: AOIParameter[], newParameters: AOIParameter[],
+  correspondence: CorrespondenceIssue[], owner: NonNullable<CorrespondenceIssue['owner']>): AOIParameterDiff[] {
+  const { added, removed, matched } = matchEntities(oldParameters, newParameters,
+    parameter => parameter.name, correspondence, 'parameters', owner);
+  const diffs: AOIParameterDiff[] = [
+    ...added.map(parameter => ({ name: parameter.name, kind: 'added' as const, newParameter: parameter })),
+    ...removed.map(parameter => ({ name: parameter.name, kind: 'removed' as const, oldParameter: parameter })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(oldItem as unknown as Record<string, unknown>,
+      newItem as unknown as Record<string, unknown>, AOI_PARAMETER_PROPS);
+    if (propertyChanges.length) diffs.push({ name: oldItem.name, kind: 'modified', propertyChanges,
+      oldParameter: oldItem, newParameter: newItem });
+  }
+  return diffs;
+}
+
+function diffAOILocalTags(oldTags: AOILocalTag[], newTags: AOILocalTag[],
+  correspondence: CorrespondenceIssue[], owner: NonNullable<CorrespondenceIssue['owner']>): AOILocalTagDiff[] {
+  const { added, removed, matched } = matchEntities(oldTags, newTags,
+    tag => tag.name, correspondence, 'localTags', owner);
+  const diffs: AOILocalTagDiff[] = [
+    ...added.map(tag => ({ name: tag.name, kind: 'added' as const, newTag: tag })),
+    ...removed.map(tag => ({ name: tag.name, kind: 'removed' as const, oldTag: tag })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(oldItem as unknown as Record<string, unknown>,
+      newItem as unknown as Record<string, unknown>, AOI_LOCAL_TAG_PROPS);
+    if (propertyChanges.length) diffs.push({ name: oldItem.name, kind: 'modified', propertyChanges,
+      oldTag: oldItem, newTag: newItem });
+  }
+  return diffs;
+}
+
 function diffAOIs(
   oldAOIs: NormalizedAOI[],
   newAOIs: NormalizedAOI[],
@@ -737,16 +758,18 @@ function diffAOIs(
 
   for (const aoi of added) {
     const owner = { kind: 'aoi' as const, name: aoi.name };
-    matchEntities([], aoi.parameters, parameter => parameter.name, correspondence, 'parameters', owner);
-    matchEntities([], aoi.localTags, tag => tag.name, correspondence, 'localTags', owner);
-    diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi, routineDiffs: diffRoutines([], aoi.routines, correspondence, owner) });
+    diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi,
+      parameterDiffs: diffAOIParameters([], aoi.parameters, correspondence, owner),
+      localTagDiffs: diffAOILocalTags([], aoi.localTags, correspondence, owner),
+      routineDiffs: diffRoutines([], aoi.routines, correspondence, owner) });
   }
 
   for (const aoi of removed) {
     const owner = { kind: 'aoi' as const, name: aoi.name };
-    matchEntities(aoi.parameters, [], parameter => parameter.name, correspondence, 'parameters', owner);
-    matchEntities(aoi.localTags, [], tag => tag.name, correspondence, 'localTags', owner);
-    diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi, routineDiffs: diffRoutines(aoi.routines, [], correspondence, owner) });
+    diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi,
+      parameterDiffs: diffAOIParameters(aoi.parameters, [], correspondence, owner),
+      localTagDiffs: diffAOILocalTags(aoi.localTags, [], correspondence, owner),
+      routineDiffs: diffRoutines(aoi.routines, [], correspondence, owner) });
   }
 
   for (const { oldItem, newItem } of matched) {
@@ -758,52 +781,14 @@ function diffAOIs(
     );
     propertyChanges.push(...declarationOrder(oldItem.parameters, newItem.parameters, 'parameterOrder'));
 
-    // Compute parameter summary
-    const paramMatch = matchEntities(oldItem.parameters, newItem.parameters, (p) => p.name, correspondence, 'parameters', owner);
-    let paramModified = 0;
-    for (const { oldItem: oldP, newItem: newP } of paramMatch.matched) {
-      const pChanges = diffProperties(
-        oldP as unknown as Record<string, unknown>,
-        newP as unknown as Record<string, unknown>,
-        AOI_PARAMETER_PROPS,
-      );
-      if (pChanges.length > 0) paramModified++;
-    }
-
-    const localMatch = matchEntities(oldItem.localTags, newItem.localTags, (tag) => tag.name, correspondence, 'localTags', owner);
-    let localModified = 0;
-    for (const { oldItem: oldTag, newItem: newTag } of localMatch.matched) {
-      const localChanges = diffProperties(
-        oldTag as unknown as Record<string, unknown>,
-        newTag as unknown as Record<string, unknown>,
-        AOI_LOCAL_TAG_PROPS,
-      );
-      if (localChanges.length > 0) localModified++;
-    }
+    const parameterDiffs = diffAOIParameters(oldItem.parameters, newItem.parameters, correspondence, owner);
+    const localTagDiffs = diffAOILocalTags(oldItem.localTags, newItem.localTags, correspondence, owner);
 
     // Check routines within the AOI
     const routineDiffs = diffRoutines(oldItem.routines, newItem.routines, correspondence, owner);
 
-    const paramSummary = {
-      added: paramMatch.added.length,
-      removed: paramMatch.removed.length,
-      modified: paramModified,
-    };
-    const localTagSummary = {
-      added: localMatch.added.length,
-      removed: localMatch.removed.length,
-      modified: localModified,
-    };
-
-    const hasChanges =
-      propertyChanges.length > 0 ||
-      paramSummary.added > 0 ||
-      paramSummary.removed > 0 ||
-      paramSummary.modified > 0 ||
-      localTagSummary.added > 0 ||
-      localTagSummary.removed > 0 ||
-      localTagSummary.modified > 0 ||
-      routineDiffs.length > 0;
+    const hasChanges = propertyChanges.length > 0 || parameterDiffs.length > 0
+      || localTagDiffs.length > 0 || routineDiffs.length > 0;
 
     if (hasChanges) {
       diffs.push({
@@ -813,8 +798,8 @@ function diffAOIs(
         oldAOI: oldItem,
         newAOI: newItem,
         routineDiffs,
-        parameterSummary: paramSummary,
-        localTagSummary,
+        parameterDiffs,
+        localTagDiffs,
       });
     }
   }
@@ -887,68 +872,4 @@ function diffModules(
   }
 
   return diffs;
-}
-
-// ============================================================================
-// Summary Computation
-// ============================================================================
-
-function countChanges(items: Array<{ kind: string }>): { added: number; removed: number; modified: number } {
-  let added = 0, removed = 0, modified = 0;
-  for (const item of items) {
-    if (item.kind === 'added') added++;
-    else if (item.kind === 'removed') removed++;
-    else if (item.kind === 'modified') modified++;
-  }
-  return { added, removed, modified };
-}
-
-/** Derive counts from returned details. Parent and child groups remain separate. */
-export function summarizeDiff({ programs, tags, dataTypes, aois, modules, tasks }:
-  Pick<L5XDiff, 'programs' | 'tags' | 'dataTypes' | 'aois' | 'modules' | 'tasks'>,
-): L5XDiffSummary {
-  const programCounts = countChanges(programs);
-  const parameterCounts = countChanges(programs.flatMap((program) => program.parameterDiffs ?? []));
-  const taskCounts = countChanges(tasks);
-  const tagCounts = countChanges(tags);
-  const dataTypeCounts = countChanges(dataTypes);
-  const aoiCounts = countChanges(aois);
-  const moduleCounts = countChanges(modules);
-
-  // Aggregate routine and rung counts from within programs
-  const allRoutineDiffs = programs.flatMap((p) => p.routineDiffs);
-  const routineCounts = countChanges(allRoutineDiffs);
-
-  const allRungDiffs = allRoutineDiffs.flatMap((r) => r.rungDiffs ?? []);
-  const rungCounts = countChanges(allRungDiffs);
-
-  // Also count program-scoped tags
-  const programTagDiffs = programs.flatMap((p) => [...p.tagDiffs, ...(p.localTagDiffs ?? [])]);
-  tagCounts.added += programTagDiffs.filter((t) => t.kind === 'added').length;
-  tagCounts.removed += programTagDiffs.filter((t) => t.kind === 'removed').length;
-  tagCounts.modified += programTagDiffs.filter((t) => t.kind === 'modified').length;
-
-  const totalChanges =
-    programCounts.added + programCounts.removed + programCounts.modified +
-    routineCounts.added + routineCounts.removed + routineCounts.modified +
-    rungCounts.added + rungCounts.removed + rungCounts.modified +
-    tagCounts.added + tagCounts.removed + tagCounts.modified +
-    parameterCounts.added + parameterCounts.removed + parameterCounts.modified +
-    taskCounts.added + taskCounts.removed + taskCounts.modified +
-    dataTypeCounts.added + dataTypeCounts.removed + dataTypeCounts.modified +
-    aoiCounts.added + aoiCounts.removed + aoiCounts.modified +
-    moduleCounts.added + moduleCounts.removed + moduleCounts.modified;
-
-  return {
-    totalChanges,
-    programs: programCounts,
-    parameters: parameterCounts,
-    tasks: taskCounts,
-    routines: routineCounts,
-    rungs: rungCounts,
-    tags: tagCounts,
-    dataTypes: dataTypeCounts,
-    aois: aoiCounts,
-    modules: moduleCounts,
-  };
 }

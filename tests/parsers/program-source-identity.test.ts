@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from '../diff/expect-records';
 import { describe, expect, it } from 'vitest';
 import { parseString } from '../../src';
 import { diffControllers } from '../../src/diff/diffControllers';
@@ -19,7 +20,7 @@ describe('public program source identity', () => {
     for (const [oldInput, newInput] of [[older, newer], [newer, older]]) {
       const diff = diffDocuments(oldInput, newInput);
       expect(diff.typed!.programs).toEqual([]);
-      expect(diff.typed!.summary.programs).toEqual({ added: 0, removed: 0, modified: 0 });
+
       expect(diff.typed!.correspondence).toMatchObject([{ collection: 'programs', reason: 'missing-key', oldItems: [{}], newItems: [{}] }]);
     }
   });
@@ -31,7 +32,7 @@ describe('public program source identity', () => {
     expect(first.data!.programs.map(value => value.name)).toEqual(['Program_0', 'Actual']);
     expect(first.data!.programs.map(value => value.tags[0].programName)).toEqual(['Program_0', 'Actual']);
     const diff = diffControllers(first.data!, second.data!);
-    expect(diff.correspondence).toBeUndefined(); expect(diff.summary.totalChanges).toBe(0);
+    expect(diff.correspondence).toBeUndefined(); expectNoTypedChanges(diff);
   });
 
   it('preserves missing JSON program identity instead of matching a real authored Program_0', () => {

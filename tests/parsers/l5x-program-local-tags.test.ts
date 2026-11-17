@@ -33,7 +33,7 @@ describe('schema-declared Program LocalTags', () => {
         .toEqual([{ kind: 'atomic', value: '42' }]);
       expect(after.data?.programs[0].localTags[0].defaultData?.[0].values).toEqual([{ kind: 'atomic', value: '43' }]);
       const diff = diffControllers(before.data!, after.data!);
-      expect(diff.summary.tags.modified).toBe(1);
+
       expect(diff.programs[0].localTagDiffs?.[0].propertyChanges).toContainEqual(
         expect.objectContaining({ property: 'defaultData' }),
       );
@@ -50,7 +50,11 @@ describe('schema-declared Program LocalTags', () => {
     expect(result.data?.programs[0].localTags[0].defaultData?.[0].values).toEqual(expected);
     expect(document.data?.resources.find((resource) => resource.kind === 'program')?.data.localTags[0].defaultData?.[0].values).toEqual(expected);
     const after = parsePublicString(source.replace(content, content.replace('4', '5')), 'l5x');
-    expect(diffControllers(result.data!, after.data!).summary.tags.modified).toBe(1);
+    const diff = diffControllers(result.data!, after.data!);
+    expect(diff.programs[0].localTagDiffs).toMatchObject([{ name: 'Text', kind: 'modified',
+      oldTag: result.data!.programs[0].localTags[0], newTag: after.data!.programs[0].localTags[0],
+      propertyChanges: [{ property: 'defaultData', oldValue: result.data!.programs[0].localTags[0].defaultData,
+        newValue: after.data!.programs[0].localTags[0].defaultData }] }]);
   });
 
   it('preserves decoded text, keeps attribute precedence, and leaves empty values empty', () => {
@@ -79,9 +83,16 @@ describe('schema-declared Program LocalTags', () => {
       .toEqual(expected);
     const removed = parsePublicString(source.replaceAll('<DataValue>42</DataValue>', ''), 'l5x');
     expect(removed.status).toBe('complete');
-    expect(diffControllers(result.data!, removed.data!).summary.tags.modified).toBe(2);
     const changed = parsePublicString(source.replaceAll('>42<', '>43<'), 'l5x');
-    expect(diffControllers(result.data!, changed.data!).summary.tags.modified).toBe(2);
+    for (const current of [removed, changed]) {
+      const diff = diffControllers(result.data!, current.data!);
+      expect(diff.tags).toMatchObject([{ name: 'X', kind: 'modified', propertyChanges: [{ property: 'data' }] }]);
+      expect(diff.programs[0].localTagDiffs).toMatchObject([{ name: 'X', kind: 'modified', propertyChanges: [{ property: 'defaultData' }] }]);
+      expect(diff.tags[0].oldTag).toBe(result.data!.tags[0]);
+      expect(diff.tags[0].newTag).toBe(current.data!.tags[0]);
+      expect(diff.programs[0].localTagDiffs![0].oldTag).toBe(result.data!.programs[0].localTags[0]);
+      expect(diff.programs[0].localTagDiffs![0].newTag).toBe(current.data!.programs[0].localTags[0]);
+    }
   });
 
   it.each(['33', '34', '35'])('retains v%s local default order without any Structure node', (version) => {
@@ -103,7 +114,9 @@ describe('schema-declared Program LocalTags', () => {
     expect(before.data?.programs[0].localTags[0].defaultData?.[0].values).toEqual(values);
     expect(document.data?.resources.find((resource) => resource.kind === 'program')?.data.localTags[0].defaultData?.[0].values)
       .toEqual(values);
-    expect(diffControllers(before.data!, after.data!).summary.tags.modified).toBe(1);
+    expect(diffControllers(before.data!, after.data!).programs[0].localTagDiffs).toMatchObject([{ name: 'X', kind: 'modified',
+      propertyChanges: [{ property: 'defaultData', oldValue: before.data!.programs[0].localTags[0].defaultData,
+        newValue: after.data!.programs[0].localTags[0].defaultData }] }]);
   });
 
   it.each(['33', '34', '35'])('retains interleaved v%s local default values and detects order edits', (version) => {
@@ -126,7 +139,7 @@ describe('schema-declared Program LocalTags', () => {
     const changed = parsePublicString(source.replace(array + atomic, atomic + array), 'l5x');
     expect(changed.status).toBe('complete');
     const diff = diffControllers(controller.data!, changed.data!);
-    expect(diff.summary.tags.modified).toBe(1);
+
     expect(diff.programs[0].localTagDiffs?.[0].propertyChanges).toEqual([
       expect.objectContaining({ property: 'defaultData' }),
     ]);
@@ -156,7 +169,7 @@ describe('schema-declared Program LocalTags', () => {
       expect(diff.programs[0].localTagDiffs?.[0].propertyChanges).toContainEqual(
         expect.objectContaining({ property }),
       );
-      expect(diff.summary.tags.modified).toBe(1);
+
     }
   });
 

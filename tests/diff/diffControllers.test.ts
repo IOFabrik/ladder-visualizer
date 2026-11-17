@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { describe, it, expect } from 'vitest';
 import { diffControllers } from '../../src/diff/diffControllers';
 import type {
@@ -120,7 +121,7 @@ describe('diffControllers', () => {
 
       const diff = diffControllers(ctrl, ctrl);
 
-      expect(diff.summary.totalChanges).toBe(0);
+      expectNoTypedChanges(diff);
       expect(diff.programs).toHaveLength(0);
       expect(diff.tags).toHaveLength(0);
       expect(diff.dataTypes).toHaveLength(0);
@@ -130,7 +131,7 @@ describe('diffControllers', () => {
 
     it('should produce zero changes for empty controllers', () => {
       const diff = diffControllers(makeController(), makeController());
-      expect(diff.summary.totalChanges).toBe(0);
+      expectNoTypedChanges(diff);
     });
   });
 
@@ -169,7 +170,6 @@ describe('diffControllers', () => {
       expect(diff.programs).toHaveLength(1);
       expect(diff.programs[0].kind).toBe('added');
       expect(diff.programs[0].name).toBe('NewProg');
-      expect(diff.summary.programs.added).toBe(1);
     });
 
     it('should detect removed program', () => {
@@ -181,7 +181,6 @@ describe('diffControllers', () => {
       expect(diff.programs).toHaveLength(1);
       expect(diff.programs[0].kind).toBe('removed');
       expect(diff.programs[0].name).toBe('OldProg');
-      expect(diff.summary.programs.removed).toBe(1);
     });
 
     it('should detect modified program (description change)', () => {
@@ -263,7 +262,6 @@ describe('diffControllers', () => {
       expect(routineDiff.rungDiffs).toHaveLength(1);
       expect(routineDiff.rungDiffs![0].kind).toBe('added');
       expect(routineDiff.rungDiffs![0].rungNumber).toBe(1);
-      expect(routineDiff.summary?.rungsAdded).toBe(1);
     });
 
     it('should detect modified rung (raw text changed)', () => {
@@ -354,7 +352,6 @@ describe('diffControllers', () => {
       const diff = diffControllers(old, old);
 
       expect(diff.programs).toHaveLength(0);
-      expect(diff.summary.rungs.modified).toBe(0);
     });
   });
 
@@ -596,7 +593,7 @@ describe('diffControllers', () => {
       });
     });
 
-    it('should compute parameter summary for modified AOI', () => {
+    it('retains named parameter records for a modified AOI', () => {
       const old = makeController({
         aois: [makeAOI('MyAOI', {
           parameters: [
@@ -617,11 +614,11 @@ describe('diffControllers', () => {
 
       const diff = diffControllers(old, nu);
 
-      expect(diff.aois[0].parameterSummary).toEqual({
-        added: 1,
-        removed: 1,
-        modified: 1,
-      });
+      expect(diff.aois[0].parameterDiffs).toMatchObject([
+        { name: 'In2', kind: 'added', newParameter: nu.aois[0].parameters[1] },
+        { name: 'Out1', kind: 'removed', oldParameter: old.aois[0].parameters[1] },
+        { name: 'In1', kind: 'modified', propertyChanges: [{ property: 'dataType', oldValue: 'BOOL', newValue: 'DINT' }] },
+      ]);
     });
 
     it('detects a composite parameter default change when scalar defaults are absent', () => {
@@ -640,8 +637,9 @@ describe('diffControllers', () => {
 
       expect(diff.aois).toHaveLength(1);
       expect(diff.aois[0].kind).toBe('modified');
-      expect(diff.aois[0].parameterSummary).toEqual({ added: 0, removed: 0, modified: 1 });
-      expect(diff.summary.aois.modified).toBe(1);
+      expect(diff.aois[0].parameterDiffs).toMatchObject([{ name: 'ArrayInput', kind: 'modified', propertyChanges: [{ property: 'defaultData' }] }]);
+      expect(diff.aois[0].parameterDiffs![0].oldParameter).toBe(old.aois[0].parameters[0]);
+      expect(diff.aois[0].parameterDiffs![0].newParameter).toBe(nu.aois[0].parameters[0]);
     });
 
     it('detects AOI local default changes and local additions and removals', () => {
@@ -664,8 +662,11 @@ describe('diffControllers', () => {
 
       expect(diff.aois).toHaveLength(1);
       expect(diff.aois[0].kind).toBe('modified');
-      expect(diff.aois[0].parameterSummary).toEqual({ added: 0, removed: 0, modified: 0 });
-      expect(diff.aois[0].localTagSummary).toEqual({ added: 1, removed: 1, modified: 1 });
+      expect(diff.aois[0].parameterDiffs).toEqual([]);
+      expect(diff.aois[0].localTagDiffs).toMatchObject([
+        { name: 'Added', kind: 'added' }, { name: 'Removed', kind: 'removed' },
+        { name: 'State', kind: 'modified', propertyChanges: [{ property: 'defaultData' }] },
+      ]);
     });
   });
 
@@ -700,8 +701,8 @@ describe('diffControllers', () => {
     });
   });
 
-  describe('summary computation', () => {
-    it('should correctly aggregate all change counts', () => {
+  describe('nested change records', () => {
+    it('retains each changed owner, routine, rung, tag and data type', () => {
       const old = makeController({
         programs: [
           makeProgram('Main', {
@@ -735,27 +736,15 @@ describe('diffControllers', () => {
 
       const diff = diffControllers(old, nu);
 
-      // Programs: Main is modified
-      expect(diff.summary.programs.modified).toBe(1);
-
-      // Routines: MainRoutine modified + NewRoutine added
-      expect(diff.summary.routines.modified).toBe(1);
-      expect(diff.summary.routines.added).toBe(1);
-
-      // Rungs: rung0 modified + rung2 added
-      expect(diff.summary.rungs.modified).toBe(1);
-      expect(diff.summary.rungs.added).toBe(1);
-
-      // Controller tags: GlobalTag2 removed + GlobalTag3 added
-      // (program tags are counted separately in the summary)
-      expect(diff.summary.tags.added).toBeGreaterThanOrEqual(1);
-      expect(diff.summary.tags.removed).toBeGreaterThanOrEqual(1);
-
-      // Data types: UDT2 added
-      expect(diff.summary.dataTypes.added).toBe(1);
-
-      // Total should be > 0
-      expect(diff.summary.totalChanges).toBeGreaterThan(0);
+      expect(diff.programs).toMatchObject([{ name: 'Main', kind: 'modified', routineDiffs: [
+        { name: 'NewRoutine', kind: 'added' },
+        { name: 'MainRoutine', kind: 'modified', rungDiffs: [
+          { rungNumber: 0, kind: 'modified', oldRung: { raw: 'old_rung_0' }, newRung: { raw: 'new_rung_0' } },
+          { rungNumber: 2, kind: 'added', newRung: { raw: 'rung2' } },
+        ] },
+      ] }]);
+      expect(diff.tags).toMatchObject([{ name: 'GlobalTag3', kind: 'added' }, { name: 'GlobalTag2', kind: 'removed' }]);
+      expect(diff.dataTypes).toMatchObject([{ name: 'UDT2', kind: 'added' }]);
     });
   });
 
@@ -899,9 +888,6 @@ describe('diffControllers', () => {
 
       // Modules: no changes
       expect(diff.modules).toHaveLength(0);
-
-      // Summary should account for everything
-      expect(diff.summary.totalChanges).toBeGreaterThan(0);
     });
   });
 });

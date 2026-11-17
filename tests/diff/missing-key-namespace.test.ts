@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it } from 'vitest';
 import { matchByKey, type MatchResult } from '../../src/diff/matching';
 import { diffControllers } from '../../src/diff/diffControllers';
@@ -101,7 +102,7 @@ describe('typed nested namespaces retain unknown counterparts', () => {
   ] as const;
   it.each(cases)('does not invent a $collection edit across an unknown $owner.kind identity', test => {
     const forward = diffControllers(test.older, test.newer), reverse = diffControllers(test.newer, test.older);
-    expect(forward.summary.totalChanges).toBe(0); expect(reverse.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(forward); expectNoTypedChanges(reverse);
     expect(forward.correspondence).toEqual([{ collection: test.collection, owner: test.owner, reason: 'missing-key', oldItems: [test.unknown], newItems: [test.named] }]);
     expect(reverse.correspondence).toEqual([{ collection: test.collection, owner: test.owner, reason: 'missing-key', oldItems: [test.named], newItems: [test.unknown] }]);
     expect(forward.correspondence![0].oldItems[0]).toBe(test.unknown); expect(forward.correspondence![0].newItems[0]).toBe(test.named);
@@ -131,7 +132,7 @@ describe('full document missing-key namespaces', () => {
     const older = { state: 'present' as const, source: wrap(test.older) }, newer = { state: 'present' as const, source: wrap(test.newer) };
     for (const [oldInput, newInput] of [[older, newer], [newer, older]]) {
       const diff = diffDocuments(oldInput, newInput);
-      expect(diff.typed).toBeDefined(); expect(diff.typed!.summary.totalChanges).toBe(0);
+      expect(diff.typed).toBeDefined(); expectNoTypedChanges(diff.typed!);
       const issue = diff.typed!.correspondence!.find(issue => issue.collection === test.collection)!;
       expect(issue.reason).toBe('missing-key'); expect(issue.oldItems).toHaveLength(1); expect(issue.newItems).toHaveLength(1);
       expect(diff.oldRevision).toMatchObject(oldInput); expect(diff.newRevision).toMatchObject(newInput);

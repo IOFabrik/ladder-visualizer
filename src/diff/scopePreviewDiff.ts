@@ -1,7 +1,6 @@
 import type { ExplodedPreviewRevision } from '../parsers/exploded-preview/open-exploded-preview';
 import type { PlcResource } from '../types';
 import { groupedAttribute } from '../parsers/exploded-preview/v2/shared/read-root-attributes';
-import { summarizeDiff } from './diffControllers';
 import type { L5XDiff, PropertyChange, RoutineDiff } from './types';
 
 export interface PreviewScopeIndex {
@@ -136,10 +135,18 @@ export function scopePreviewDiff(diff: L5XDiff, previous: PreviewScopeIndex, cur
     const directOwner = item.kind !== 'modified' && touches(item.oldAOI, item.newAOI);
     const propertyChanges = properties(item.oldAOI, item.newAOI, item.propertyChanges);
     const routineDiffs = item.routineDiffs?.map(routine).filter((item): item is RoutineDiff => !!item);
-    const parameters = touches(item.oldAOI, item.newAOI, 'parameters') && Object.values(item.parameterSummary ?? {}).some(Boolean);
-    const locals = touches(item.oldAOI, item.newAOI, 'localTags') && Object.values(item.localTagSummary ?? {}).some(Boolean);
-    return directOwner || propertyChanges?.length || routineDiffs?.length || parameters || locals
-      ? [{ ...item, ...(item.kind !== 'modified' && !directOwner ? { contextOnly: true } : {}), propertyChanges, routineDiffs, parameterSummary: parameters ? item.parameterSummary : undefined, localTagSummary: locals ? item.localTagSummary : undefined }] : [];
+    const parameterDiffs = item.parameterDiffs?.flatMap(parameter => {
+      const propertyChanges = properties(parameter.oldParameter, parameter.newParameter, parameter.propertyChanges);
+      return parameter.kind === 'modified' ? propertyChanges?.length ? [{ ...parameter, propertyChanges }] : []
+        : touches(parameter.oldParameter, parameter.newParameter) ? [parameter] : [];
+    });
+    const localTagDiffs = item.localTagDiffs?.flatMap(tag => {
+      const propertyChanges = properties(tag.oldTag, tag.newTag, tag.propertyChanges);
+      return tag.kind === 'modified' ? propertyChanges?.length ? [{ ...tag, propertyChanges }] : []
+        : touches(tag.oldTag, tag.newTag) ? [tag] : [];
+    });
+    return directOwner || propertyChanges?.length || routineDiffs?.length || parameterDiffs?.length || localTagDiffs?.length
+      ? [{ ...item, ...(item.kind !== 'modified' && !directOwner ? { contextOnly: true } : {}), propertyChanges, routineDiffs, parameterDiffs, localTagDiffs }] : [];
   });
   const tags = diff.tags.flatMap(item => {
     const propertyChanges = properties(item.oldTag, item.newTag, item.propertyChanges);
@@ -165,5 +172,5 @@ export function scopePreviewDiff(diff: L5XDiff, previous: PreviewScopeIndex, cur
   const correspondence = diff.correspondence?.filter(issue => issue.oldItems.some(item => blocked.has(item) || previous.touches(item, oldPath)) || issue.newItems.some(item => blocked.has(item) || current.touches(item, newPath)));
   const scoped = { controllerInfo: { changes: properties(oldController, newController, diff.controllerInfo.changes) ?? [] },
     programs, tags, dataTypes, aois, modules, tasks, ...(correspondence?.length ? { correspondence } : {}) };
-  return { ...scoped, summary: summarizeDiff(scoped) };
+  return scoped;
 }

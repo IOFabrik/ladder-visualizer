@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from '../diff/expect-records';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -120,7 +121,7 @@ describe('catalog integration', () => {
     const document = parseDocumentString(source, 'l5x').data!;
     expect(document.resources.filter((resource) => resource.kind === 'dataType')).toHaveLength(2);
     const withoutCatalog = { ...l5x, dataTypeCatalog: undefined };
-    expect(diffControllers(withoutCatalog, l5x).summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diffControllers(withoutCatalog, l5x));
   });
 
   it('uses exported member types instead of catalog member types in L5X and JSON', () => {

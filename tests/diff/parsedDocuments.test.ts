@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import * as publicApi from '../../src';
@@ -48,9 +49,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
       expect(result.typed?.programs).toMatchObject([{ name: 'MainProgram', kind: 'modified', routineDiffs: [
         { name: 'Test_DOW', kind: 'modified', rungDiffs: [{ kind: 'modified', oldRung: { number: 1 }, newRung: { number: 1 } }] },
       ] }]);
-      expect(result.typed?.summary).toMatchObject({ totalChanges: 3,
-        programs: { added: 0, removed: 0, modified: 1 }, routines: { added: 0, removed: 0, modified: 1 },
-        rungs: { added: 0, removed: 0, modified: 1 } });
+
       expect(result.typed?.controllerInfo.changes).toEqual([]);
       for (const key of ['tasks', 'tags', 'dataTypes', 'aois', 'modules'] as const) expect(result.typed?.[key]).toEqual([]);
       if (oldRevision.state !== 'present' || newRevision.state !== 'present') throw new Error('Missing parsed revisions');
@@ -74,8 +73,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
           propertyChanges: [expect.objectContaining({ property: 'description' })] }]);
         expect(diffs?.[0].routineDiffs?.[0].rungDiffs).toBeUndefined();
         expect(diffs?.[0].routineDiffs?.[0].stDiff).toBeUndefined();
-        expect(result.typed?.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
-        expect(result.typed?.summary.totalChanges).toBe(kind === 'program' ? 2 : 1);
+
         expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT' }));
       }
     }
@@ -87,13 +85,13 @@ describe('internal coverage-aware parsed-document comparison', () => {
     const empty = envelope(owner('program', routine(type, `<${type}Content/>`)));
     for (const [previous, current] of [[decoded, omitted], [omitted, decoded]]) {
       const result = parity(previous, current);
-      expect(result.typed?.summary.totalChanges).toBe(0);
+      expectNoTypedChanges(result.typed);
       expect(result.typed?.programs).toEqual([]);
     }
     const result = parity(decoded, empty), change = result.typed?.programs[0].routineDiffs[0];
     expect(change?.bodyComparison).toBeUndefined();
-    expect(result.typed?.summary.routines.modified).toBe(1);
-    if (type === 'RLL') expect(change?.summary?.rungsRemoved).toBe(1);
+
+    if (type === 'RLL') expect(change?.rungDiffs).toMatchObject([{ kind: 'removed', oldRung: { raw: 'NOP();' } }]);
     else expect(change?.stDiff?.newText).toBe('');
   });
 
@@ -109,8 +107,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
     expect(result.typed?.programs.map(program => program.name)).toEqual(['B']);
     expect(result.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'Logic', kind: change }]);
     expect(result.typed?.aois[0]).toMatchObject({ name: 'A', routineDiffs: [{ name: 'Logic', kind: change }] });
-    expect(result.typed?.summary.routines[change]).toBe(1);
-    expect(result.typed?.summary.aois.modified).toBe(1);
+
     expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: side }));
   });
 
@@ -137,7 +134,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
       expect(result.coverage.limits).toContainEqual(expect.objectContaining({ revision: side,
         code: other.state === 'unavailable' ? 'UNAVAILABLE_REVISION' : 'PARSE_FAILED' }));
     }
-    expect(diffParsedDocuments({ state: 'absent' }, { state: 'absent' }).typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diffParsedDocuments({ state: 'absent' }, { state: 'absent' }).typed);
   });
 
   it('retains partial/opaque-target, task-assignment and incomplete FBD coverage restrictions', () => {
@@ -166,7 +163,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
         sourcePath: '/RSLogix5000Content/Controller[1]/Programs[1]/Program[1]/Routines[1]/Routine[1]' }),
     ]));
     expect(result.typed?.programs).toEqual([]);
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
   });
 
   it.each(['identical', 'formatting'])('preserves the synchronous %s single-file wrapper and its source-only limit order', style => {
@@ -178,7 +175,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
     expect(result.oldRevision).toMatchObject({ state: 'present', source, parseResult: { success: true } });
     expect(result.newRevision).toMatchObject({ state: 'present', source: current, parseResult: { success: true } });
     expect(result.coverage.limits.slice(0, 2).map(limit => limit.code)).toEqual(['NORMALIZED_FIELDS_ONLY', 'SOURCE_TEXT_ONLY']);
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
     expect(parity(source, current).coverage.limits.some(limit => limit.code === 'SOURCE_TEXT_ONLY')).toBe(false);
     expect(publicApi).not.toHaveProperty('diffParsedDocuments');
   });

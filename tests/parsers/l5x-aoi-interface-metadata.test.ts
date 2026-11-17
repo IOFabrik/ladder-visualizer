@@ -49,8 +49,11 @@ describe('AOI export interface metadata', () => {
     expect(newController).toBeDefined();
     const diff = diffControllers(oldController!, newController!);
     expect(diff.aois).toMatchObject([{ name: 'InterfaceMetadata', kind: 'modified',
-      parameterSummary: { added: 0, removed: 0, modified: 2 },
-      localTagSummary: { added: 0, removed: 0, modified: 1 },
+      parameterDiffs: [
+        { name: 'RefA', kind: 'modified', propertyChanges: [{ property: 'constant', oldValue: true, newValue: false }] },
+        { name: 'RefB', kind: 'modified', propertyChanges: [{ property: 'comments' }] },
+      ],
+      localTagDiffs: [{ name: 'Flags', kind: 'modified', propertyChanges: [{ property: 'comments' }] }],
     }]);
   });
 

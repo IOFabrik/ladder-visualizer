@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it } from 'vitest';
 import { parseDocumentString } from '../../src/parsers';
 import { compareRoutineSources } from '../../src/diff/compareRoutineSources';
@@ -53,7 +54,7 @@ describe('routine comparison from physical edit bodies', () => {
     expect(result.diff?.rungDiffs).toBeUndefined();
     expect(result.diff?.rungAlignment).toBeUndefined();
     expect(result.diff?.stDiff).toBeUndefined();
-    expect(result.diff?.summary).toBeUndefined();
+
     expect(result.diff?.editComparisons).toHaveLength(2);
     for (const edit of result.diff!.editComparisons!) {
       expect(edit.state).toBe('changed');
@@ -252,7 +253,7 @@ describe('physical routine bodies through full document comparison', () => {
     expect(routine?.oldRoutine).toBe(oldDocument?.resources.find(item => item.kind === 'routine')?.data);
     expect(routine?.newRoutine).toBe(newDocument?.resources.find(item => item.kind === 'routine')?.data);
     const self = compareSources(previous.source, previous.source);
-    expect(self.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(self.typed);
   });
 
   it.each(['unchanged', 'formatting', 'unknown field'])('keeps AOI definition changes out of a %s caller’s direct FBD diff', mode => {
@@ -262,8 +263,8 @@ describe('physical routine bodies through full document comparison', () => {
     if (mode === 'unknown field') current = current.replace(' Operand="Valve01"', ' Operand="Valve01" Future="unknown"');
     const result = compareSources(previous.source, current);
     expect(result.typed?.programs).toEqual([]);
-    expect(result.typed?.aois).toMatchObject([{ name: 'Valve', kind: 'modified', parameterSummary: { modified: 1 } }]);
-    expect(result.typed?.summary.routines.modified).toBe(0);
+    expect(result.typed?.aois).toMatchObject([{ name: 'Valve', kind: 'modified', parameterDiffs: [{ name: 'Command', kind: 'modified', propertyChanges: [{ property: 'usage', oldValue: 'Input', newValue: 'Output' }] }] }]);
+
     expect(result.source.status).toBe('different');
   });
 
@@ -282,7 +283,7 @@ describe('physical routine bodies through full document comparison', () => {
   it('reports source-specific unavailable edit bodies without manufacturing typed changes', () => {
     const previous = parsed('RLL', rll('Current', ['NOP();']) + rll('Current', ['NOP();']));
     const unchanged = compareSources(previous.source, previous.source);
-    expect(unchanged.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(unchanged.typed);
     expect(unchanged.coverage.limits).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision: 'previous', sourcePath: previous.resource.sourcePath }),
       expect.objectContaining({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision: 'current', sourcePath: previous.resource.sourcePath }),
@@ -299,7 +300,7 @@ describe('physical routine bodies through full document comparison', () => {
     const result = compareSources(duplicate, duplicate);
     expect(result.typed?.correspondence?.length).toBeGreaterThan(0);
     expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_CORRESPONDENCE' }));
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
   });
 
   it.each([false, true])('retains opaque Task source without inventing a decoded addition or removal: reverse=%s', reverse => {
@@ -312,7 +313,7 @@ describe('physical routine bodies through full document comparison', () => {
     expect(result.oldRevision).toMatchObject({ state: 'present', source: previous, parseResult: { success: true } });
     expect(result.newRevision).toMatchObject({ state: 'present', source: current, parseResult: { success: true } });
     expect(result.typed?.tasks).toEqual([]);
-    expect(result.typed?.summary.tasks).toEqual({ added: 0, removed: 0, modified: 0 });
+
     expect(result.coverage.limits).toContainEqual(expect.objectContaining({
       code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: reverse ? 'current' : 'previous',
       sourcePath: '/RSLogix5000Content/Controller[1]/Tasks[1]/EncodedData[1]',
@@ -346,7 +347,7 @@ describe('physical routine bodies through full document comparison', () => {
       const foreignRevision = reverse ? result.newRevision : result.oldRevision;
       expect(foreignRevision.state === 'present' && foreignRevision.parseResult.data!.resources.some(resource => resource.kind === 'program' && resource.data.name === 'P')).toBe(true);
     } else if (foreign) expect(result.typed?.programs[0]?.routineDiffs).toMatchObject([{ name: 'Logic', kind: reverse ? 'removed' : 'added' }]);
-    else expect(result.typed?.summary.totalChanges).toBe(0);
+    else expectNoTypedChanges(result.typed);
     const revision = reverse ? result.newRevision : result.oldRevision;
     expect(revision).toMatchObject({ source: opaque, parseResult: { data: { encodedData: [expect.objectContaining({ payload: 'foreign-or-native-payload' })] } } });
   });

@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it } from 'vitest';
 import { matchByKey, type MatchResult } from '../../src/diff/matching';
 import { diffControllers } from '../../src/diff/diffControllers';
@@ -175,16 +176,16 @@ const consumers = [
 ];
 
 describe('direct controller diff retains correspondence uncertainty', () => {
-  it.each(consumers)('retains every occurrence for $label without false added/removed/modified counts', test => {
+  it.each(consumers)('retains every occurrence for $label without invented additions, removals, or modifications', test => {
     const diff = diffControllers(test.oldController, test.newController);
-    expect(diff.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diff);
     expect(diff.correspondence).toEqual([{ collection: test.collection,
       ...(test.owner ? { owner: test.owner } : {}), key: 'Same', reason: 'duplicate-key',
       oldItems: test.oldItems, newItems: test.newItems }]);
     for (const [index, item] of test.oldItems.entries()) expect(diff.correspondence![0].oldItems[index]).toBe(item);
     for (const [index, item] of test.newItems.entries()) expect(diff.correspondence![0].newItems[index]).toBe(item);
     const reverse = diffControllers(test.newController, test.oldController);
-    expect(reverse.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(reverse);
     expect(reverse.correspondence).toEqual([{ collection: test.collection,
       ...(test.owner ? { owner: test.owner } : {}), key: 'Same', reason: 'duplicate-key',
       oldItems: test.newItems, newItems: test.oldItems }]);
@@ -193,7 +194,7 @@ describe('direct controller diff retains correspondence uncertainty', () => {
   it('retains missing module names as uncertain instead of guessing generated numeric identities', () => {
     const older = { ...module(0), name: '', description: 'old' }, newer = { ...module(0), name: '', description: 'new' };
     const diff = diffControllers(controller({ modules: [older] }), controller({ modules: [newer] }));
-    expect(diff.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diff);
     expect(diff.correspondence).toEqual([{ collection: 'modules', reason: 'missing-key', oldItems: [older], newItems: [newer] }]);
   });
 
@@ -204,7 +205,7 @@ describe('direct controller diff retains correspondence uncertainty', () => {
     expect(diff.tags).toHaveLength(1);
     expect(diff.tags[0].oldTag).toBe(oldItems[2]);
     expect(diff.tags[0].newTag).toBe(newItems[2]);
-    expect(diff.summary.tags).toEqual({ added: 0, removed: 0, modified: 1 });
+
     expect(diff.correspondence![0].oldItems).toEqual(oldItems.slice(0, 2));
     expect(diff.correspondence![0].newItems).toEqual(newItems.slice(0, 2));
   });
@@ -244,7 +245,7 @@ describe('ordered declarations with established identities', () => {
     const diff = diffControllers(older, newer);
     expect(diff.correspondence).toBeUndefined();
     expect(diff.aois).toHaveLength(1);
-    expect(diff.aois[0].parameterSummary).toEqual({ added: 0, removed: 0, modified: 0 });
+    expect(diff.aois[0].parameterDiffs).toEqual([]);
     expect(diff.aois[0].propertyChanges).toEqual([{ property: 'parameterOrder', oldValue: ['Zulu', 'Alpha'], newValue: ['Alpha', 'Zulu'] }]);
     expect(diffControllers(newer, older).aois[0].propertyChanges).toEqual([{ property: 'parameterOrder', oldValue: ['Alpha', 'Zulu'], newValue: ['Zulu', 'Alpha'] }]);
     expect(diffControllers(older, older).aois).toEqual([]);
@@ -257,7 +258,7 @@ describe('ordered declarations with established identities', () => {
     expect(diff.correspondence).toEqual([{ collection: 'parameters', owner: { kind: 'aoi', name: 'Ordered' },
       reason: 'missing-key', oldItems: [parameters[0]], newItems: [parameters[0]] }]);
     expect(diff.aois).toEqual([]);
-    expect(diff.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diff);
   });
 
   it('keeps membership edits distinct from declaration reorder', () => {
@@ -329,9 +330,6 @@ describe('uncertain children under added and removed parents', () => {
         const children = test.collection === 'routines' ? entry.routineDiffs : test.collection === 'tags' ? entry.tagDiffs
           : test.collection === 'parameters' ? entry.parameterDiffs! : entry.localTagDiffs!;
         expect(children.map(child => ({ name: child.name, kind: child.kind }))).toEqual([{ name: 'Known', kind: test.kind }]);
-        const summary = test.collection === 'routines' ? diff.summary.routines
-          : test.collection === 'parameters' ? diff.summary.parameters : diff.summary.tags;
-        expect(summary).toEqual({ added: test.kind === 'added' ? 1 : 0, removed: test.kind === 'removed' ? 1 : 0, modified: 0 });
       } else if (test.parentKind === 'aoi') {
         const entry = diff.aois[0];
         expect(test.kind === 'added' ? entry.newAOI : entry.oldAOI).toBe(test.parent);
@@ -342,7 +340,7 @@ describe('uncertain children under added and removed parents', () => {
           const declarations = test.collection === 'parameters' ? snapshot.parameters : snapshot.localTags;
           expect(declarations.find(child => child.name === 'Known')).toBe(test.known);
           expect(declarations.find(child => child.name === '')).toBe(test.unknown);
-          expect(test.collection === 'parameters' ? entry.parameterSummary : entry.localTagSummary).toBeUndefined();
+          expect(test.collection === 'parameters' ? entry.parameterDiffs : entry.localTagDiffs).toMatchObject([{ name: 'Known', kind: test.kind }]);
         }
       } else {
         const entry = diff.dataTypes[0];
@@ -360,6 +358,5 @@ describe('uncertain children under added and removed parents', () => {
     expect(result.typed!.programs[0].tagDiffs.map(tag => ({ name: tag.name, kind: tag.kind }))).toEqual([{ name: 'Known', kind }]);
     expect(result.typed!.correspondence).toMatchObject([{ collection: 'tags', owner: { kind: 'program', name: 'Owner' },
       reason: 'missing-key', oldItems: kind === 'removed' ? [{ dataType: 'DINT' }] : [], newItems: kind === 'added' ? [{ dataType: 'DINT' }] : [] }]);
-    expect(result.typed!.summary.tags).toEqual({ added: kind === 'added' ? 1 : 0, removed: kind === 'removed' ? 1 : 0, modified: 0 });
   });
 });

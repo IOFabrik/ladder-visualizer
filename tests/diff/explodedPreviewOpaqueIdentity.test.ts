@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -82,10 +83,10 @@ describe('logical opaque identity without rewriting physical captures', () => {
       const oracle = diffDocuments({ state: 'present', source: oldNative }, { state: 'present', source: newNative });
       const whole = parsedPair(previous, current);
       expect(assertDocumentParity(whole, coreOracle(oracle), `${id}/${variant}/${reverse}`).equal).toBe(true);
-      expect(whole.typed!.summary.totalChanges).toBe(0);
+      expectNoTypedChanges(whole.typed!);
       expect(whole.typed!.programs).toEqual([]);
       expect(whole.typed!.aois).toEqual([]);
-      expect(whole.typed!.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
+
       const records = reverse ? gitFiles(newInput.bytes, oldInput.bytes) : gitFiles(oldInput.bytes, newInput.bytes);
       const comparison = compareExplodedPreviews(previous, current, records);
       expect(comparison.subjects.map(subject => subject.file)).toEqual(records.filter(record => record.path !== 'manifest.json'));
@@ -169,7 +170,7 @@ describe('logical opaque identity without rewriting physical captures', () => {
     if (mode === 'unrelated header') for (const header of oldResult.data!.sourceElements!) if (header.name === 'EncodedData') header.name = 'Future';
     for (const [previous, current] of [[oldResult, newResult], [newResult, oldResult]]) {
       const comparison = diffParsedDocuments({ state: 'present', parseResult: previous }, { state: 'present', parseResult: current });
-      expect(comparison.typed!.summary.totalChanges).toBe(0);
+      expectNoTypedChanges(comparison.typed!);
       expect(comparison.typed!.aois).toEqual([]);
       expect(comparison.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT',
         message: 'Decoded comparison is unavailable for encoded Routine Protected. Use Raw to inspect the payload.' }));
