@@ -65,6 +65,28 @@ export function alignSequence(
 
 /** Myers is fast for ordinary edits; cap its trace and retain the bounded-memory fallback. */
 export function exactSequenceAnchors(oldKeys: string[], newKeys: string[]): Array<{ oldIndex: number; newIndex: number }> {
+  // Matching every shared occurrence reaches the multiset upper bound. Equal
+  // multiplicities and increasing ordinal pairs make that complete chain forced.
+  const positions = new Map<string, number[]>();
+  newKeys.forEach((key, index) => {
+    const occurrences = positions.get(key) ?? [];
+    occurrences.push(index);
+    positions.set(key, occurrences);
+  });
+  const used = new Map<string, number>();
+  const complete: Array<{ oldIndex: number; newIndex: number }> = [];
+  let previous = -1, proven = true;
+  for (let oldIndex = 0; oldIndex < oldKeys.length; oldIndex++) {
+    const key = oldKeys[oldIndex], occurrences = positions.get(key);
+    if (!occurrences) continue;
+    const ordinal = used.get(key) ?? 0, newIndex = occurrences[ordinal];
+    if (newIndex === undefined || newIndex <= previous) { proven = false; break; }
+    used.set(key, ordinal + 1);
+    complete.push({ oldIndex, newIndex });
+    previous = newIndex;
+  }
+  if (proven && [...used].every(([key, count]) => count === positions.get(key)!.length)) return complete;
+
   const trace: Int32Array[] = [];
   for (let depth = 0; depth <= oldKeys.length + newKeys.length; depth++) {
     if ((depth + 1) ** 2 > 1_000_000) break;

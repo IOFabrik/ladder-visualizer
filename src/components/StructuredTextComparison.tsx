@@ -21,10 +21,12 @@ function alignLines(previous: readonly STLine[], current: readonly STLine[]): Se
   const result: SequencePair[] = [];
   let oldStart = 0, newStart = 0;
   for (const anchor of [...anchors, { oldIndex: previous.length, newIndex: current.length }]) {
+    const newSpanKeys = sharedLines ? new Set(newKeys.slice(newStart, anchor.newIndex)) : undefined;
+    const sharedSpan = newSpanKeys && oldKeys.slice(oldStart, anchor.oldIndex).some(key => newSpanKeys.has(key));
     // Exact source lines anchor each span. Changed lines use the existing
     // bounded sequence alignment and retain each revision's original objects.
     result.push(...alignSequence(oldStart, anchor.oldIndex, newStart, anchor.newIndex,
-      sharedLines ? (oldIndex, newIndex) => previous[oldIndex].text === current[newIndex].text ? 0 : 1 : 1));
+      sharedSpan ? (oldIndex, newIndex) => previous[oldIndex].text === current[newIndex].text ? 0 : 1 : 1));
     if (anchor.oldIndex < previous.length) result.push(anchor);
     oldStart = anchor.oldIndex + 1;
     newStart = anchor.newIndex + 1;
