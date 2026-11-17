@@ -338,7 +338,14 @@ describe('physical routine bodies through full document comparison', () => {
     expect(result.oldRevision).toMatchObject({ parseResult: { success: true } });
     expect(result.newRevision).toMatchObject({ parseResult: { success: true } });
     expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: reverse ? 'current' : 'previous' }));
-    if (foreign) expect(result.typed?.programs[0]?.routineDiffs).toMatchObject([{ name: 'Logic', kind: reverse ? 'removed' : 'added' }]);
+    if (mode === 'empty parent default reset') {
+      const change = result.typed?.programs[0], nativeRevision = reverse ? result.oldRevision : result.newRevision;
+      expect(change).toMatchObject({ name: 'P', kind: reverse ? 'removed' : 'added', routineDiffs: [{ name: 'Logic', kind: reverse ? 'removed' : 'added' }] });
+      const nativeOwner = nativeRevision.state === 'present' ? nativeRevision.parseResult.data!.resources.find(resource => resource.kind === 'program') : undefined;
+      expect(reverse ? change?.oldProgram : change?.newProgram).toBe(nativeOwner?.data);
+      const foreignRevision = reverse ? result.newRevision : result.oldRevision;
+      expect(foreignRevision.state === 'present' && foreignRevision.parseResult.data!.resources.some(resource => resource.kind === 'program' && resource.data.name === 'P')).toBe(true);
+    } else if (foreign) expect(result.typed?.programs[0]?.routineDiffs).toMatchObject([{ name: 'Logic', kind: reverse ? 'removed' : 'added' }]);
     else expect(result.typed?.summary.totalChanges).toBe(0);
     const revision = reverse ? result.newRevision : result.oldRevision;
     expect(revision).toMatchObject({ source: opaque, parseResult: { data: { encodedData: [expect.objectContaining({ payload: 'foreign-or-native-payload' })] } } });

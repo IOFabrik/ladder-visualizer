@@ -5,6 +5,7 @@ import { diffControllers, diffRoutines, summarizeDiff } from './diffControllers'
 import type { ChangeKind, L5XDiff, RoutineDiff } from './types';
 import { compareRoutineSources, type RoutineResource } from './compareRoutineSources';
 import { matchByKey } from './matching';
+import { nativeComparisonView, sourceNamespaces } from './nativeComparisonView';
 
 /** Proven absence is distinct from read failure and from an unsuccessful present parse. */
 export type ParsedDocumentRevision =
@@ -47,6 +48,8 @@ export function diffParsedDocuments(
     { code: 'NORMALIZED_FIELDS_ONLY', message: 'Typed comparison covers supported normalized fields only. Trends, watch lists, configuration and preserved content may require Raw inspection.' },
   ];
   const unavailableRoutines = new Set<NormalizedRoutine>();
+  const originals = new Map<object, object>();
+  const original = <T extends object | undefined>(value: T): T => value && (originals.get(value) as T ?? value);
   const opaqueResources: Array<{ revision: 'previous' | 'current'; kind: string; name?: string; ownerKind: string; ownerName?: string }> = [];
   const hasOpaqueCounterpart = (kind: string, name: string, change: ChangeKind, ownerKind = 'controller', ownerName?: string) =>
     change !== 'modified' && opaqueResources.some(item => item.revision === (change === 'added' ? 'previous' : 'current') &&
@@ -69,32 +72,15 @@ export function diffParsedDocuments(
       limits.push({ code: 'PARTIAL_PARSE', revision: side, message: 'This revision is partially normalized. Parsing status does not establish comparison coverage.' });
     }
     const encodedAttributes = encodedDataAttributeLookup(document.sourceElements);
-    const headers = new Map<string, NonNullable<PlcDocument['sourceElements']>>();
-    for (const header of document.sourceElements ?? []) headers.set(header.sourcePath,
-      [...(headers.get(header.sourcePath) ?? []), header]);
-    const knownForeignEncoded = (sourcePath: string) => {
-      const own = headers.get(sourcePath);
-      // Absent/legacy source evidence keeps the conservative captured-attribute fallback.
-      if (own?.length !== 1 || !/(^|:)EncodedData$/.test(own[0].name)) return false;
-      if (own[0].name.includes(':')) return true;
-      const visited = new Set<string>();
-      let path: string | undefined = sourcePath;
-      while (path && !visited.has(path)) {
-        visited.add(path);
-        const entries = headers.get(path);
-        if (entries?.length !== 1) return false;
-        const header = entries[0];
-        if (Object.prototype.hasOwnProperty.call(header.attributes, 'xmlns')) return header.attributes.xmlns !== '';
-        path = header.parentPath ?? (path.lastIndexOf('/') > 0 ? path.slice(0, path.lastIndexOf('/')) : undefined);
-      }
-      return false;
-    };
+    const namespaces = sourceNamespaces(document);
     for (const encoded of document.encodedData) {
       const attributes = encodedAttributes(encoded);
       const owner = document.resources.find(resource => ['controller', 'program', 'aoi'].includes(resource.kind) &&
         encoded.containerPath.startsWith(`${resource.sourcePath}/`) &&
         !encoded.containerPath.slice(resource.sourcePath.length + 1).includes('/'));
-      if (!knownForeignEncoded(encoded.sourcePath)) opaqueResources.push({ revision: side, kind: attributes.EncodedType, name: attributes.Name,
+      const own = namespaces.header(encoded.sourcePath);
+      const knownForeign = own && /(^|:)EncodedData$/.test(own.name) && namespaces.foreign(encoded.sourcePath);
+      if (!knownForeign && !namespaces.foreign(owner?.sourcePath)) opaqueResources.push({ revision: side, kind: attributes.EncodedType, name: attributes.Name,
         ...(owner?.kind === 'program' || owner?.kind === 'aoi'
           ? { ownerKind: owner.kind, ownerName: owner.data.name }
           : { ownerKind: owner?.kind === 'controller' ? 'controller' : 'unknown' }) });
@@ -130,8 +116,14 @@ export function diffParsedDocuments(
           sourcePath: resource.sourcePath, message: `Structured body comparison is unavailable for routine ${routine.name}. Use Raw to inspect its source.` });
       }
     }
-    const model = document.resources.find(resource => resource.kind === 'controller')?.data;
-    if (!model) return undefined;
+    const controllerResource = document.resources.find(resource => resource.kind === 'controller');
+    if (!controllerResource) return undefined;
+    if (namespaces.resourceForeign(controllerResource)) {
+      limits.push({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: side, sourcePath: controllerResource.sourcePath,
+        message: 'The captured controller is in a foreign XML namespace. Use Raw to inspect its source.' });
+      return undefined;
+    }
+    const model = nativeComparisonView(document, controllerResource.data, namespaces, originals);
     for (const program of model.programs) {
       if (program.executingTaskName === undefined || model.tasks.length === 0) continue;
       const assignments = model.tasks.flatMap(task => task.scheduledProgramNames
@@ -179,7 +171,7 @@ export function diffParsedDocuments(
     const sourceResource = (document: PlcDocument | undefined, owner: NormalizedProgram | NormalizedAOI | undefined,
       routine: NormalizedRoutine | undefined, kind: 'program' | 'aoi'): RoutineResource | undefined => {
       if (!document || !owner || !routine) return undefined;
-      const owners = document.resources.filter(item => item.kind === kind && item.data === owner);
+      const owners = document.resources.filter(item => item.kind === kind && item.data === original(owner));
       if (owners.length !== 1) return undefined;
       const resources = document.resources.filter((item): item is RoutineResource =>
         item.kind === 'routine' && item.data === routine && item.ownerId === owners[0].id);
@@ -264,6 +256,12 @@ export function diffParsedDocuments(
     typed.dataTypes = typed.dataTypes.filter(item => !hasOpaqueCounterpart('DataType', item.name, item.kind));
     typed.modules = typed.modules.filter(item => !hasOpaqueCounterpart('Module', item.name, item.kind));
     typed.tasks = typed.tasks.filter(item => !hasOpaqueCounterpart('Task', item.name, item.kind));
+    // Views select comparison evidence; returned records still point at the captured models.
+    typed.programs = typed.programs.map(item => ({ ...item, oldProgram: original(item.oldProgram), newProgram: original(item.newProgram) }));
+    typed.aois = typed.aois.map(item => ({ ...item, oldAOI: original(item.oldAOI), newAOI: original(item.newAOI) }));
+    typed.dataTypes = typed.dataTypes.map(item => ({ ...item, oldDataType: original(item.oldDataType), newDataType: original(item.newDataType) }));
+    if (typed.correspondence) typed.correspondence = typed.correspondence.map(issue => ({ ...issue,
+      oldItems: issue.oldItems.map(original), newItems: issue.newItems.map(original) }));
     typed = { ...typed, summary: summarizeDiff(typed) };
     if (typed.correspondence?.length) limits.push({ code: 'AMBIGUOUS_CORRESPONDENCE',
       message: 'Some exported names do not establish unique counterparts. Unresolved occurrences remain separate and do not prove additions or removals.' });
