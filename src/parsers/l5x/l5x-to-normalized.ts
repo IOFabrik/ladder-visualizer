@@ -871,15 +871,14 @@ function normalizePrograms(
   fbdContext: FBDNormalizationContext
 ): NormalizedProgram[] {
   const programArray = ensureArray(programs);
-  return programArray.map((program, index) => normalizeProgram(program, index, fbdContext));
+  return programArray.map(program => normalizeProgram(program, fbdContext));
 }
 
 function normalizeProgram(
   program: L5XProgram,
-  index: number,
   fbdContext: FBDNormalizationContext
 ): NormalizedProgram {
-  const programName = program['@_Name'] || `Program_${index}`;
+  const programName = program['@_Name'] ?? '';
   const programFBDContext: FBDNormalizationContext = {
     ...fbdContext,
     blockOperandScopes: [
@@ -889,7 +888,7 @@ function normalizeProgram(
   };
 
   return {
-    ...normalizeProgramProperties(program, index),
+    ...normalizeProgramProperties(program),
     tags: normalizeProgramTags(program.Tags?.Tag, programName),
     localTags: normalizeProgramLocalTags(program.LocalTags?.LocalTag, programName),
     routines: normalizeRoutines(program.Routines, programFBDContext),
@@ -898,9 +897,9 @@ function normalizeProgram(
 }
 
 /** Normalize definition properties without loading declarations or routines. */
-export function normalizeProgramProperties(program: L5XProgram, index = 0): NormalizedProgramProperties {
+export function normalizeProgramProperties(program: L5XProgram): NormalizedProgramProperties {
   return {
-    name: program['@_Name'] || `Program_${index}`,
+    name: program['@_Name'] ?? '',
     uid: program['@_UId'],
     parentUid: program['@_ParentUId'],
     useAsFolder: parseOptionalBoolean(program['@_UseAsFolder']),

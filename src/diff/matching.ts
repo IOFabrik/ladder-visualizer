@@ -50,10 +50,6 @@ export function matchByKey<T>(
   const matches = new Map<number, number>();
   const unresolvedOld = new Set(missingOld), unresolvedNew = new Set(missingNew);
   const uncertain: MatchResult<T>['uncertain'] = [];
-  if (missingOld.length || missingNew.length) uncertain.push({
-    reason: 'missing-key', oldItems: missingOld.map(index => oldItems[index]),
-    newItems: missingNew.map(index => newItems[index]),
-  });
   const signatures = (items: T[], indices: number[]) => {
     const groups = new Map<string, number[]>();
     for (const index of indices) {
@@ -88,13 +84,31 @@ export function matchByKey<T>(
     }
   }
 
+  // A missing identity may be an otherwise unmatched named counterpart on the
+  // opposite side. Keep established pairs and existing duplicate groups intact.
+  const pairedOld = new Set(matches.values());
+  const unknownOld = new Set(missingOld), unknownNew = new Set(missingNew);
+  if (missingNew.length) for (const index of oldItems.keys()) {
+    if (!pairedOld.has(index) && !unresolvedOld.has(index)) {
+      unknownOld.add(index); unresolvedOld.add(index);
+    }
+  }
+  if (missingOld.length) for (const index of newItems.keys()) {
+    if (!matches.has(index) && !unresolvedNew.has(index)) {
+      unknownNew.add(index); unresolvedNew.add(index);
+    }
+  }
+  if (missingOld.length || missingNew.length) uncertain.unshift({
+    reason: 'missing-key', oldItems: oldItems.filter((_item, index) => unknownOld.has(index)),
+    newItems: newItems.filter((_item, index) => unknownNew.has(index)),
+  });
+
   const added: T[] = [], matched: MatchResult<T>['matched'] = [];
   for (const [index, item] of newItems.entries()) {
     const oldIndex = matches.get(index);
     if (oldIndex !== undefined) matched.push({ oldItem: oldItems[oldIndex], newItem: item });
     else if (!unresolvedNew.has(index)) added.push(item);
   }
-  const pairedOld = new Set(matches.values());
   const removed = oldItems.filter((_item, index) => !pairedOld.has(index) && !unresolvedOld.has(index));
   return { added, removed, matched, uncertain };
 }
