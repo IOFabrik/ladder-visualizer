@@ -3,8 +3,17 @@ export interface SequencePair { oldIndex?: number; newIndex?: number }
 /** Hirschberg alignment keeps score rows, rather than a table for the entire routine. */
 export function alignSequence(
   oldStart: number, oldEnd: number, newStart: number, newEnd: number,
-  cost: (oldIndex: number, newIndex: number) => number,
+  cost: ((oldIndex: number, newIndex: number) => number) | 1,
 ): SequencePair[] {
+  // A proven uniform substitution cost needs no score rows. Preserve the
+  // callback engine's ties: remove excess old prefixes and append excess new lines.
+  if (cost === 1) {
+    const removed = Math.max(0, oldEnd - oldStart - (newEnd - newStart));
+    return Array.from({ length: Math.max(oldEnd - oldStart, newEnd - newStart) }, (_, index) => {
+      const oldIndex = oldStart + index, newIndex = newStart + index - removed;
+      return index < removed ? { oldIndex } : oldIndex < oldEnd ? { oldIndex, newIndex } : { newIndex };
+    });
+  }
   const prefix: SequencePair[] = [];
   while (oldStart < oldEnd && newStart < newEnd && cost(oldStart, newStart) === 0) {
     prefix.push({ oldIndex: oldStart++, newIndex: newStart++ });

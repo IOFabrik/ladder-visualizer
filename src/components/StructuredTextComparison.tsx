@@ -16,14 +16,15 @@ export interface StructuredTextComparisonProps {
 function alignLines(previous: readonly STLine[], current: readonly STLine[]): SequencePair[] {
   const oldKeys = previous.map(line => line.text), newKeys = current.map(line => line.text);
   const newKeySet = new Set(newKeys);
-  const anchors = oldKeys.some(key => newKeySet.has(key)) ? exactSequenceAnchors(oldKeys, newKeys) : [];
+  const sharedLines = oldKeys.some(key => newKeySet.has(key));
+  const anchors = sharedLines ? exactSequenceAnchors(oldKeys, newKeys) : [];
   const result: SequencePair[] = [];
   let oldStart = 0, newStart = 0;
   for (const anchor of [...anchors, { oldIndex: previous.length, newIndex: current.length }]) {
     // Exact source lines anchor each span. Changed lines use the existing
     // bounded sequence alignment and retain each revision's original objects.
     result.push(...alignSequence(oldStart, anchor.oldIndex, newStart, anchor.newIndex,
-      (oldIndex, newIndex) => previous[oldIndex].text === current[newIndex].text ? 0 : 1));
+      sharedLines ? (oldIndex, newIndex) => previous[oldIndex].text === current[newIndex].text ? 0 : 1 : 1));
     if (anchor.oldIndex < previous.length) result.push(anchor);
     oldStart = anchor.oldIndex + 1;
     newStart = anchor.newIndex + 1;
