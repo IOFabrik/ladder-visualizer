@@ -34,7 +34,8 @@ function mayContain(candidate: Header | undefined, kind: string, name?: string):
 function unknownContents(revision: ExplodedPreviewRevision, path: string): boolean {
   const root = header(revision, path);
   return revision.availability.find(entry => entry.path === path)?.state === 'unavailable'
-    || !!root && root.opaque && root.namespace === '';
+    // Readable bytes cannot establish absence when the native declaration has no source name.
+    || !!root && root.namespace === '' && (root.opaque || !root.name);
 }
 
 /** Directory spelling identifies physical ownership; only parsed descriptors establish semantic names. */

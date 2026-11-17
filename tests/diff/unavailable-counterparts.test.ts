@@ -309,3 +309,102 @@ describe('foreign protected context does not remove native comparison data', () 
     expect(subject.typed?.programs[0].routineDiffs[0]).toMatchObject({ kind: 'added', newRoutine: { name: 'New' } });
   });
 });
+
+const unnamedNativeCases = opaqueCases.flatMap(test => (['omitted', 'empty'] as const).flatMap(name =>
+  [false, true].map(reverse => ({ ...test, name, reverse }))));
+const withoutName = (xml: string, name: 'omitted' | 'empty') => xml.replace(' Name="New"', name === 'empty' ? ' Name=""' : '');
+
+describe('readable native declarations without source names', () => {
+  it.each(unnamedNativeCases)('does not prove a $kind addition/removal through a $name native name: reverse=$reverse', async test => {
+    const unnamedXml = withoutName(test.xml, test.name);
+    const unnamed = await open({ ...base(), [test.previousPath]: unnamedXml });
+    const named = await open({ ...base(), [test.path]: test.xml });
+    expect(unnamed.revision.integrity.status).toBe('valid');
+    expect(named.revision.integrity.status).toBe('valid');
+    expect(unnamed.revision.parseResult.success).toBe(true);
+    expect(unnamed.revision.readRaw(test.previousPath)).toEqual(encode(unnamedXml));
+    const origins = openedPreviewStates.get(unnamed.revision)!.assembly!.origins;
+    const rootHeader = [...origins.values()].find(origin => origin.path === test.previousPath)!;
+    expect(rootHeader.native.namespace).toBe('');
+    expect(rootHeader.native.attributes.Name).toBe(test.name === 'empty' ? '' : undefined);
+    const reads = unnamed.readBytes.mock.calls.length + named.readBytes.mock.calls.length;
+    const subject = compareExplodedPreviews(test.reverse ? named.revision : unnamed.revision,
+      test.reverse ? unnamed.revision : named.revision, [{ path: test.path, status: test.reverse ? 'removed' : 'added' }]).subjects[0];
+    expect.soft(subject.state).toBe('unavailable');
+    expect.soft(subject.typed).toBeUndefined();
+    expect.soft(subject.entries.some(entry => entry.state === 'added' || entry.state === 'removed')).toBe(false);
+    expect(unknownPreviewCounterpart(unnamed.revision, named.revision,
+      resource(named.revision, test.kind, 'New', 'owner' in test ? test.owner : undefined))).toBe(true);
+    expect(unnamed.readBytes.mock.calls.length + named.readBytes.mock.calls.length).toBe(reads);
+  });
+
+  it.each(unnamedNativeCases)('keeps a known foreign $kind independent despite a $name name: reverse=$reverse', async test => {
+    const foreignXml = withoutName(test.xml, test.name).replace(/^<(\w+)/, '<$1 xmlns="urn:foreign"');
+    const foreign = await open({ ...base(), [test.previousPath]: foreignXml });
+    const named = await open({ ...base(), [test.path]: test.xml });
+    expect(foreign.revision.integrity.status).toBe('valid');
+    expect(foreign.revision.readRaw(test.previousPath)).toEqual(encode(foreignXml));
+    expect(unknownPreviewCounterpart(foreign.revision, named.revision,
+      resource(named.revision, test.kind, 'New', 'owner' in test ? test.owner : undefined))).toBe(false);
+    const subject = compareExplodedPreviews(test.reverse ? named.revision : foreign.revision,
+      test.reverse ? foreign.revision : named.revision, [{ path: test.path, status: test.reverse ? 'removed' : 'added' }]).subjects[0];
+    expect(subject.state).toBe('changed');
+    expect(subject.entries.some(entry => entry.state === (test.reverse ? 'removed' : 'added'))).toBe(true);
+  });
+
+  it.each((['omitted', 'empty'] as const).flatMap(name => [false, true].map(reverse => ({ name, reverse }))))('limits $name source identities to their family and established owner: reverse=$reverse', async ({ name, reverse }) => {
+    const otherOwner = owner('Q'), candidate = routine('Q', 'New'), tag = `${root}/Programs/P/Tags/New.xml`;
+    const unnamed = await open({ ...base(), [otherOwner]: program('Q'),
+      [routine('P', 'Unknown')]: withoutName(rll('New'), name),
+      [`${root}/DataTypes/Unknown.xml`]: withoutName('<DataType Name="New"><Members/></DataType>', name) });
+    const named = await open({ ...base(), [otherOwner]: program('Q'), [candidate]: rll('New'), [tag]: '<Tag Name="New" DataType="DINT"/>' });
+    for (const target of [resource(named.revision, 'routine', 'New', 'Q'), resource(named.revision, 'tag', 'New', 'P')]) {
+      expect(unknownPreviewCounterpart(unnamed.revision, named.revision, target)).toBe(false);
+    }
+    const comparison = compareExplodedPreviews(reverse ? named.revision : unnamed.revision,
+      reverse ? unnamed.revision : named.revision, [candidate, tag].map(path => ({ path, status: reverse ? 'removed' as const : 'added' as const })));
+    expect(comparison.subjects.map(subject => subject.state)).toEqual(['changed', 'changed']);
+  });
+
+  it.each((['omitted', 'empty'] as const).flatMap(name => [false, true].map(reverse => ({ name, reverse }))))('does not prove Task absence through a $name native name: reverse=$reverse', async ({ name, reverse }) => {
+    const path = `${root}/Tasks/New.xml`, unknownPath = `${root}/Tasks/Unknown.xml`, task = '<Task Name="New" Type="CONTINUOUS"/>';
+    const unnamed = await open({ ...base(), [unknownPath]: withoutName(task, name) });
+    const named = await open({ ...base(), [path]: task });
+    expect(unnamed.revision.integrity.status).toBe('valid');
+    expect(unnamed.revision.readRaw(unknownPath)).toEqual(encode(withoutName(task, name)));
+    const subject = compareExplodedPreviews(reverse ? named.revision : unnamed.revision,
+      reverse ? unnamed.revision : named.revision, [{ path, status: reverse ? 'removed' : 'added' }]).subjects[0];
+    expect.soft(subject.state).toBe('unavailable');
+    expect.soft(subject.typed).toBeUndefined();
+    expect(unknownPreviewTaskCounterpart(unnamed.revision, 'New')).toBe(true);
+  });
+
+  it.each(['foreign Task', 'different root'] as const)('keeps %s independent of a native task addition', async mode => {
+    const unknownPath = `${root}/Tasks/Unknown.xml`, path = `${root}/Tasks/New.xml`;
+    const previous = await open({ ...base(), [unknownPath]: mode === 'foreign Task' ? '<Task xmlns="urn:foreign" Type="CONTINUOUS"/>' : '<Tag DataType="DINT"/>' });
+    const current = await open({ ...base(), [path]: '<Task Name="New" Type="CONTINUOUS"/>' });
+    expect(unknownPreviewTaskCounterpart(previous.revision, 'New')).toBe(false);
+    expect(compareExplodedPreviews(previous.revision, current.revision, [{ path, status: 'added' }]).subjects[0].state).toBe('changed');
+  });
+
+  it('preserves a known captured owner name when the normalized display name differs', async () => {
+    const previous = await open({ ...base(), [routine('P', 'Unknown')]: withoutName(rll('New'), 'omitted') });
+    const current = await open({ ...base(), [owner('Q')]: program('Q'), [routine('Q', 'New')]: rll('New') });
+    const normalized = resource(previous.revision, 'program', 'P');
+    if (normalized.kind !== 'program') throw new Error('Expected controlled program');
+    normalized.data.name = 'Q';
+    expect(unknownPreviewCounterpart(previous.revision, current.revision, resource(current.revision, 'routine', 'New', 'Q'))).toBe(false);
+  });
+
+  it('uses captured native names without reparsing or supplier reads', async () => {
+    const previous = await open({ ...base(), [routine('P', 'Unknown')]: withoutName(rll('New'), 'empty') });
+    const current = await open({ ...base(), [routine('P', 'New')]: rll('New') });
+    const reads = previous.readBytes.mock.calls.length + current.readBytes.mock.calls.length;
+    const decode = vi.spyOn(xml, 'readXml');
+    try {
+      expect(unknownPreviewCounterpart(previous.revision, current.revision, resource(current.revision, 'routine', 'New', 'P'))).toBe(true);
+      expect(previous.readBytes.mock.calls.length + current.readBytes.mock.calls.length).toBe(reads);
+      expect(decode).not.toHaveBeenCalled();
+    } finally { decode.mockRestore(); }
+  });
+});
