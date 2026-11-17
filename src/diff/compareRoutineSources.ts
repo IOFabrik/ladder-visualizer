@@ -2,6 +2,7 @@ import type { NormalizedRoutine, PlcDocument, PlcResource, PlcSourceElement, Plc
 import type { CorrespondenceIssue, RoutineDiff, RoutineEditComparison } from './types';
 import { diffRoutines } from './diffControllers';
 import { diffFBD } from './diffFBD';
+import { sourceNamespaces } from './nativeComparisonView';
 
 export type RoutineResource = Extract<PlcResource, { kind: 'routine' }>;
 export interface RoutineSourceComparison {
@@ -46,6 +47,12 @@ function partition(document: PlcDocument | undefined, resource: RoutineResource 
   if (!expected || children.length === 0 || children.some(item => item.name !== expected)
     || new Set(children.map(item => item.sourcePath)).size !== children.length) {
     return unavailable('The exported routine body is unavailable or unsupported.');
+  }
+  const namespaces = sourceNamespaces(document);
+  if (namespaces.resourceForeign(resource) || headers.some(header =>
+    children.some(body => header.sourcePath === body.sourcePath || header.sourcePath.startsWith(body.sourcePath + '/'))
+      && namespaces.foreign(header.sourcePath))) {
+    return unavailable('The routine body contains XML in a foreign namespace.');
   }
   if (routine.type === 'FBD') {
     if (children.length !== 1 || Object.prototype.hasOwnProperty.call(children[0].attributes, 'OnlineEditType') || !routine.fbd) {
