@@ -217,8 +217,8 @@ Existing controller-shaped APIs use the same document pipeline and support the n
 `diffFBD` compares normalized body and sheet metadata, elements, ports, operands,
 wires (including feedback), attachments and placeholders. `diffControllers` exposes
 these results on `RoutineDiff.fbdDiff` for program routines and through
-`AOIDiff.routineDiffs` for AOI routines. FBD changes contribute to the existing
-routine/program or AOI summary counts; nested FBD entities are not counted again.
+`AOIDiff.routineDiffs` for AOI routines. Actual sheet, element and connection
+records expose changes without comparison totals.
 
 Sheets match by declared source number and elements by unique source ID within a
 sheet. Decimal IDs are matched without lossy JavaScript number conversion. Reordered

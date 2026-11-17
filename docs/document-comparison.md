@@ -112,7 +112,7 @@ the [parser corpus gate](exploded-preview-corpus.md) and
 [comparison corpus gate](exploded-preview-corpus.md). Those gates do not certify
 project equivalence.
 
-## Matching and counts
+## Matching and inspectable details
 
 Programs and tasks match by name. Parameters match by name within their owning
 program. A parameter rename produces a removal and an addition. Exported UIDs
@@ -130,23 +130,22 @@ details. Without task context, the program declaration compares locally.
 Contradictory or ambiguous assignments remain explicit rather than being
 silently suppressed.
 
-`summary.tasks` counts returned task details. `summary.parameters` counts returned
-program parameter details. Several changed fields on one parameter count as one
-modified parameter. Program-local declarations retain their separate details and
-existing tag summary behavior. Same-name tags, locals and parameters remain
-separate collections.
+Task, program parameter and program-local changes retain their own detail records.
+AOIs expose `parameterDiffs` and `localTagDiffs`, including added and removed
+declarations. Each record retains its name, kind, original old/current objects and
+changed properties. Defaults preserve complete nested values, source member names,
+array indices, representation order and numeric strings. Same-name tags, locals
+and parameters remain separate collections.
 
-Navigator badges use the count for their own group and hide zero counts. Parent
-and child badges remain separate. Do not sum them into another navigator total.
-The controller API retains `summary.totalChanges` for compatibility. This legacy
-aggregate includes parent and child entity groups, so it is not a count of
-distinct edits. It excludes controller metadata and original-source differences.
+Comparison models contain no totals or count-only summaries. Inspect actual
+records and coverage to distinguish changed, unchanged, source-only and unavailable
+results. Controller metadata changes remain in `controllerInfo.changes`.
 
 ## Approved comparison design, pending implementation
 
 Status: per-file eager availability and file-scoped library comparison are
-implemented. Count removal, shared ST presentation, and application integration
-remain tracked separately. Application work is tracked in
+implemented. Inspectable records and shared ST presentation are described above;
+application integration and final qualification remain tracked separately in
 [IOFabrik #225](https://github.com/IOFabrik/IOFabrik-CE/issues/225). Library work is
 split across [#199](https://github.com/IOFabrik/ladder-visualizer/issues/199),
 [#200](https://github.com/IOFabrik/ladder-visualizer/issues/200), and
@@ -154,7 +153,7 @@ split across [#199](https://github.com/IOFabrik/ladder-visualizer/issues/199),
 This section records the approved design and remaining qualification work. The
 [selected-browsing API reference](selected-preview-browsing.md) describes the
 separate selected-content reader. The eager reader and explicit file-subject API
-are described above. The legacy count contract remains until #201 replaces it.
+are described above.
 
 ### Complete context and file scope
 
@@ -207,17 +206,19 @@ comparison stays Raw instead of combining competing bodies into one routine.
 
 ### Details, shared rendering, and ownership
 
-The target removes comparison totals, count badges, count-only summaries, and
-count-driven empty or unchanged states. AOI parameter and local-tag changes
-become inspectable records with old and new values and changed fields. Current
-`summary.totalChanges`, parameter summaries, and badge behavior remain shipped
-behavior until this work replaces them. Parser fixture inventory counts are
-separate test evidence and remain useful.
+Comparison totals, count badges and count-only summaries are removed. Parser
+fixture inventory counts remain separate test evidence. Domain numbers, such as
+line numbers, array dimensions and module slots, remain visible.
 
-The design requires full-file and comparison views to share ST line rendering
-and syntax highlighting. Each side must retain its own line numbers, source
-origins, and multiline-comment state. Added and removed lines must remain visible
-alongside unchanged context. Both full models must retain the canonical module
+`StructuredTextComparison` uses the full-file viewer's syntax highlighting and the
+existing sequence alignment. Pass `previous` and `current` arrays of `STLine` from
+the selected reliable routine body. Each revision is highlighted in source order
+before alignment, so multiline comments cannot inherit state from the other side.
+Original line numbers, blank lines and trailing newlines remain inspectable.
+An empty array is captured empty content; an omitted array means a proven absent
+body. Callers keep protected, unsupported or uncertain bodies in Raw.
+
+Both full models retain the canonical module
 hierarchy, including exported parent, port, bus, and slot context and unresolved
 relationships.
 

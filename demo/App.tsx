@@ -1068,6 +1068,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: '8px',
     borderBottom: `2px solid ${colors.primary}`,
     flexShrink: 0,
   },
@@ -1075,11 +1077,14 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     gap: '12px',
+    minWidth: 0,
+    flexWrap: 'wrap',
   },
   headerRight: {
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
+    flexWrap: 'wrap',
   },
   title: {
     margin: 0,
@@ -1102,6 +1107,7 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: 'pointer',
     fontSize: '12px',
     fontWeight: 500,
+    whiteSpace: 'nowrap',
   },
   uploadLabel: {
     display: 'inline-block',

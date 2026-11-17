@@ -54,4 +54,3 @@ export type {
   ComparisonMissingState, ComparisonSide, ComparisonPropertyRow, ComparisonPropertyGridProps,
 } from './comparison/ComparisonPropertyGrid';
 export { ComparisonSequence, type ComparisonSequenceProps } from './comparison/ComparisonSequence';
-export { ChangeCountBadge, type ChangeCountBadgeProps } from './comparison/ChangeCountBadge';

@@ -5,7 +5,7 @@
  * Import this file in your application to get the default theme:
  * 
  * @example
- * import 'ladder-visualizer/dist/styles/index.css';
+ * import 'ladder-visualizer/styles';
  * 
  * To customize, override CSS variables in your own CSS:
  * @example

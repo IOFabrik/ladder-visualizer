@@ -122,11 +122,10 @@ multiplicity stay strict.
 
 Expected added, removed and modified files are computed independently from exact
 observed previous/current bytes, including state and size evidence. Only
-`manifest.json`, `RSLogix5000Content/export-options.yaml` and `.gitattributes`
-belong to metadata; controller XML remains a project file. The native wrapper's
+`manifest.json` and `.gitattributes` belong to metadata; export options and
+controller XML remain project files. The native wrapper's
 decoded-text source status is not a physical byte oracle. Controller Description
-changes are checked in `typed.controllerInfo.changes`; the existing legacy
-`summary.totalChanges` excludes them and remains zero for this controlled edit.
+changes are checked in `typed.controllerInfo.changes`, without comparison totals.
 
 Ordinary CI covers seven authored actual-native pairs: scoped RLL contact, ST
 sidecar with edit variants and trailing blank lines, formatting, UTF-8 BOM,
@@ -134,7 +133,7 @@ manifest only, SFC header and controller Description. Every affected routine mus
 retain its original owner/resource wrappers and complete original XML location;
 RLL raw text and ST line fields also require exact physical leaf/line origins,
 including the distinction between absent and empty online-edit variants.
-Negative contracts reject nested typed/summary drift, changed coverage paths or
+Negative contracts reject nested typed-record drift, changed coverage paths or
 multiplicity, wrong file groups, lost owners, copied wrappers and source-shape
 drift. No private corpus content is included in ordinary tests.
 

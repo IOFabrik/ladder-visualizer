@@ -342,7 +342,7 @@ describe('FBD diff visualization', () => {
     const html = renderToStaticMarkup(createElement(FBDDiffDiagram, { newBody }));
     expect(html).toContain('data-tone="newer"');
     expect(html).not.toContain('class="fbd-diff-label" data-tone="older"');
-    expect(html).toContain('comparison diagnostics');
+    expect(html).toContain('<summary>Comparison diagnostics</summary>');
     expect(html).toContain('has no usable position');
     const removed = renderToStaticMarkup(createElement(FBDDiffDiagram, { oldBody: body() }));
     expect(removed).toContain('class="fbd-diff-label" data-tone="older"');

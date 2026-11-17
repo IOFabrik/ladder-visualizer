@@ -238,17 +238,17 @@ node examples/dist/exploded-preview.js \
 
 These [redistributable authored inputs](tests/fixtures/exploded-preview/day-of-week/README.md)
 need no ACD. Their source hashes are synthetic revision markers. The JSON result
-reports one modified rung (`summary.rungs.modified = 1`) owned by `MainProgram` /
-`Test_DOW`, with the routine XML in `projectFiles` and `manifest.json` in
-`metadataFiles`. `originalFiles` contains each side's captured XML text and byte
-count; each affected routine has an origin from that same revision. The legacy
-`summary.totalChanges` is 3 because it includes program, routine and rung groups.
-Both parses are partial and `coverage.complete` is false.
+reports the changed routine-file subject owned by `MainProgram` / `Test_DOW`,
+with `manifest.json` in `metadataFiles`. Each subject includes its typed changes,
+captured previous/current original text and byte size, and affected routines with
+origins from that same revision. Inspect the actual records; comparison totals
+and count-only summaries are not part of the API. Both parses are partial and
+`coverage.complete` is false.
 
 Previous/current order is explicit. A failed inventory or unsupported layout
 keeps readable originals and the healthy revision available; the example reports
-`summary: null` and unavailable typed coverage rather than an empty implementation.
-A formatting or BOM edit can change original bytes with zero typed changes. See
+unavailable typed coverage rather than an empty implementation. A formatting or
+BOM edit can remain source-only. See
 [ordered comparison and coverage](docs/document-comparison.md#exploded-preview-revisions)
 and the [v2 physical profile](docs/l5x-compatibility.md#manifest-backed-exploded-preview-v2).
 
@@ -258,6 +258,14 @@ files and packaging metadata. Open a file to inspect each revision's exact text,
 byte count, BOM and line endings, or download its original bytes. Readable files
 remain available when a revision fails; **Browse previous/current revision** opens
 a healthy captured revision and **Return to comparison** restores the pair.
+
+`AOIDiff.parameterDiffs` and `AOIDiff.localTagDiffs` expose named change records,
+original previous/current declarations and changed properties. Defaults retain
+their complete source-derived values, member names and array indices.
+`StructuredTextComparison` shares the full-file ST highlighter and aligns each
+revision's lines independently. Pass the selected reliable edit body's
+`stContent` as `previous` and `current`; `[]` is captured empty content and
+`undefined` is a proven absent counterpart. Keep unavailable bodies in Raw.
 
 Use `revision.resolveSource(logicalPath)` for an element or source leaf, or pass
 `{ resourceId, field }` for an exact normalized field binding. An omitted resource

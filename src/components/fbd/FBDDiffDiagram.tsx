@@ -281,7 +281,7 @@ export function FBDDiffDiagram({
           className="fbd-diff-diagnostics"
           open={Boolean(pair?.ambiguous || older.failed || newer.failed)}
         >
-          <summary>{messages.length} comparison diagnostics</summary>
+          <summary>Comparison diagnostics</summary>
           {messages.map((message, index) => (
             <p key={index}>{message}</p>
           ))}

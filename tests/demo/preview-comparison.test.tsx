@@ -230,14 +230,68 @@ it('retains Raw access for uncertain RLL edit bodies without rendering flattened
   });
 });
 
-it('keeps ST edit-body selection explicit without substituting a ladder or flattened text view', async () => {
+it('renders the selected ST body through shared highlighting without reopening or flattening variants', async () => {
   const previous = await authoredRevision('ST', body('ST', 'Current', 'CurrentOnly := 1;') + body('ST', 'PendingEdits', 'PendingOnly := 1;'));
   const current = await authoredRevision('ST', body('ST', 'Current', 'CurrentOnly := 2;') + body('ST', 'PendingEdits', 'PendingOnly := 2;'));
-  await inspectPair(previous, current, async container => {
+  await inspectPair(previous, current, async (container, { opening, comparing }) => {
     const select = editPicker(container), focused = focusedRoutine(container);
+    expect(focused.querySelector('table[aria-label="Structured Text comparison"]')).not.toBeNull();
+    expect(focused.textContent).toContain('CurrentOnly := 1;');
+    expect(focused.textContent).toContain('CurrentOnly := 2;');
+    expect(focused.textContent).not.toContain('PendingOnly');
     await chooseBody(select, 'PendingEdits');
     expect(focused.querySelector('svg')).toBeNull();
-    expect(focused.textContent).toContain('Structured Text comparison is unavailable here. Inspect the original files.');
-    expect(focused.textContent).not.toMatch(/CurrentOnly|PendingOnly/);
+    expect(focused.textContent).toContain('PendingOnly := 1;');
+    expect(focused.textContent).toContain('PendingOnly := 2;');
+    expect(focused.textContent).not.toContain('CurrentOnly');
+    expect(focused.querySelector('.st-number')?.textContent).toBe('1');
+    expect(opening).toHaveBeenCalledTimes(2); expect(comparing).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each(['added', 'removed'] as const)('renders %s ST variants from only the selected captured body', async kind => {
+  const full = await authoredRevision('ST', body('ST', 'Current', 'CurrentOnly := 1;') + body('ST', 'PendingEdits', 'PendingOnly := 2;'));
+  const absent = await authoredRevision('ST');
+  await inspectPair(kind === 'added' ? absent : full, kind === 'added' ? full : absent, async (container, { opening, comparing }) => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    for (const [label, text] of [['Current', 'CurrentOnly := 1;'], ['PendingEdits', 'PendingOnly := 2;']]) {
+      await chooseBody(select, label);
+      const table = focused.querySelector('table[aria-label="Structured Text comparison"]');
+      expect(table).not.toBeNull();
+      expect([...table!.querySelectorAll('code')].map(code => code.textContent)).toEqual([text]);
+      expect([...table!.querySelectorAll('tbody tr')].every(row => row.getAttribute('data-change') === kind)).toBe(true);
+      expect(focused.querySelector('svg')).toBeNull();
+    }
+    expect(opening).toHaveBeenCalledTimes(2); expect(comparing).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('keeps captured empty ST variants distinct from absent bodies and neighboring content', async () => {
+  const previous = await authoredRevision('ST');
+  const current = await authoredRevision('ST', body('ST', 'Current', '') + body('ST', 'PendingEdits', 'PendingOnly := 2;'));
+  await inspectPair(previous, current, async container => {
+    const select = editPicker(container), focused = focusedRoutine(container);
+    const table = () => focused.querySelector('table[aria-label="Structured Text comparison"]')!;
+    expect(table()).not.toBeNull();
+    expect(table().textContent).toContain('Not present');
+    expect(table().textContent).toContain('Empty Structured Text');
+    expect(table().querySelectorAll('code')).toHaveLength(0);
+    await chooseBody(select, 'PendingEdits');
+    expect(table().textContent).toContain('PendingOnly := 2;');
+    await chooseBody(select, 'Current');
+    expect(table().querySelectorAll('code')).toHaveLength(0);
+    expect(table().textContent).not.toContain('PendingOnly');
+  });
+});
+
+it('keeps uncertain ST body labels in Raw instead of rendering flattened text', async () => {
+  const content = body('ST', 'Current', 'FirstOnly := 1;') + body('ST', 'Current', 'SecondOnly := 2;');
+  const previous = await authoredRevision('ST', content, 'Before'), current = await authoredRevision('ST', content, 'After');
+  await inspectPair(previous, current, async container => {
+    const focused = focusedRoutine(container);
+    expect(focused.querySelector('table[aria-label="Structured Text comparison"]')).toBeNull();
+    expect(focused.textContent).toContain('Routine body comparison is unavailable. Inspect the original files.');
+    expect(focused.textContent).not.toMatch(/FirstOnly|SecondOnly/);
+    expect(container.querySelector('nav[aria-label="Focused original files"] button')?.textContent).toBe(routinePath);
   });
 });

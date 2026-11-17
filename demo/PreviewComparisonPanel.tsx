@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildInlineDiffModel, compareExplodedPreviews, diffPreviewFiles, InlineDiffRung, openExplodedPreview } from '../src';
+import { buildInlineDiffModel, compareExplodedPreviews, diffPreviewFiles, InlineDiffRung, openExplodedPreview, StructuredTextComparison } from '../src';
 import type { AffectedPreviewRoutine, ExplodedPreviewRevision, PreviewFileEvidence, PreviewFilePair, RoutineEditComparison } from '../src';
 import { previewFolderSource } from './preview-folder';
 import { SourceFileComparison } from './SourceFileComparison';
@@ -9,6 +9,7 @@ type Side = 'previous' | 'current';
 type Job = { generation: number; abort?: AbortController };
 interface Selection { name?: string; revision?: ExplodedPreviewRevision; loading: boolean; error?: string }
 const names = { previous: 'Previous', current: 'Current' };
+const fileButtonStyle = { maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' } as const;
 
 /** Pair inputs have independent jobs; leaving this panel invalidates both. */
 export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: ExplodedPreviewRevision, name: string) => void }) {
@@ -93,7 +94,7 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
   const changed = comparison?.subjects.some(subject => subject.state === 'changed');
   const unavailable = comparison?.subjects.some(subject => subject.state === 'unavailable');
   const controllerChanges = comparison?.subjects.some(subject => subject.typed?.controllerInfo.changes.length);
-  return <section aria-label="Preview comparison" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 16 }}>
+  return <section aria-label="Preview comparison" style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', overflowWrap: 'anywhere', padding: 16 }}>
     <h2>Compare preview folders</h2>
     <p>File subjects come from folder bytes in this bench. Applications supply captured Git file records.</p>
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
@@ -107,7 +108,7 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
         {sides[side].revision && <>
           <button disabled={!onBrowse || !sides[side].revision!.parseResult.success} onClick={() => onBrowse?.(sides[side].revision!, sides[side].name ?? names[side])}>Browse {side} revision</button>
           <details><summary>Readable originals</summary><ul>{sides[side].revision!.entries.filter(entry => entry.state === 'captured').map(entry =>
-            <li key={entry.path}><button onClick={() => selectFile(entry.path)}>{entry.path}</button></li>)}</ul></details>
+            <li key={entry.path}><button style={fileButtonStyle} onClick={() => selectFile(entry.path)}>{entry.path}</button></li>)}</ul></details>
         </>}
       </fieldset>)}
     </div>
@@ -130,7 +131,7 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
       ] as const).map(([label, files]) => <section key={label} aria-label={label}>
         <h3>{label}</h3>
         {files.length ? <ul>{files.map(file => <li key={file.path}>
-          <button onClick={() => selectFile(file.path)}>{file.path}</button>{'kind' in file && <> — {file.kind}</>}
+          <button style={fileButtonStyle} onClick={() => selectFile(file.path)}>{file.path}</button>{'kind' in file && <> — {file.kind}</>}
           {'previous' in file && <span> ({file.previous.state} → {file.current.state})</span>}
         </li>)}</ul> : <p>{label === 'Unavailable evidence' ? 'No unavailable file evidence.' : 'No file changes in this group.'}</p>}
       </section>)}
@@ -149,14 +150,14 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
       <h3>{ownerNames[selected.owner.kind]} {selected.owner.data.name} / {selected.routine.data.name}</h3>
       <p>Previous instructions are red; current instructions are green. Unchanged rungs retain surrounding context.</p>
       {focusedFiles.length > 0 && <nav aria-label="Focused original files">{focusedFiles.map(file =>
-        <button key={file.file.path} onClick={() => selectFile(file.file.path)}>{file.file.path}</button>)}</nav>}
+        <button key={file.file.path} style={fileButtonStyle} onClick={() => selectFile(file.file.path)}>{file.file.path}</button>)}</nav>}
       {edits && edits.length > 0 && <label>Edit body{' '}
         <select aria-label="Edit body" value={edits.indexOf(edit!)} onChange={event => setSelectedEdit({ routine: focused, edit: edits[Number(event.currentTarget.value)] })}>
           {edits.map((item, index) => <option key={index} value={index}>{editLabel(item)} — {item.state}</option>)}
         </select>
       </label>}
       {bodyUnavailable ? <p>Routine body comparison is unavailable. Inspect the original files.</p>
-        : bodyType === 'ST' ? <p>Structured Text comparison is unavailable here. Inspect the original files.</p>
+        : bodyType === 'ST' ? <StructuredTextComparison previous={oldBody?.stContent} current={newBody?.stContent} />
           : rows.length ? <div style={{ overflowX: 'auto' }}>{rows.map((model, index) => <InlineDiffRung key={index} model={model}
             instructionContext={newBody ? current?.parseResult.context : previous?.parseResult.context} />)}</div>
             : bodyType === 'RLL' && (oldBody || newBody) ? <p>{edits ? 'This edit body has no ladder rungs.' : 'This routine has no ladder rungs.'}</p>
