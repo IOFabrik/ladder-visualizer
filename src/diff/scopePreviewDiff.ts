@@ -162,7 +162,7 @@ export function scopePreviewDiff(diff: L5XDiff, previous: PreviewScopeIndex, cur
     const propertyChanges = properties(item.oldTask, item.newTask, item.propertyChanges);
     return item.kind === 'modified' ? propertyChanges?.length ? [{ ...item, propertyChanges }] : [] : touches(item.oldTask, item.newTask) ? [item] : [];
   });
-  const correspondence = diff.correspondence?.filter(issue => issue.oldItems.some(item => previous.touches(item, oldPath)) || issue.newItems.some(item => current.touches(item, newPath)));
+  const correspondence = diff.correspondence?.filter(issue => issue.oldItems.some(item => blocked.has(item) || previous.touches(item, oldPath)) || issue.newItems.some(item => blocked.has(item) || current.touches(item, newPath)));
   const scoped = { controllerInfo: { changes: properties(oldController, newController, diff.controllerInfo.changes) ?? [] },
     programs, tags, dataTypes, aois, modules, tasks, ...(correspondence?.length ? { correspondence } : {}) };
   return { ...scoped, summary: summarizeDiff(scoped) };

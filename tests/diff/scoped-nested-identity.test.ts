@@ -103,3 +103,38 @@ describe('inline declarations and detached resource correspondence', () => {
     expect(subject.routines).toEqual([]);
   });
 });
+
+describe.each([
+  { kind: 'program', collection: 'Programs', element: 'Program', child: 'Routines/Logic.xml', xml: '<Routine Name="Logic" Type="RLL"><RLLContent/></Routine>' },
+  { kind: 'program', collection: 'Programs', element: 'Program', child: 'Tags/Value.xml', xml: '<Tag Name="Value" DataType="DINT"/>' },
+  { kind: 'aoi', collection: 'AddOnInstructionDefinitions', element: 'AddOnInstructionDefinition', child: 'Routines/Logic.xml', xml: '<Routine Name="Logic" Type="RLL"><RLLContent/></Routine>' },
+])('uncertain inline $kind ancestry of $child', test => {
+  it.each([false, true])('requires Raw for detached descendants while retaining healthy owners (reverse %s)', async reverse => {
+    const descriptor = `${root}/${test.collection}/P/P.xml`, path = `${root}/${test.collection}/P/${test.child}`;
+    const qDescriptor = `${root}/Programs/Q/Q.xml`, qRoutine = `${root}/Programs/Q/Routines/Healthy.xml`;
+    const healthy = (text: string) => `<Routine Name="Healthy" Type="RLL"><RLLContent><Rung Number="0"><Text>${text}</Text></Rung></RLLContent></Routine>`;
+    const envelope = `<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><Tags/><Modules/><Tasks/><DataTypes/><Programs>${test.kind === 'program' ? '<Program><Tags/><Routines/></Program>' : ''}</Programs><AddOnInstructionDefinitions>${test.kind === 'aoi' ? '<AddOnInstructionDefinition><Routines/></AddOnInstructionDefinition>' : ''}</AddOnInstructionDefinitions></Controller></RSLogix5000Content>`;
+    const previous = await open(skeleton, envelope, {
+      [qDescriptor]: '<Program Name="Q"><Routines/></Program>', [qRoutine]: healthy('NOP();'),
+    });
+    const current = await open(descriptor, `<${test.element} Name="P"><Tags/><Routines/></${test.element}>`, {
+      [path]: test.xml, [qDescriptor]: '<Program Name="Q"><Routines/></Program>', [qRoutine]: healthy('AFI();'),
+    });
+    const old = reverse ? current : previous, next = reverse ? previous : current;
+    const subjects = compareExplodedPreviews(old, next,
+      [{ path, status: reverse ? 'removed' : 'added' }, { path: qRoutine, status: 'modified' }]).subjects;
+    const subject = subjects[0];
+    expect(subject.state).toBe('unavailable'); expect(subject.typed).toBeUndefined();
+    expect(subject.entries).toHaveLength(1); expect(subject.entries[0].state).toBe('unavailable');
+    expect(subject.correspondence).toHaveLength(1);
+    const issue = subject.correspondence[0];
+    expect(issue).toMatchObject({ collection: test.kind === 'program' ? 'programs' : 'aois', reason: 'missing-key' });
+    expect(issue.oldItems).toHaveLength(1); expect(issue.newItems).toHaveLength(1);
+    const resources = reverse ? old.parseResult.data!.resources : next.parseResult.data!.resources;
+    const namedOwner = resources.find(resource => resource.kind === test.kind && resource.data.name === 'P');
+    expect(reverse ? issue.oldItems : issue.newItems).toContain(namedOwner!.data);
+    expect(subjects[1].state).toBe('changed'); expect(subjects[1].correspondence).toEqual([]);
+    expect(subjects[1].routines[0].current?.owner.data.name).toBe('Q');
+    expect(new TextDecoder().decode((reverse ? old : next).readRaw(path))).toBe(test.xml);
+  });
+});

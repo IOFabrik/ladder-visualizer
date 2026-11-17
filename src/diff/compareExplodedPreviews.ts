@@ -129,6 +129,14 @@ function routineIndex(revision: ExplodedPreviewRevision): Map<NormalizedRoutine,
   return routines;
 }
 
+function ancestors(index: PreviewScopeIndex, resource: PlcResource | undefined): PlcResource[] {
+  const result: PlcResource[] = [], visited = new Set<PlcResource>();
+  for (let current = resource; current && !visited.has(current); current = current.ownerId ? index.byId.get(current.ownerId) : undefined) {
+    visited.add(current); result.push(current);
+  }
+  return result;
+}
+
 /** Eager comparison over an explicit captured pair and Git's ordered physical file subjects. No I/O occurs here. */
 export function compareExplodedPreviews(previous: ExplodedPreviewRevision, current: ExplodedPreviewRevision,
   files: readonly GitPreviewFileChange[]): ExplodedPreviewComparison {
@@ -147,11 +155,14 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
     const old = side(previous, oldPath, oldIndex), next = side(current, newPath, newIndex);
     const blocked = new Set<unknown>();
     const entries = pairs(old.value.owners, next.value.owners).map(entry => {
-      const unknown = entry.previous && entry.previous.kind !== 'rung' && uncertainPrevious.has(entry.previous.data)
-        || entry.current && entry.current.kind !== 'rung' && uncertainCurrent.has(entry.current.data)
+      const oldAncestors = ancestors(oldIndex, entry.previous), newAncestors = ancestors(newIndex, entry.current);
+      const uncertainOwner = oldAncestors.some(resource => uncertainPrevious.has(resource.data))
+        || newAncestors.some(resource => uncertainCurrent.has(resource.data));
+      const unknown = uncertainOwner
         || entry.state === 'added' && entry.current && unknownPreviewCounterpart(previous, current, entry.current)
         || entry.state === 'removed' && entry.previous && unknownPreviewCounterpart(current, previous, entry.previous);
       if (!unknown && entry.state !== 'unavailable') return entry;
+      if (uncertainOwner) for (const resource of [...oldAncestors, ...newAncestors]) blocked.add(resource.data);
       if (entry.previous) blocked.add(entry.previous.data); if (entry.current) blocked.add(entry.current.data);
       return unknown ? Object.freeze({ ...entry, state: 'unavailable' as const }) : entry;
     });
