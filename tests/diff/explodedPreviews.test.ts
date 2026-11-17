@@ -162,14 +162,19 @@ describe('public comparison of two already-opened preview revisions', () => {
     expect(new TextDecoder().decode(current.readRaw(mainRoutine))).toContain('opaque');
   });
 
-  it.each(['missing member', 'unsupported directory', 'malformed XML'])('keeps %s opens unavailable and preserves the healthy side/raw browsing', async failure => {
+  it.each(['missing member', 'unsupported directory', 'malformed XML'])('keeps %s comparison scope unavailable while retaining partial context and raw browsing', async failure => {
     const files = paired('previous'), changed = { ...files };
     let expectedPath = mainRoutine;
     if (failure === 'missing member') delete changed[mainRoutine];
     else if (failure === 'unsupported directory') { expectedPath = `${root}/Future/unknown.xml`; changed[expectedPath] = encode('<Future/>'); }
     else changed[mainRoutine] = encode('<Routine Name="broken">&unknown;</Routine>');
     const healthy = await open(files), failed = await open(failure === 'missing member' ? changed : pack(changed));
-    expect(failed.parseResult.success).toBe(false);
+    expect(failed.parseResult.success).toBe(true);
+    expect(failed.parseResult.status).toBe('partial');
+    expect(failed.availability.find(entry => entry.path === expectedPath)?.state).toBe('unavailable');
+    expect(failed.parseResult.data!.resources.find(resource => resource.kind === 'program')?.data.name).toBe('MainProgram');
+    expect(failed.ownersOf(skeleton).some(resource => resource.kind === 'controller')).toBe(true);
+    if (failure !== 'unsupported directory') expect(failed.parseResult.data!.resources.some(resource => resource.kind === 'routine')).toBe(false);
     for (const [previous, current, side] of [[healthy, failed, 'current'], [failed, healthy, 'previous']] as const) {
       const result = api.compareExplodedPreviews(previous, current);
       expect(result.typed).toBeUndefined(); expect(result.affectedRoutines).toEqual([]);

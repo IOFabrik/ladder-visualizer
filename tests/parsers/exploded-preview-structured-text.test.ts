@@ -21,6 +21,23 @@ function source(files: Record<string, string>, reverse = false, missing?: string
 const base = () => ({ ...cases.find(row => row.id === 'zero-byte-program')!.files }) as Record<string, string>;
 const routine = 'RSLogix5000Content/Programs/P/Routines/Logic.xml';
 const sidecar = 'RSLogix5000Content/Programs/P/Routines/Logic.st';
+const healthyRoutine = routine.replace('Logic.xml', 'Healthy.xml');
+const healthyXml = '<Routine Name="Healthy" Type="RLL"><RLLContent><Rung Type="N"><Text><![CDATA[XIC(Ready)OTE(Output);]]></Text></Rung></RLLContent></Routine>';
+function expectHealthyContext(revision: Awaited<ReturnType<typeof openExplodedPreview>>) {
+  expect(revision.parseResult.success).toBe(true);
+  expect(revision.parseResult.status).toBe('partial');
+  const resources = revision.parseResult.data!.resources;
+  const owner = resources.find(resource => resource.kind === 'program' && resource.data.name === 'P');
+  expect(owner).toBeDefined();
+  const healthy = resources.find(resource => resource.kind === 'routine' && resource.data.name === 'Healthy');
+  expect(healthy?.kind).toBe('routine');
+  if (healthy?.kind !== 'routine') throw new Error('Missing healthy routine');
+  expect(healthy.ownerId).toBe(owner!.id);
+  expect(healthy.data.rungs[0]).toMatchObject({ number: 0, raw: 'XIC(Ready)OTE(Output);' });
+  expect(revision.resolveSource(healthy.id)[0]).toMatchObject({ filePath: healthyRoutine, sourcePath: '/Routine' });
+  expect(revision.availability.find(entry => entry.path === healthyRoutine)?.state).toBe('available');
+  expect(resources.some(resource => resource.kind === 'routine' && resource.data.name === 'Logic')).toBe(false);
+}
 function comparable(result: ParseResult<PlcDocument>) {
   const { sourceElements: _physicalHeaders, ...data } = result.data!;
   return { data, success: result.success, status: result.status, warnings: result.warnings };
@@ -109,10 +126,13 @@ describe('owner-scoped exploded structured-text restoration', () => {
     expect(revision.resolveSource(`${header.sourcePath}/@Type`)).toEqual([]);
   });
 
-  it('rejects a listed missing sidecar with its physical path while keeping healthy originals', async () => {
-    const revision = await openExplodedPreview(source(base(), false, sidecar));
+  it('keeps a listed missing sidecar unavailable while retaining healthy structured context', async () => {
+    const files = { ...base(), [healthyRoutine]: healthyXml };
+    const revision = await openExplodedPreview(source(files, false, sidecar));
     expect(revision.integrity.status).toBe('invalid');
-    expect(revision.parseResult.success).toBe(false);
+    expectHealthyContext(revision);
+    expect(revision.availability.find(entry => entry.path === sidecar)?.state).toBe('unavailable');
+    expect(revision.availability.find(entry => entry.path === routine)?.state).toBe('unavailable');
     expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ENTRY', path: sidecar }));
     expect(revision.readRaw(routine)).toEqual(encode(base()[routine]));
   });
@@ -125,13 +145,16 @@ describe('owner-scoped exploded structured-text restoration', () => {
     { label: 'two filename encodings of one variant', edit: (files: Record<string, string>) => { delete files[sidecar]; files[sidecar.replace('.st', '.Pending.st')] = 'first'; files[sidecar.replace('.st', '.Pending.extra.st')] = 'second'; }, code: 'AMBIGUOUS_PREVIEW_ST_SIDECAR' },
     { label: 'invalid XML text character', edit: (files: Record<string, string>) => { files[sidecar] = '\u0000'; }, code: 'INVALID_PREVIEW_ST_TEXT' },
     { label: 'XML noncharacter', edit: (files: Record<string, string>) => { files[sidecar] = '\ufffe'; }, code: 'INVALID_PREVIEW_ST_TEXT' },
-  ])('diagnoses $label without a structured revision or lost bytes', async test => {
-    const files = base(); test.edit(files);
+  ])('diagnoses $label without inventing a routine or losing healthy context and raw bytes', async test => {
+    const files = { ...base(), [healthyRoutine]: healthyXml }; test.edit(files);
     const revision = await openExplodedPreview(source(files));
     expect(revision.integrity.status).toBe('valid');
-    expect(revision.parseResult.success).toBe(false);
+    expectHealthyContext(revision);
     expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: test.code, path: expect.stringContaining('/Routines/') }));
-    for (const [path, text] of Object.entries(files)) expect(revision.readRaw(path)).toEqual(encode(text));
+    for (const [path, text] of Object.entries(files)) {
+      expect(revision.readRaw(path)).toEqual(encode(text));
+      if (path.includes('/Routines/') && path !== healthyRoutine) expect(revision.availability.find(entry => entry.path === path)?.state).toBe('unavailable');
+    }
   });
 
   it('charges the aggregate regenerated-line budget across two small sidecars', async () => {

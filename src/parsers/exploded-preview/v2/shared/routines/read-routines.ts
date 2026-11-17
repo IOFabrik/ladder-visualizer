@@ -79,10 +79,18 @@ export function readRoutines(snapshot: PreviewSnapshot, owner: PreviewRoutineOwn
           message: 'The routine metadata attributes cannot be interpreted safely.' });
         return false;
       }
+      if (isObject(root.grouped) && root.grouped.FBDContent !== undefined) {
+        const bodies = values(root.grouped.FBDContent);
+        if (bodies.length !== 1 || isObject(bodies[0]) && Object.prototype.hasOwnProperty.call(bodies[0], '@_OnlineEditType')) {
+          state.diagnostics.push({ code: 'UNSUPPORTED_FBD_ONLINE_EDIT', path: root.path,
+            message: 'The routine contains repeated or online-edit FBD bodies. Use Raw to inspect the separate edit variants.' });
+          return false;
+        }
+      }
       restoreRllNumbers(snapshot, root, state);
       return true;
     });
-    restoreStructuredText(snapshot, accepted, sidecars, state);
-    return accepted;
+    const unavailable = restoreStructuredText(snapshot, accepted, sidecars, state);
+    return accepted.filter(root => !unavailable.has(root));
   });
 }

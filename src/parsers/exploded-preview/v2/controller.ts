@@ -66,7 +66,8 @@ export function readController(snapshot: PreviewSnapshot, layout: PreviewLayout)
     state.diagnostics.push({ code: error.issue.code ?? 'PREVIEW_OPERATION_FAILED', path: error.issue.location?.path ?? '', message: error.issue.message });
   }
   const diagnostics = [...new Map(state.diagnostics.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()];
-  return { available: layout.available && !!controller && diagnostics.length === 0,
+  return { available: layout.available && !!controller && !snapshot.operation.failure
+    && snapshot.diagnostics.every(issue => issue.code === 'PREVIEW_READ_FAILED'),
     ...(decoded ? { decoded } : {}), ...(controller ? { controller } : {}),
     programs, aois, files: state.files, origins: state.origins,
     textOrigins: state.textOrigins ?? new Map(), sidecars: state.sidecars ?? new Set(), diagnostics };

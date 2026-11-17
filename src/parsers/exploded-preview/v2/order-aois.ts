@@ -1,5 +1,6 @@
 import type { OrderedXmlNode, XmlNode } from '../../l5x/read-xml';
 import type { PreviewSnapshot } from '../inventory';
+import { createParseError } from '../../parse-error';
 import type { XmlAssemblyState, XmlAttachment } from './shared/read-xml-collection';
 
 interface Element {
@@ -100,9 +101,10 @@ export function orderAois(snapshot: PreviewSnapshot, controller: XmlAttachment |
       for (const dependency of graph.get(pending[index])?.dependencies ?? []) {
         snapshot.operation.check(path);
         if (++traversalWork > snapshot.operation.limits.maxXmlNodes) {
-          state.diagnostics.push({ code: 'PREVIEW_AOI_GRAPH_LIMIT_EXCEEDED', path,
-            message: `AOI dependency traversal exceeds the node-derived ${snapshot.operation.limits.maxXmlNodes} work limit.` });
-          return;
+          snapshot.operation.stop(createParseError(
+            `AOI dependency traversal exceeds the node-derived ${snapshot.operation.limits.maxXmlNodes} work limit.`,
+            { code: 'PREVIEW_AOI_GRAPH_LIMIT_EXCEEDED' }), path);
+          snapshot.operation.check(path);
         }
         if (visited.has(dependency)) continue;
         visited.add(dependency);

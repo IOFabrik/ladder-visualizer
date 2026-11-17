@@ -17,8 +17,14 @@ const xmlCharacter = (point: number) => point === 9 || point === 10 || point ===
 /** Restore only the detached routine roots belonging to this physical owner. */
 export function restoreStructuredText(
   snapshot: PreviewSnapshot, roots: readonly XmlFileRoot[], entries: readonly PreviewLayoutEntry[], state: XmlAssemblyState,
-): void {
+): ReadonlySet<XmlFileRoot> {
+  const unavailable = new Set<XmlFileRoot>();
   const fail = (code: string, path: string, message: string) => state.diagnostics.push({ code, path, message });
+  const reject = (root: XmlFileRoot) => {
+    if (unavailable.has(root)) return;
+    unavailable.add(root);
+    fail('UNAVAILABLE_PREVIEW_ST_ROUTINE', root.path, 'A required structured-text sidecar is unavailable or ambiguous. Use Raw to inspect the original files.');
+  };
   const routines = roots.filter(root => root.name.split(':').pop() === 'Routine' && object(root.grouped));
   const selected = new Map<XmlFileRoot, Map<string | undefined, string>>();
   for (const entry of entries) {
@@ -32,16 +38,24 @@ export function restoreStructuredText(
     if (matching.length !== 1) {
       fail(matching.length ? 'AMBIGUOUS_PREVIEW_ST_ROUTINE' : 'MISSING_PREVIEW_ST_ROUTINE', entry.path,
         'A structured-text sidecar requires one semantic routine descriptor in its physical owner directory.');
+      for (const root of matching) reject(root);
       continue;
     }
     const root = matching[0], previous = selected.get(root) ?? new Map<string | undefined, string>();
     if (previous.has(variant)) {
       fail('AMBIGUOUS_PREVIEW_ST_SIDECAR', entry.path, 'Multiple sidecar filenames select the same routine and edit variant.');
+      reject(root);
       continue;
     }
     previous.set(variant, entry.path); selected.set(root, previous);
-    restoreStructuredTextBody(snapshot, root, entry.path, state, variant);
+    if (restoreStructuredTextBody(snapshot, root, entry.path, state, variant) === undefined) reject(root);
   }
+  for (const root of unavailable) for (const path of selected.get(root)?.values() ?? []) {
+    state.sidecars?.delete(path);
+    if (!state.diagnostics.some(issue => issue.path === path)) fail('UNAVAILABLE_PREVIEW_ST_ROUTINE', path,
+      'The owning routine could not reconstruct all required structured-text bodies. Use Raw to inspect this sidecar.');
+  }
+  return unavailable;
 }
 
 /** Attach one already-paired sidecar and return its original decoded text. */

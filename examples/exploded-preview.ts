@@ -31,7 +31,8 @@ async function folderSource(directory: string): Promise<PreviewSource> {
 function describe(revision: ExplodedPreviewRevision) {
   return { integrity: revision.integrity.status, layoutAvailable: revision.layout.available,
     parseStatus: revision.parseResult.status, resources: revision.parseResult.data?.resources.length ?? 0,
-    diagnostics: revision.diagnostics, readableFiles: revision.entries.filter(entry => entry.state === 'captured').map(entry => entry.path) };
+    diagnostics: revision.diagnostics, availability: revision.availability,
+    readableFiles: revision.entries.filter(entry => entry.state === 'captured').map(entry => entry.path) };
 }
 
 function original(revision: ExplodedPreviewRevision, path: string) {

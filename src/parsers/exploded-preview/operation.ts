@@ -156,12 +156,15 @@ export class PreviewOperation {
       this.check(path);
       const result = readXml(input, { ...this.options, resourceLimits: {
         ...this.limits, maxXmlNodes: this.limits.maxXmlNodes - this.counts.xmlNodes,
-      } });
+      } }, nodes => this.chargeNodes(nodes, path));
       if (!result.success || !result.data) {
-        this.stop(result.errors?.[0] ?? createParseError('Could not decode preview XML.', { code: ParseErrorCodes.INVALID_XML }), path);
+        const issue = result.errors?.[0] ?? createParseError('Could not decode preview XML.', { code: ParseErrorCodes.INVALID_XML });
+        // Malformed content belongs to its physical file. Safety, resource and
+        // execution failures still terminate this revision's shared operation.
+        if (issue.code === ParseErrorCodes.INVALID_XML) return result;
+        this.stop(issue, path);
         return createFailureResult([this.firstFailure!]);
       }
-      this.chargeNodes(result.data.sourceElements.length, path);
       return result;
     } catch (error) {
       if (error instanceof PreviewOperationError) return createFailureResult([error.issue]);

@@ -160,7 +160,7 @@ export function readRootAttributes<Key extends string>(
       offset++;
     }
   };
-  while (true) {
+  for (;;) {
     snapshot.operation.check(root.path);
     skipSpace();
     const end = source.startsWith('<?', offset) ? ['?>', 2] as const

@@ -27,6 +27,20 @@ async function open(files: Record<string, string>, ownerXml = '<Program Name="P"
   const layout = classifyPreviewLayout(snapshot);
   return { snapshot, layout, result: readController(snapshot, layout) };
 }
+const healthyDirectory = `${root}/Programs/Healthy`;
+const healthyRoutine = `${healthyDirectory}/Routines/Good.xml`;
+const healthyFiles = {
+  [`${healthyDirectory}/Healthy.xml`]: '<Program Name="Healthy"><Routines/></Program>',
+  [healthyRoutine]: '<Routine Name="Good" Type="RLL"><RLLContent><Rung Type="N"><Text><![CDATA[XIC(Ready)OTE(Output);]]></Text></Rung></RLLContent></Routine>',
+};
+function expectHealthySibling(result: ReturnType<typeof readController>) {
+  const owner = result.programs.find(owner => owner.directory === healthyDirectory);
+  expect(owner).toBeDefined();
+  const routine = (owner!.attachment!.grouped.Routines as XmlNode).Routine as XmlNode;
+  expect(routine['@_Name']).toBe('Good');
+  expect(text(array((routine.RLLContent as XmlNode).Rung)[0].Text)).toBe('XIC(Ready)OTE(Output);');
+  expect(result.files.get(healthyRoutine)?.content).toBe(healthyFiles[healthyRoutine]);
+}
 const array = (value: unknown): XmlNode[] => value === undefined ? [] : Array.isArray(value) ? value : [value as XmlNode];
 const element = (nodes: OrderedXmlNode[], name: string) => nodes.find(node => name in node)!;
 const children = (node: OrderedXmlNode, name: string) => node[name] as OrderedXmlNode[];
@@ -127,16 +141,20 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
   it.each(['<Program Name="P"/>', '<Program Name="P"><Routines/><Routines/></Program>', '<Program Name="P"><Routines>meaningful text</Routines></Program>'])
     ('requires a unique valid Routines attachment in the explicit owner', async owner => {
       const path = routinePath('Logic'), xml = '<Routine Name="Logic" Type="RLL"><RLLContent><Rung/></RLLContent></Routine>';
-      const { result, snapshot } = await open({ [path]: xml }, owner);
-      expect(result.available).toBe(false);
+      const { result, snapshot } = await open({ ...healthyFiles, [path]: xml }, owner);
+      expect(result.available).toBe(true);
+      expectHealthySibling(result);
+      expect(result.programs.find(owner => owner.directory === directory)?.descriptor.path).toBe(descriptor);
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path }));
       expect(result.files.has(path)).toBe(false);
       expect(snapshot.readRaw(path)).toEqual(encode(xml));
     });
 
   it('diagnoses a sidecar without a required v2 routine descriptor', async () => {
-    const { result } = await open({ [`${directory}/Routines/Logic.st`]: '' });
-    expect(result.available).toBe(false);
+    const { result } = await open({ ...healthyFiles, [`${directory}/Routines/Logic.st`]: '' });
+    expect(result.available).toBe(true);
+    expectHealthySibling(result);
+    expect(result.programs.find(owner => owner.directory === directory)?.attachment?.grouped.Routines).toEqual({});
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ST_ROUTINE', path: `${directory}/Routines/Logic.st` }));
   });
 
@@ -234,8 +252,11 @@ describe('explicit-owner routine XML and positional RLL restoration', () => {
     ('keeps an %s routine unavailable and reports its physical path', async (mode, code) => {
       const path = routinePath('Bad');
       const original = mode === 'malformed' ? '<Routine><Unfinished></Routine>' : '<Routine Name="Bad" Type="RLL"/>';
-      const { result, snapshot } = await open({ [path]: original }, undefined, mode === 'unreadable' ? path : undefined);
-      expect(result.available).toBe(false);
+      const { result, snapshot } = await open({ ...healthyFiles, [path]: original }, undefined, mode === 'unreadable' ? path : undefined);
+      expect(result.available).toBe(true);
+      expectHealthySibling(result);
+      expect(result.files.has(path)).toBe(false);
+      expect(result.programs.find(owner => owner.directory === directory)?.attachment?.grouped.Routines).toEqual({});
       expect(result.diagnostics).toContainEqual(expect.objectContaining({ code, path }));
       if (mode === 'malformed') expect(snapshot.readRaw(path)).toEqual(encode(original));
       else expect(snapshot.readRaw(path)).toBeUndefined();

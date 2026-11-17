@@ -99,7 +99,8 @@ export function withParseDeadline(options?: ParseOptions): ParseOptions | undefi
 export function inspectXmlResources(
   source: string,
   limits: ParserResourceLimits,
-  options?: ParseOptions
+  options?: ParseOptions,
+  onScanned?: (nodes: number) => void
 ): ParseError | undefined {
   let depth = 0;
   let nodes = 0;
@@ -178,7 +179,9 @@ export function inspectXmlResources(
     offset = tagEnd;
   }
 
-  return checkParseExecution(options);
+  const executionError = checkParseExecution(options);
+  if (!executionError) onScanned?.(nodes);
+  return executionError;
 }
 
 function timeoutDeadline(timeoutMs: number | undefined): number | undefined {

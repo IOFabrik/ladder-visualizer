@@ -194,13 +194,23 @@ async function openPreview(files: ReadonlyMap<string, Uint8Array>) {
 }
 ```
 
-The revision exposes `parseResult`, `integrity`, `layout`, `diagnostics`, observed
-`entries`, and `readRaw(path)` returning a fresh byte copy. Integrity and supported
+The revision exposes `parseResult`, `integrity`, `layout`, `diagnostics`, per-file
+`availability`, observed `entries`, and `readRaw(path)` returning a fresh byte copy. Integrity and supported
 layout are separate results. Successful documents keep `source.format = 'l5x'`.
 The authored references cover the DayOfWeek controller/program/RLL pair and
 program/AOI-owned structured-text sidecars, including separate online edit bodies.
 Ambiguous sidecar attachments report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
+
+Each availability entry identifies a physical `path`, its `available`, `partial`, or
+`unavailable` interpretation state, and its diagnostics. A malformed routine, unsupported
+file, or missing sidecar does not remove independently healthy resources. A damaged
+controller or owner also makes its dependent files unavailable. Missing definitions
+and preserved unsupported content retain supported fields with a partial notice.
+Missing or unreadable declared bytes keep integrity invalid even when healthy files
+remain interpretable. Hash mismatches, unsafe inventories, invalid manifests, and
+resource limits reject the whole interpretation. Readable originals remain distinct
+from missing bytes and present empty files.
 
 ### Browse selected preview content
 

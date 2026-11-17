@@ -23,6 +23,7 @@ export interface ExplodedPreviewComparison extends Omit<PreviewFileComparison, '
 /** Compose an explicit pair without reopening, parsing, hashing or inferring ACD identity. */
 export function compareExplodedPreviews(previous: ExplodedPreviewRevision, current: ExplodedPreviewRevision): ExplodedPreviewComparison {
   const parsed = (revision: ExplodedPreviewRevision): ParsedDocumentRevision => revision.parseResult.success && revision.parseResult.data
+    && !revision.availability.some(file => file.state === 'unavailable')
     ? { state: 'present', parseResult: revision.parseResult }
     : { state: 'unavailable', reason: revision.diagnostics.map(issue => `${issue.path}: ${issue.message}`).join('\n')
       || 'Structured data is unavailable for this preview revision.' };
