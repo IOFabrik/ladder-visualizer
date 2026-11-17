@@ -6,6 +6,7 @@ import type { PreviewFileDiagnostic, PreviewFileEvidence } from './diffPreviewFi
 import type { CorrespondenceIssue, L5XDiff, RoutineDiff } from './types';
 import { scopePreviewDiff, previewScopeIndex, type PreviewScopeIndex } from './scopePreviewDiff';
 import { unknownPreviewCounterpart, unknownPreviewTaskCounterpart } from './preview-counterparts';
+import { sourceNamespaces } from './nativeComparisonView';
 
 /** Git transport supplies these records. Complete PLC inputs supply interpretation, never the subject list. */
 export interface GitPreviewFileChange {
@@ -68,9 +69,11 @@ function side(revision: ExplodedPreviewRevision, path: string, index: PreviewSco
   return { value: Object.freeze({ path, evidence: Object.freeze(evidence), owners: Object.freeze(owners) }), bytes };
 }
 
-function resourcePairs(previous: PreviewScopeIndex, current: PreviewScopeIndex): (oldOwners: readonly PlcResource[], newOwners: readonly PlcResource[]) => PreviewResourcePair[] {
+function resourcePairs(previous: PreviewScopeIndex, current: PreviewScopeIndex,
+  previousForeign: (resource: PlcResource) => boolean, currentForeign: (resource: PlcResource) => boolean,
+): (oldOwners: readonly PlcResource[], newOwners: readonly PlcResource[]) => PreviewResourcePair[] {
   const key = (index: PreviewScopeIndex, resource: PlcResource): string | undefined => {
-    if (resource.kind === 'rung') return undefined;
+    if (resource.kind === 'rung' || (index === previous ? previousForeign : currentForeign)(resource)) return undefined;
     if (resource.kind === 'controller') return 'controller';
     if (!resource.data.name) return undefined;
     const owner = resource.ownerId && index.byId.get(resource.ownerId);
@@ -143,7 +146,12 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
   const comparison = diffParsedDocuments(parsed(previous), parsed(current));
   const uncertainPrevious = new Set<unknown>(comparison.typed?.correspondence?.flatMap(issue => issue.oldItems) ?? []);
   const uncertainCurrent = new Set<unknown>(comparison.typed?.correspondence?.flatMap(issue => issue.newItems) ?? []);
-  const oldIndex = previewScopeIndex(previous), newIndex = previewScopeIndex(current), pairs = resourcePairs(oldIndex, newIndex);
+  const oldIndex = previewScopeIndex(previous), newIndex = previewScopeIndex(current);
+  const previousNamespaces = previous.parseResult.data && sourceNamespaces(previous.parseResult.data);
+  const currentNamespaces = current.parseResult.data && sourceNamespaces(current.parseResult.data);
+  const pairs = resourcePairs(oldIndex, newIndex,
+    resource => previousNamespaces?.resourceForeign(resource) ?? false,
+    resource => currentNamespaces?.resourceForeign(resource) ?? false);
   const oldRoutines = routineIndex(previous), newRoutines = routineIndex(current);
   const metadataFiles: GitPreviewFileChange[] = [];
   const subjects: PreviewFileSubject[] = [];
@@ -158,11 +166,12 @@ export function compareExplodedPreviews(previous: ExplodedPreviewRevision, curre
       const oldAncestors = ancestors(oldIndex, entry.previous), newAncestors = ancestors(newIndex, entry.current);
       const uncertainOwner = oldAncestors.some(resource => uncertainPrevious.has(resource.data))
         || newAncestors.some(resource => uncertainCurrent.has(resource.data));
-      const unknown = uncertainOwner
+      const unknown = !comparison.typed || uncertainOwner
         || entry.state === 'added' && entry.current && unknownPreviewCounterpart(previous, current, entry.current)
         || entry.state === 'removed' && entry.previous && unknownPreviewCounterpart(current, previous, entry.previous);
       if (!unknown && entry.state !== 'unavailable') return entry;
-      if (uncertainOwner) for (const resource of [...oldAncestors, ...newAncestors]) blocked.add(resource.data);
+      for (const resource of oldAncestors) if (uncertainPrevious.has(resource.data)) blocked.add(resource.data);
+      for (const resource of newAncestors) if (uncertainCurrent.has(resource.data)) blocked.add(resource.data);
       if (entry.previous) blocked.add(entry.previous.data); if (entry.current) blocked.add(entry.current.data);
       return unknown ? Object.freeze({ ...entry, state: 'unavailable' as const }) : entry;
     });

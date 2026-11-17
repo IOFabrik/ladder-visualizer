@@ -6,7 +6,7 @@ import { compareExplodedPreviews, openExplodedPreview } from '../../src';
 const root = 'RSLogix5000Content', skeleton = `${root}/${root}.xml`, options = `${root}/export-options.yaml`;
 const encode = (text: string) => new TextEncoder().encode(text);
 const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
-async function open(path: string, content: string, extra: Record<string, string> = {}) {
+async function open(path: string, content: string, extra: Record<string, string> = {}, expectSuccess = true) {
   const files = Object.fromEntries(Object.entries({
     [skeleton]: '<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><Tags/><Modules/><Tasks/><Programs/><AddOnInstructionDefinitions/><DataTypes/></Controller></RSLogix5000Content>',
     [options]: 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n', [path]: content, ...extra,
@@ -16,7 +16,7 @@ async function open(path: string, content: string, extra: Record<string, string>
     generator: { helperVersion: 'controlled', vendorRevision: '923a9675a53637515c8a5088ff7eed41a9b3eb82', formatVersion: 2, configurationSha256: hash(files[options]) },
     files: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength, sha256: hash(bytes) })) }));
   const revision = await openExplodedPreview({ entries: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength })), async readBytes(path) { return files[path]; } });
-  expect(revision.parseResult.success).toBe(true); expect(revision.integrity.status).toBe('valid');
+  expect(revision.parseResult.success).toBe(expectSuccess); expect(revision.integrity.status).toBe('valid');
   return revision;
 }
 const cases = [
@@ -82,6 +82,33 @@ describe.each(cases.filter(test => test.name.startsWith('AOI')))('independent ro
 });
 
 describe('inline declarations and detached resource correspondence', () => {
+  it.each([false, true])('keeps resource identities unavailable when a captured controller is foreign (reverse %s)', async reverse => {
+    const content = (namespace: string) => `<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller ${namespace} Name="C"><Tags/></Controller></RSLogix5000Content>`;
+    const foreign = await open(skeleton, content('xmlns="urn:foreign"'), {}, false), native = await open(skeleton, content(''));
+    const subject = compareExplodedPreviews(reverse ? native : foreign, reverse ? foreign : native,
+      [{ path: skeleton, status: 'modified' }]).subjects[0];
+    expect(subject.state).toBe('unavailable'); expect(subject.typed).toBeUndefined();
+    expect(subject.entries.length).toBeGreaterThan(0);
+    expect(subject.entries.every(entry => entry.state === 'unavailable')).toBe(true);
+    expect((reverse ? subject.previous : subject.current).owners.length).toBeGreaterThan(0);
+    expect(new TextDecoder().decode(foreign.readRaw(skeleton))).toBe(content('xmlns="urn:foreign"'));
+  });
+
+  it('keeps a reliable controller description beside uncertain inline owner changes', async () => {
+    const source = (description: string, name: string) => `<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><Description>${description}</Description><Programs><Program ${name}><Routines/></Program></Programs></Controller></RSLogix5000Content>`;
+    const previous = await open(skeleton, source('Old description', ''));
+    const current = await open(skeleton, source('New description', 'Name="P"'));
+    for (const reverse of [false, true]) {
+      const subject = compareExplodedPreviews(reverse ? current : previous, reverse ? previous : current,
+        [{ path: skeleton, status: 'modified' }]).subjects[0];
+      expect(subject.state).toBe('changed');
+      expect(subject.typed?.controllerInfo.changes).toContainEqual({ property: 'description',
+        oldValue: reverse ? 'New description' : 'Old description', newValue: reverse ? 'Old description' : 'New description' });
+      expect(subject.correspondence).toHaveLength(1);
+      expect(subject.typed?.programs).toEqual([]);
+    }
+  });
+
   it.each([false, true])('retains an unnamed inline tag as an uncertain counterpart (reverse %s)', async reverse => {
     const descriptorPath = `${root}/Programs/P/P.xml`, tagPath = `${root}/Programs/P/Tags/New.xml`;
     const previous = await open(descriptorPath, '<Program Name="P"><Tags><Tag DataType="DINT"/></Tags></Program>');
@@ -136,5 +163,26 @@ describe.each([
     expect(subjects[1].state).toBe('changed'); expect(subjects[1].correspondence).toEqual([]);
     expect(subjects[1].routines[0].current?.owner.data.name).toBe('Q');
     expect(new TextDecoder().decode((reverse ? old : next).readRaw(path))).toBe(test.xml);
+  });
+});
+
+describe.each([
+  { kind: 'tag', oldPath: `${root}/Tags/Foreign.xml`, path: `${root}/Tags/New.xml`, xml: (foreign: string) => `<Tag ${foreign} Name="New" DataType="DINT"/>` },
+  { kind: 'dataType', oldPath: `${root}/DataTypes/Foreign.xml`, path: `${root}/DataTypes/New.xml`, xml: (foreign: string) => `<DataType ${foreign} Name="New"><Members/></DataType>` },
+  { kind: 'module', oldPath: `${root}/Modules/Foreign.xml`, path: `${root}/Modules/New.xml`, xml: (foreign: string) => `<Module ${foreign} Name="New"/>` },
+  { kind: 'program', oldPath: `${root}/Programs/Foreign/Foreign.xml`, path: `${root}/Programs/New/New.xml`, xml: (foreign: string) => `<Program ${foreign} Name="New"><Routines/></Program>` },
+  { kind: 'aoi', oldPath: `${root}/AddOnInstructionDefinitions/Foreign/Foreign.xml`, path: `${root}/AddOnInstructionDefinitions/New/New.xml`, xml: (foreign: string) => `<AddOnInstructionDefinition ${foreign} Name="New"><Routines/></AddOnInstructionDefinition>` },
+])('known foreign $kind resource pairing', test => {
+  it.each([false, true])('keeps foreign declarations out of native counterpart groups (reverse %s)', async reverse => {
+    const previous = await open(test.oldPath, test.xml('xmlns="urn:vendor"'));
+    const current = await open(test.path, test.xml(''));
+    const subject = compareExplodedPreviews(reverse ? current : previous, reverse ? previous : current,
+      [{ path: test.path, status: reverse ? 'removed' : 'added' }]).subjects[0];
+    expect(subject.entries).toHaveLength(1);
+    expect(subject.entries[0].state).toBe(reverse ? 'removed' : 'added');
+    expect(reverse ? subject.entries[0].current : subject.entries[0].previous).toBeUndefined();
+    expect(subject.state).toBe('changed'); expect(subject.correspondence).toEqual([]);
+    expect(previous.parseResult.data!.resources.some(resource => resource.kind === test.kind && resource.data.name === 'New')).toBe(true);
+    expect(new TextDecoder().decode(previous.readRaw(test.oldPath))).toBe(test.xml('xmlns="urn:vendor"'));
   });
 });
