@@ -74,6 +74,11 @@ subject. Jobs run serially. Their full models are released between subjects,
 leaving compact summaries and indexed navigation. A large unrelated value body
 does not need to become a normalized object graph.
 
+Use a subject's `itemChanges` to decorate changed navigation entries. Its
+`previousIds` and `currentIds` describe physical ownership, which can include
+unchanged inline declarations and their owner. File ownership alone does not
+establish a change to each contained entry.
+
 `resolve(id)` accepts a prepared subject ID or an indexed item ID. A Git-owned
 selection retains its physical file scope, including separate XML descriptor
 and ST sidecar evidence. An indexed selection outside all supplied Git subjects
@@ -85,6 +90,9 @@ These describe the supported file scope. They do not certify project equivalence
 Protected content can have a source-only difference without a decoded PLC model.
 Unavailable reads, parse failures, unknown counterparts, and exhausted budgets
 do not establish an empty implementation or an addition or removal.
+When a detail fails after establishing a reliable counterpart, its entries
+retain the per-side item references needed to inspect both originals. These
+references do not imply that a partial parsed model is available.
 
 The comparison caches one active detail pair. Superseded requests can be aborted,
 and `dispose()` cancels pending work and releases the cache. Resolving another

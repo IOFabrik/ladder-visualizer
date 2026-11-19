@@ -6,7 +6,7 @@ import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult }
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
 import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources } from '../parsers/resource-guards';
-import { PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
+import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffRoutines } from './diffControllers';
@@ -52,6 +52,8 @@ export interface BoundedPreviewSubject {
   readonly source: 'identical' | 'different' | 'unavailable';
   readonly previousIds: readonly string[];
   readonly currentIds: readonly string[];
+  /** Semantic changes only; physical ownership alone does not make an item changed. */
+  readonly itemChanges: readonly { readonly id: string; readonly kind: ChangeKind }[];
   readonly diagnostics: readonly BoundedPreviewDiagnostic[];
   readonly changeKind?: ChangeKind;
 }
@@ -109,9 +111,15 @@ const nodeLimit = DEFAULT_PARSER_RESOURCE_LIMITS.maxXmlNodes;
 
 interface Revision extends BoundedPreviewRevision { source?: VerifiedExplodedPreviewSource; sizes: ReadonlyMap<string, number> }
 
-async function header(source: VerifiedExplodedPreviewSource, path: string, size: number) {
-  const bytes = source.readXmlHeader ? await source.readXmlHeader(path, Math.min(size, 16 * 1024))
-    : await source.readBytes(path, { offset: 0, length: Math.min(size, 16 * 1024) });
+async function waitForSource<T>(action: () => Promise<T>, path: string, signal?: AbortSignal): Promise<T> {
+  const operation = createPreviewOperation({ signal });
+  try { return await operation.wait(action, path); }
+  finally { operation.dispose(); }
+}
+
+async function header(source: VerifiedExplodedPreviewSource, path: string, size: number, signal?: AbortSignal) {
+  const bytes = await waitForSource(() => source.readXmlHeader ? source.readXmlHeader(path, Math.min(size, 16 * 1024))
+    : source.readBytes(path, { offset: 0, length: Math.min(size, 16 * 1024) }), path, signal);
   const parser = new SaxesParser({ xmlns: true });
   let result: { name: string; attributes: Readonly<Record<string, string>> } | undefined;
   const done = {};
@@ -169,13 +177,13 @@ async function revision(input: BoundedPreviewRevisionInput, side: string, signal
     check(false, signal);
     if ((entry.kind === 'aoi' || entry.kind === 'program') && !entry.attributes.Name) {
       try {
-        const root = await header(source, entry.sourcePath, sizes.get(entry.sourcePath) ?? 0);
+        const root = await header(source, entry.sourcePath, sizes.get(entry.sourcePath) ?? 0, signal);
         if (root?.name === 'EncodedData') {
           protectedPaths.add(entry.sourcePath);
           add('protected', entry.sourcePath, root.attributes.Name || entry.name, { type: 'protected', attributes: root.attributes });
           continue;
         }
-      } catch { /* An unreadable owner remains unavailable through its indexed identity. */ }
+      } catch { check(false, signal); /* An unreadable owner remains unavailable through its indexed identity. */ }
     }
     add(entry.kind, entry.sourcePath, entry.name, { type: 'properties', entry });
   }
@@ -231,8 +239,8 @@ async function sourceStatus(previous: Revision, current: Revision, oldPath: stri
     for (let offset = 0; offset < oldSize; offset += 64 * 1024) {
       check(false, signal);
       const length = Math.min(64 * 1024, oldSize - offset);
-      const before = await oldSource.readBytes(oldPath, { offset, length });
-      const after = await newSource.readBytes(path, { offset, length });
+      const before = await waitForSource(() => oldSource.readBytes(oldPath, { offset, length }), oldPath, signal);
+      const after = await waitForSource(() => newSource.readBytes(path, { offset, length }), path, signal);
       if (before.length !== length || after.length !== length) return 'unavailable';
       if (before.some((byte, index) => byte !== after[index])) return 'different';
     }
@@ -241,8 +249,7 @@ async function sourceStatus(previous: Revision, current: Revision, oldPath: stri
 }
 
 /** One detail job shares its source/node allowance across both sides and dependency projections. */
-function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: number; nodes: number }, signal: AbortSignal | undefined,
-  pending: Set<Promise<unknown>>): VerifiedExplodedPreviewSource {
+function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: number; nodes: number }, signal: AbortSignal | undefined): VerifiedExplodedPreviewSource {
   if (signal) source = source.withSignal?.(signal) ?? source;
   const count = (bytes: Uint8Array, path: string, xml: boolean) => {
     check(false, signal);
@@ -261,10 +268,7 @@ function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: n
   const wrap = <Arguments extends unknown[]>(read: (path: string, ...args: Arguments) => Promise<Uint8Array>, xml: boolean) =>
     async (path: string, ...args: Arguments) => {
       check(false, signal);
-      const request = Promise.resolve().then(() => read(path, ...args));
-      pending.add(request);
-      try { return count(await request, path, xml); }
-      finally { pending.delete(request); }
+      return count(await read(path, ...args), path, xml);
     };
   return { entries: source.entries,
     readBytes: async (path, range) => {
@@ -381,11 +385,10 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   let cached: BoundedPreviewDetail | undefined;
   const subjects = new Map<string, { file: GitPreviewFileChange; source: BoundedPreviewSubject['source']; before: BoundedPreviewItem[]; after: BoundedPreviewItem[]; valid: boolean }>();
 
-  async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal,
-    pending: Set<Promise<unknown>>): Promise<BoundedPreviewValue> {
+  async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
     const selection = item.selection;
     if (!context.source || !context.index || selection.type === 'file' || selection.type === 'protected') return { item };
-    const source = boundedSource(context.source, budget, activeSignal, pending);
+    const source = boundedSource(context.source, budget, activeSignal);
     const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: { maxXmlNodes: Math.max(0, nodeLimit - budget.nodes) } };
     const loaded: BoundedPreviewValue = selection.type === 'declaration'
       ? { item, declaration: await loadExplodedPreviewDeclaration(source, context.index, selection.entry, options) }
@@ -404,8 +407,8 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   }
 
   async function detail(id: string, requestSignal?: AbortSignal): Promise<BoundedPreviewDetail> {
-    const activeSignal = requestSignal ? AbortSignal.any([signal, requestSignal]) : signal;
-    check(closed, activeSignal);
+    const selectionSignal = requestSignal ? AbortSignal.any([signal, requestSignal]) : signal;
+    check(closed, selectionSignal);
     if (cached?.id === id) return cached;
     cached = undefined;
     const subject = subjects.get(id);
@@ -423,7 +426,9 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       revision.state === 'unavailable' || !issue.path || relevantPaths.has(issue.path)).map(issue => ({ ...issue,
       revision: position === 0 ? 'previous' as const : 'current' as const })));
     const entries: BoundedPreviewDetailEntry[] = [];
-    const budget = { bytes: 0, nodes: 0 }, pending = new Set<Promise<unknown>>();
+    const correspondences: BoundedPreviewDetailEntry[] = [];
+    const budget = { bytes: 0, nodes: 0 }, job = new AbortController();
+    const activeSignal = AbortSignal.any([selectionSignal, job.signal]);
     let activeRevision: BoundedPreviewDiagnostic['revision'] = 'shared';
     let unavailable = previous.state === 'unavailable' || current.state === 'unavailable' || subject?.valid === false
       || physicalSubjects.some(physical => physical.source === 'unavailable');
@@ -446,10 +451,14 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
           /(?:INVALID_PREVIEW_METADATA|UNAVAILABLE_PREVIEW_(?:DECLARATION_SCOPE|OWNER_IDENTITY|ENTITY_IDENTITY))/.test(issue.code));
         const missingUnknown = !match && !counterpartKnown(other, path) && (scopeUnavailable
           || (old ? after : before).some(candidate => candidate.selection.type === 'file' || candidate.kind === 'protected'));
+        if (!ambiguous && !missingUnknown && previous.state !== 'unavailable' && current.state !== 'unavailable') {
+          correspondences.push({ ...(oldItem ? { previous: { item: oldItem } } : {}),
+            ...(newItem ? { current: { item: newItem } } : {}), changes: [] });
+        }
         activeRevision = 'previous';
-        const beforeValue = oldItem ? await load(oldItem, previous, budget, activeSignal, pending) : undefined;
+        const beforeValue = oldItem ? await load(oldItem, previous, budget, activeSignal) : undefined;
         activeRevision = 'current';
-        const afterValue = newItem ? await load(newItem, current, budget, activeSignal, pending) : undefined;
+        const afterValue = newItem ? await load(newItem, current, budget, activeSignal) : undefined;
         if (beforeValue) diagnostics.unshift(...valueDiagnostics(beforeValue).map(issue => ({ ...issue, revision: 'previous' as const })));
         if (afterValue) diagnostics.unshift(...valueDiagnostics(afterValue).map(issue => ({ ...issue, revision: 'current' as const })));
         activeRevision = 'shared';
@@ -484,12 +493,16 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       check(closed, activeSignal);
       const issue = error instanceof PreviewOperationError ? error.issue : undefined;
       const code = issue?.code ?? (error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'UNAVAILABLE_PREVIEW_COMPARISON');
-      return Object.freeze({ identity: captureIdentity, id, state: 'unavailable', entries: [], diagnostics: compact([
+      return Object.freeze({ identity: captureIdentity, id, state: 'unavailable', entries: Object.freeze(correspondences), diagnostics: compact([
         { ...notice(code, issue?.location?.path ?? subject?.file.path ?? selected?.path ?? '', issue?.message
           ?? 'This detail exceeded its budget or could not be interpreted. Other captured entries remain available. Use Raw for this file.'), revision: activeRevision },
         ...diagnostics,
       ]) });
-    } finally { await Promise.allSettled(pending); }
+    } finally {
+      // A stopped loader may leave an uncooperative supplier unresolved. Retire
+      // every job on exit so late bytes cannot reach inspection or normalization.
+      job.abort();
+    }
   }
 
   try {
@@ -507,7 +520,9 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       subjects.set(id, { file, source, before, after, valid });
       const prepared = await serial(() => detail(id));
       const kinds = new Set(prepared.entries.flatMap(entry => entry.changeKind ? [entry.changeKind] : []));
-      summaries.push(Object.freeze({ id, file, source, state: prepared.state === 'context' ? 'unchanged' : prepared.state, previousIds: Object.freeze(before.map(item => item.id)), currentIds: Object.freeze(after.map(item => item.id)), diagnostics: prepared.diagnostics.slice(0, 8),
+      const itemChanges = prepared.entries.flatMap(entry => entry.changeKind ? [entry.previous, entry.current]
+        .flatMap(value => value ? [Object.freeze({ id: value.item.id, kind: entry.changeKind! })] : []) : []);
+      summaries.push(Object.freeze({ id, file, source, state: prepared.state === 'context' ? 'unchanged' : prepared.state, previousIds: Object.freeze(before.map(item => item.id)), currentIds: Object.freeze(after.map(item => item.id)), itemChanges: Object.freeze(itemChanges), diagnostics: prepared.diagnostics.slice(0, 8),
         ...(prepared.state === 'changed' && kinds.size === 1 ? { changeKind: [...kinds][0] } : {}) }));
       // Preparing every Git subject must not retain their full normalized values.
       cached = undefined;

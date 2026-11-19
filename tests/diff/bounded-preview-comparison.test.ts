@@ -205,6 +205,38 @@ describe('bounded immutable preview comparison', () => {
     expect((await review.resolve(review.subjects[1].id)).entries[0].changes).toContainEqual(expect.objectContaining({ property: 'data' }));
   });
 
+  it('preserves only trusted item correspondence for Raw after a selected value exceeds its budget', async () => {
+    const path = `${root}/Tags/MBS.xml`;
+    const body = '<Tag Name="MBS" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>';
+    const old = source({ [path]: body }), current = source({ [path]: body });
+    const review = await prepare(present(old.input), present(current.input), [file(path)]);
+    const before = review.previous.items.find(item => item.path === path)!;
+    const after = review.current.items.find(item => item.path === path)!;
+    const detail = await review.resolve(after.id);
+    expect(detail.state).toBe('unavailable');
+    expect(detail.diagnostics).toContainEqual(expect.objectContaining({ code: 'XML_NODE_LIMIT_EXCEEDED', path }));
+    expect(detail.entries).toEqual([{ previous: { item: before }, current: { item: after }, changes: [] }]);
+    expect(detail.entries[0].changeKind).toBeUndefined();
+    expect(detail.entries[0].previous?.declaration).toBeUndefined();
+    expect(detail.entries[0].current?.declaration).toBeUndefined();
+    review.dispose();
+  });
+
+  it('summarizes only changed inline declarations while preserving complete physical ownership', async () => {
+    const owner = (usage: string) => `<Program Name="P"><Parameters><Parameter Name="A" DataType="DINT" Usage="${usage}"/><Parameter Name="B" DataType="DINT" Usage="Input"/></Parameters><Routines/></Program>`;
+    const old = source({ [programPath]: owner('Input') }), current = source({ [programPath]: owner('Output') });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries.filter(entry => entry.changeKind).map(entry => entry.current?.item.name)).toEqual(['A']);
+    const changedIds = [...review.previous.items, ...review.current.items].filter(item => item.path === programPath
+      && item.selection.type === 'declaration' && item.name === 'A').map(item => item.id);
+    expect(review.subjects[0].itemChanges).toEqual(changedIds.map(id => ({ id, kind: 'modified' })));
+    expect(review.subjects[0].previousIds).toHaveLength(3);
+    expect(review.subjects[0].currentIds).toHaveLength(3);
+    expect(JSON.stringify(review.subjects[0].itemChanges)).not.toContain('oldValue');
+    review.dispose();
+  });
+
   it('keeps prepared summaries compact and evicts prior normalized detail pairs', async () => {
     const paths = Array.from({ length: 24 }, (_, index) => `${root}/Tags/Timer${index}.xml`);
     const values = (pre: number) => Object.fromEntries(paths.map((path, index) => [path, timer(pre).replace('Name="TIMER_Heartbeat"', `Name="Timer${index}"`)]));
@@ -338,6 +370,91 @@ describe('bounded immutable preview comparison', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(cancelled).toBe(true);
     expect(observed.at(-1)?.aborted).toBe(true);
+  });
+
+  it.each(['abort', 'dispose'] as const)('releases other reviews after %s when a supplier ignores cancellation', async cancellation => {
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    let block = false;
+    let started!: () => void, release!: (bytes: Uint8Array) => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const stalled = new Promise<Uint8Array>(resolve => { release = resolve; });
+    const read = old.input.readBytes;
+    old.input.readBytes = async (path, range) => {
+      if (block && path === timerPath) { started(); return stalled; }
+      return read(path, range);
+    };
+    // withSignal is optional: this supplier deliberately never observes it.
+    expect(old.input.withSignal).toBeUndefined();
+    const review = await prepare(present(old.input), present(current.input));
+    const currentReads = current.reads.length;
+    block = true;
+    const controller = new AbortController();
+    const outcome = review.resolve(review.subjects[0].id, controller.signal)
+      .then(value => ({ value }), error => ({ error }));
+    await entered;
+    if (cancellation === 'abort') controller.abort();
+    else review.dispose();
+    let unrelated: Awaited<ReturnType<typeof prepare>> | undefined;
+    try {
+      const settled = await Promise.race([outcome, new Promise<'blocked'>(resolve => setTimeout(() => resolve('blocked'), 100))]);
+      expect(settled).toMatchObject({ error: { name: 'AbortError' } });
+      unrelated = await prepare(present(source().input), present(source({ [timerPath]: timer(100) }).input));
+      expect((await unrelated.resolve(unrelated.subjects[0].id)).state).toBe('changed');
+
+      let inspectedLateBytes = false;
+      const late = encode(timer(500));
+      Object.defineProperty(late, 'length', { get() { inspectedLateBytes = true; return late.byteLength; } });
+      release(late);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(inspectedLateBytes).toBe(false);
+      expect(current.reads).toHaveLength(currentReads);
+    } finally {
+      release(encode(timer(500)));
+      await outcome;
+      review.dispose();
+      unrelated?.dispose();
+    }
+  });
+
+  it.each(['source comparison', 'protected header'] as const)('cancels capture preparation blocked in %s without waiting for its supplier', async phase => {
+    const old = source({ [aoiPath]: '<EncodedData EncodedType="AddOnInstructionDefinition" Name="A">old</EncodedData>' });
+    const current = source({ [aoiPath]: old.files[aoiPath].replace('>old<', '>new<'), [timerPath]: timer(200) });
+    let started!: () => void, release!: (bytes: Uint8Array) => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const stalled = new Promise<Uint8Array>(resolve => { release = resolve; });
+    const read = old.input.readBytes, readHeader = old.input.readXmlHeader!;
+    if (phase === 'source comparison') old.input.readBytes = async (path, range) => {
+      if (path === timerPath) { started(); return stalled; }
+      return read(path, range);
+    };
+    else old.input.readXmlHeader = async (path, limit) => {
+      if (path === aoiPath) { started(); return stalled; }
+      return readHeader(path, limit);
+    };
+    const controller = new AbortController();
+    const outcome = api.prepareBoundedPreviewComparison({ identity: 'cancelled-capture', previous: present(old.input),
+      current: present(current.input), files: [file()], signal: controller.signal })
+      .then(value => ({ value }), error => ({ error }));
+    await entered;
+    controller.abort();
+    let unrelated: Awaited<ReturnType<typeof prepare>> | undefined;
+    try {
+      const settled = await Promise.race([outcome, new Promise<'blocked'>(resolve => setTimeout(() => resolve('blocked'), 100))]);
+      expect(settled).toMatchObject({ error: { name: 'AbortError' } });
+      unrelated = await prepare(present(source().input), present(source({ [timerPath]: timer(100) }).input));
+      expect(unrelated.subjects[0].state).toBe('changed');
+      let inspectedLateBytes = false;
+      const late = encode(phase === 'source comparison' ? timer(500) : '<EncodedData Name="A"/>');
+      Object.defineProperty(late, 'length', { get() { inspectedLateBytes = true; return late.byteLength; } });
+      release(late);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(inspectedLateBytes).toBe(false);
+    } finally {
+      release(encode(phase === 'source comparison' ? timer(500) : '<EncodedData Name="A"/>'));
+      const settled = await outcome;
+      if ('value' in settled) settled.value.dispose();
+      unrelated?.dispose();
+    }
   });
 
   it('retains XML-owned ST edit bodies when an independent default sidecar exists', async () => {
