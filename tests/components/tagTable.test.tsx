@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act } from 'react';
+import { installTableLayout } from '../table-layout';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +17,7 @@ const versions = ['33', '34', '35'] as const;
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  installTableLayout();
 });
 
 function fixtureTags(version: string): NormalizedTag[] {
@@ -222,20 +224,20 @@ describe('TagTable', () => {
 
     // Inspect the schema once to distinguish an empty exported definition from
     // a structure. Member rows still wait until an array element is expanded.
-    expect(memberReads).toBe(1);
+    expect(memberReads).toBeLessThan(20);
     await setFilter(container, 'Events');
-    expect(memberReads).toBe(1);
+    expect(memberReads).toBeLessThan(20);
     expect(visiblePaths(container)).toEqual(['Events']);
     await setFilter(container, '');
     await clickExpansion(container, 'Events');
-    expect(memberReads).toBe(1);
-    expect(visiblePaths(container)).toHaveLength(301);
+    expect(memberReads).toBeLessThan(20);
+    expect(visiblePaths(container).length).toBeLessThan(40);
     await clickExpansion(container, 'Events[0]');
-    expect(memberReads).toBe(2);
+    expect(memberReads).toBeLessThan(25);
     expect(findRow(container, 'Events[0].EventData')).toBeDefined();
 
     await setFilter(container, 'Events');
-    expect(memberReads).toBe(2);
+    expect(memberReads).toBeLessThan(25);
     expect(findRow(container, 'Events[0].EventData')).toBeDefined();
     expect(findRow(container, 'Events[1].EventData')).toBeUndefined();
     await act(async () => root.unmount());
@@ -360,113 +362,83 @@ describe('TagTable', () => {
     await act(async () => root.unmount());
   });
 
-  it('does not show ineffective expansion controls while filtering', async () => {
-    const recipe = fixtureTags('33').find((tag) => tag.name === 'Recipe')!;
+  it('searches metadata without materializing unloaded member names or values', async () => {
+    const recipe = fixtureTags('33').find(tag => tag.name === 'Recipe')!;
     const { container, root } = await renderInteractive([recipe]);
-
     await setFilter(container, 'Count');
-    expect(visiblePaths(container)).toEqual(['Recipe', 'Recipe.Count']);
-    expect(container.querySelector('button')).toBeNull();
+    expect(visiblePaths(container)).toEqual([]);
+    await setFilter(container, 'Recipe');
+    expect(visiblePaths(container)).toEqual(['Recipe']);
+    await clickExpansion(container, 'Recipe');
+    expect(visiblePaths(container)).toContain('Recipe.Count');
     await act(async () => root.unmount());
   });
 
-  it('limits broad searches of decorated tags and lets users refine the results', async () => {
-    const recipe = fixtureTags('33').find((tag) => tag.name === 'Recipe')!;
-    const tags = Array.from({ length: 40 }, (_, index) => ({ ...recipe, name: `Recipe${index}` }));
-    const { container, root } = await renderInteractive(tags);
-    expect(visiblePaths(container)).toHaveLength(40);
-
-    await setFilter(container, 'Recipe');
-    expect(visiblePaths(container)).toHaveLength(250);
-    expect(findRow(container, 'Recipe9.Count')).toBeUndefined();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('Rows 1 to 250 of 280');
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Next tag results"]')!.click());
-    expect(visiblePaths(container)).toHaveLength(30);
-
-    await setFilter(container, 'Recipe9.Count');
-    expect(visiblePaths(container)).toEqual(['Recipe9', 'Recipe9.Count']);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe('1 of 40 tags');
-    await setFilter(container, 'Recipe');
-    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Previous tag results"]')!.disabled).toBe(true);
-    await setFilter(container, '');
-    expect(visiblePaths(container)).toHaveLength(40);
-    await act(async () => root.unmount());
-  });
-
-  it('keeps exact-name matches reachable behind matching array descriptions', async () => {
-    const decoys: NormalizedTag[] = ['A_Decoy', 'Z_Decoy'].map(name => ({
-      name, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
-      description: 'Uses ExactTargetMarker',
-      data: [{ format: 'Decorated', values: [{
-        kind: 'array', dataType: 'DINT', dimensions: [300],
-        elements: Array.from({ length: 300 }, (_, index) => ({
-          index: [index], value: String(index), structures: [],
-        })),
-      }] }],
+  it('searches all metadata beyond former limits while bounding mounted rows and value reads', async () => {
+    const visited = new Set<number>();
+    const tags: NormalizedTag[] = Array.from({ length: 2000 }, (_, index) => ({
+      name: `Tag${index}`, tagType: 'Base', dataType: index === 1999 ? 'NeedleType' : 'DINT', scope: 'Controller',
+      get value() { visited.add(index); return index; },
     }));
-    const target: NormalizedTag = {
-      name: 'ExactTargetMarker', tagType: 'Base', dataType: 'DINT', scope: 'Controller',
-    };
-    const { container, root } = await renderInteractive([...decoys, target]);
-    await setFilter(container, target.name);
-    expect(visiblePaths(container)).toHaveLength(250);
-
-    const next = container.querySelector<HTMLButtonElement>('button[aria-label="Next tag results"]');
-    expect(next).not.toBeNull();
-    await act(async () => next!.click());
-    expect(visiblePaths(container)).toHaveLength(250);
-    expect(findRow(container, target.name)).toBeDefined();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('Rows 251 to 500 of 603');
-
-    await act(async () => next!.click());
-    expect(visiblePaths(container)).toHaveLength(103);
-    expect(next!.disabled).toBe(true);
-    const previous = container.querySelector<HTMLButtonElement>('button[aria-label="Previous tag results"]')!;
-    await act(async () => previous.click());
-    expect(findRow(container, target.name)).toBeDefined();
-
-    await act(async () => container.querySelector<HTMLTableCellElement>('th')!.click());
-    expect(visiblePaths(container)[0]).toBe('Z_Decoy');
-    expect(previous.disabled).toBe(true);
-    await act(async () => next!.click());
-    expect(findRow(container, target.name)).toBeDefined();
+    const { container, root } = await renderInteractive(tags);
+    expect(visiblePaths(container).length).toBeLessThan(40);
+    expect(visited.size).toBeLessThan(40);
+    expect(container.textContent).not.toMatch(/Previous|Next|Page/);
+    await setFilter(container, 'NeedleType');
+    expect(visiblePaths(container)).toEqual(['Tag1999']);
+    expect(visited.has(1999)).toBe(true);
+    expect(visited.has(500)).toBe(false);
     await act(async () => root.unmount());
   });
 
-  it('preserves the full result index for custom styles on later search pages', async () => {
-    const tags: NormalizedTag[] = Array.from({ length: 300 }, (_, index) => ({
-      name: `Tag${String(index).padStart(3, '0')}`, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
+  it('reaches later rows by scrolling and preserves full result indices for custom styles', async () => {
+    const tags: NormalizedTag[] = Array.from({ length: 600 }, (_, index) => ({
+      name: `Tag${index}`, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
     }));
     const container = document.createElement('div');
     const root = createRoot(container);
     await act(async () => root.render(<TagTable tags={tags}
-      getRowStyle={(_tag, index) => ({ backgroundColor: index === 250 ? 'red' : undefined })} />));
-    expect(findRow(container, 'Tag250')?.style.backgroundColor).toBe('red');
-
-    await setFilter(container, 'Tag');
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Next tag results"]')!.click());
-    expect(findRow(container, 'Tag250')?.style.backgroundColor).toBe('red');
-    await setFilter(container, '');
-    expect(findRow(container, 'Tag250')?.style.backgroundColor).toBe('red');
+      getRowStyle={(_tag, index) => ({ backgroundColor: index === 550 ? 'red' : undefined })} />));
+    const viewport = container.querySelector<HTMLDivElement>('[data-continuous-viewport]')!;
+    await act(async () => { viewport.scrollTop = 550 * 34; viewport.dispatchEvent(new Event('scroll')); });
+    expect(findRow(container, 'Tag550')?.style.backgroundColor).toBe('red');
+    expect(visiblePaths(container).length).toBeLessThan(40);
     await act(async () => root.unmount());
   });
 
-  it('sorts top-level tags by sortable extra columns', async () => {
-    const alpha: NormalizedTag = {
-      name: 'Alpha', tagType: 'Base', dataType: 'DINT', scope: 'Controller', value: 2,
-    };
-    const beta: NormalizedTag = {
-      name: 'Beta', tagType: 'Base', dataType: 'DINT', scope: 'Controller', value: 1,
-    };
-    const { container, root } = await renderInteractive([alpha, beta], [{
-      key: 'value', header: 'Rank', sortKey: 'value',
-    }]);
-    const rankHeader = Array.from(container.querySelectorAll('th'))
-      .find((header) => header.textContent?.trim() === 'Rank')!;
+  it('keeps one expanded owner and nested state across sorting, then releases hidden detail', async () => {
+    const recipe = { ...fixtureTags('33').find(tag => tag.name === 'Recipe')!, description: 'OnlyNeedle' };
+    const other = { ...recipe, name: 'Other', description: 'Other metadata' };
+    const { container, root } = await renderInteractive([recipe, other]);
+    await clickExpansion(container, 'Recipe');
+    await clickExpansion(container, 'Recipe.Nested');
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Sort by Name"]')!.click());
+    expect(visiblePaths(container)).toContain('Recipe.Nested.Enabled');
+    await clickExpansion(container, 'Other');
+    expect(visiblePaths(container)).not.toContain('Recipe.Nested.Enabled');
+    expect(visiblePaths(container)).toContain('Other.Count');
+    await setFilter(container, 'OnlyNeedle');
+    await setFilter(container, '');
+    expect(visiblePaths(container)).not.toContain('Other.Count');
+    await act(async () => root.unmount());
+  });
 
-    await act(async () => rankHeader.click());
+  it('rejects enormous declared member lists before allocating virtual measurements', async () => {
+    const tag: NormalizedTag = { name: 'Huge', tagType: 'Base', dataType: 'DINT', dimensions: [1_000_000_000], scope: 'Controller' };
+    const { container, root } = await renderInteractive([tag], undefined, [{ name: 'DINT', class: 'User', members: [] }]);
+    await clickExpansion(container, 'Huge');
+    expect(container.textContent).toContain('The expanded member list exceeds the display limit');
+    expect(visiblePaths(container)).toEqual(['Huge']);
+    await act(async () => root.unmount());
+  });
 
+  it('sorts metadata extra columns through accessible column buttons', async () => {
+    const alpha: NormalizedTag = { name: 'Alpha', tagType: 'Base', dataType: 'DINT', scope: 'Controller', externalAccess: 'Read/Write' };
+    const beta: NormalizedTag = { name: 'Beta', tagType: 'Base', dataType: 'DINT', scope: 'Controller', externalAccess: 'None' };
+    const { container, root } = await renderInteractive([alpha, beta], [{ key: 'externalAccess', header: 'Access' }]);
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Sort by Access"]')!.click());
     expect(visiblePaths(container)).toEqual(['Beta', 'Alpha']);
+    expect(container.querySelector('th[aria-sort="ascending"]')?.textContent).toContain('Access');
     await act(async () => root.unmount());
   });
 

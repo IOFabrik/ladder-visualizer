@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { installTableLayout } from '../table-layout';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
@@ -85,7 +86,7 @@ const schema = (type: NormalizedDataType | undefined) => {
 };
 const unavailable = (diagnostics: readonly { code: string }[]) => expect(diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT' }));
 
-beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; installTableLayout(); });
 
 describe('required selected AOI member catalog', () => {
   it.each([17, 33, 34, 35])('matches the existing eager AddOnDefined schema for raw tag arrays in v%i', async version => {

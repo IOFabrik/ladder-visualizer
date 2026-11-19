@@ -1,5 +1,6 @@
 import type { AOIParameter } from '../types';
-import { GenericTable, type ColumnDefinition } from './table';
+import type { ColumnDefinition } from './table';
+import { MetadataTable, type ContinuousColumn } from './table/ContinuousTable';
 
 export interface AOIParameterTableProps {
   /** Array of parameters to display */
@@ -96,16 +97,19 @@ export function AOIParameterTable({
   onParameterSelect,
 }: AOIParameterTableProps) {
   return (
-    <GenericTable<AOIParameter>
-      data={parameters}
-      columns={AOI_PARAMETER_COLUMNS}
-      getRowKey={(param) => param.name}
-      filterFields={FILTER_FIELDS}
-      defaultSortKey="name"
+    <MetadataTable<AOIParameter>
+      rows={parameters}
+      getKey={value => value.name}
+      columns={AOI_PARAMETER_COLUMNS.map(column => ({ key: column.key, label: column.header,
+        value: column.sortable === false ? undefined : value => {
+          const field = value[column.key as keyof AOIParameter];
+          return typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' ? field : undefined;
+        }, render: column.render,
+      } satisfies ContinuousColumn<AOIParameter>))}
+      searchValues={value => [...FILTER_FIELDS.map(field => value[field]), value.description]}
+      label="Parameters"
+      onSelect={onParameterSelect}
       className={className}
-      onRowSelect={onParameterSelect}
-      filterPlaceholder="Filter parameters..."
-      itemLabel="parameters"
     />
   );
 }
