@@ -142,6 +142,12 @@ describe('bounded immutable preview comparison', () => {
     const bodyDetail = await review.resolve(review.subjects[1].id);
     expect(bodyDetail.entries[0].routineDiff?.stDiff).toMatchObject({ oldText: 'Count := 1;\n', newText: 'Count := 2;\n' });
     expect(bodyDetail.entries[0].routineDiff?.propertyChanges).toBeUndefined();
+    const routine = review.current.items.find(item => item.kind === 'routine' && item.path === routinePath)!;
+    const combined = (await review.resolve(routine.id)).entries[0];
+    expect(combined.changes).toEqual([{ property: 'description', oldValue: 'Before', newValue: 'After' }]);
+    expect(combined.routineDiff?.propertyChanges).toEqual(combined.changes);
+    expect(combined.routineDiff?.stDiff).toEqual(bodyDetail.entries[0].routineDiff?.stDiff);
+    expect(combined.routineDiff?.editComparisons).toBeUndefined();
   });
 
   it('retains task assignment context and direct scheduled-program order', async () => {
@@ -282,6 +288,29 @@ describe('bounded immutable preview comparison', () => {
     expect(review.subjects.map(subject => subject.state)).toEqual(['changed', 'changed']);
     const detail = await review.resolve(review.subjects[1].id);
     expect(detail.entries[0].routineDiff?.editComparisons).toEqual([expect.objectContaining({ onlineEditType: 'Pending', state: 'changed' })]);
+  });
+
+  it('combines Git-owned descriptor and sidecar edits once without including an unchanged default sidecar', async () => {
+    const original = stPath.replace('.st', '.Original.st');
+    const xml = (description: string, value: number) => `<Routine Name="Logic" Type="ST"><Description>${description}</Description><STContent OnlineEditType="Original"/><STContent OnlineEditType="Pending"><Line Number="0"><![CDATA[PendingValue := ${value};]]></Line></STContent></Routine>`;
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: xml('Before', 10), [original]: 'OriginalValue := 1;', [stPath]: 'DefaultValue := 1;' });
+    const current = source({ [programPath]: old.files[programPath], [routinePath]: xml('After', 20), [original]: 'OriginalValue := 2;', [stPath]: old.files[stPath] });
+    const review = await prepare(present(old.input), present(current.input), [file(routinePath), file(original)]);
+    const descriptor = (await review.resolve(review.subjects[0].id)).entries[0];
+    expect(descriptor.routineDiff?.propertyChanges).toEqual([{ property: 'description', oldValue: 'Before', newValue: 'After' }]);
+    expect(descriptor.routineDiff?.editComparisons).toEqual([expect.objectContaining({ onlineEditType: 'Pending', state: 'changed' })]);
+    const sidecar = (await review.resolve(review.subjects[1].id)).entries[0];
+    expect(sidecar.routineDiff?.propertyChanges).toBeUndefined();
+    expect(sidecar.routineDiff?.editComparisons).toEqual([expect.objectContaining({ onlineEditType: 'Original', state: 'changed' })]);
+    const routine = review.current.items.find(item => item.kind === 'routine' && item.path === routinePath)!;
+    const combined = (await review.resolve(routine.id)).entries[0];
+    expect(combined.changes).toEqual(descriptor.changes);
+    expect(combined.routineDiff?.propertyChanges).toEqual(descriptor.routineDiff?.propertyChanges);
+    expect(combined.routineDiff?.editComparisons).toEqual([
+      expect.objectContaining({ onlineEditType: 'Original', state: 'changed' }),
+      expect.objectContaining({ onlineEditType: 'Pending', state: 'changed' }),
+    ]);
+    expect(combined.routineDiff?.stDiff).toBeUndefined();
   });
 
   it('keeps a caller outside Git subjects context-only with both revision-specific FBD interfaces', async () => {

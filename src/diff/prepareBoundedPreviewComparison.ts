@@ -9,7 +9,6 @@ import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResour
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
-import { diffRoutines } from './diffControllers';
 import { diffProperties } from './matching';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
 import type { ChangeKind, PropertyChange, RoutineDiff } from './types';
@@ -55,7 +54,6 @@ export interface BoundedPreviewSubject {
   /** Semantic changes only; physical ownership alone does not make an item changed. */
   readonly itemChanges: readonly { readonly id: string; readonly kind: ChangeKind }[];
   readonly diagnostics: readonly BoundedPreviewDiagnostic[];
-  readonly changeKind?: ChangeKind;
 }
 export interface BoundedPreviewValue {
   readonly item: BoundedPreviewItem;
@@ -310,7 +308,7 @@ function boundedGraph(value: unknown): boolean {
 }
 
 function compare(previous: BoundedPreviewValue | undefined, current: BoundedPreviewValue | undefined,
-  physicalPath?: string): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
+  physicalPaths: ReadonlySet<string>): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
   if ([previous, current].some(value => value && !available(value))) return { entry: { previous, current, changes: [] }, unavailable: 'This entry cannot supply a supported comparison model.' };
   if (previous?.item.kind === 'protected' || current?.item.kind === 'protected') return { entry: { previous, current, changes: [] } };
   const changeKind: ChangeKind = previous ? current ? 'modified' : 'removed' : 'added';
@@ -323,22 +321,17 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
     const owner = { kind: selection?.owner.kind ?? 'program' as const, name: selection?.owner.name ?? '' };
     const compared = compareRoutineSources(beforeDoc, afterDoc, oldResource, newResource, owner);
     let routineDiff = compared.diff;
-    const isSidecar = physicalPath !== undefined && physicalPath !== (current?.item.path ?? previous?.item.path);
-    if (isSidecar && routineDiff) {
-      const sidecars = [...before?.structuredTextSources ?? [], ...after?.structuredTextSources ?? []].filter(source => source.path === physicalPath);
-      const edits = routineDiff.editComparisons?.filter(edit => sidecars.some(source => source.onlineEditType === edit.onlineEditType));
-      routineDiff = { ...routineDiff, propertyChanges: undefined, ...(edits ? { editComparisons: edits } : {}) };
-      if (!routineDiff.stDiff && !edits?.some(edit => edit.state === 'changed')) routineDiff = undefined;
-    } else if (physicalPath && (before?.structuredTextSources?.length || after?.structuredTextSources?.length)) {
-      const headerDiff = diffRoutines(before?.routine ? [{ ...before.routine, stContent: [] }] : [], after?.routine ? [{ ...after.routine, stContent: [] }] : [], [], owner)[0];
-      const sidecarLabels = new Set([...before?.structuredTextSources ?? [], ...after?.structuredTextSources ?? []].map(source => source.onlineEditType));
-      const edits = compared.editComparisons?.filter(edit => !sidecarLabels.has(edit.onlineEditType));
-      routineDiff = headerDiff || edits?.some(edit => edit.state === 'changed') ? {
-        ...(headerDiff ?? { name: (after?.routine ?? before!.routine!).name, kind: changeKind,
-          routineType: (after?.routine ?? before!.routine!).type }),
-        oldRoutine: before?.routine, newRoutine: after?.routine,
-        ...(edits?.length ? { editComparisons: edits } : {}),
-      } : undefined;
+    const sidecars = [...before?.structuredTextSources ?? [], ...after?.structuredTextSources ?? []];
+    if (sidecars.length && routineDiff) {
+      const descriptor = physicalPaths.has(current?.item.path ?? previous!.item.path);
+      const sidecarLabels = new Set(sidecars.map(source => source.onlineEditType));
+      const selectedLabels = new Set(sidecars.filter(source => physicalPaths.has(source.path)).map(source => source.onlineEditType));
+      const edits = (routineDiff.editComparisons ?? (!compared.available ? compared.editComparisons : undefined))?.filter(edit => selectedLabels.has(edit.onlineEditType)
+        || descriptor && !sidecarLabels.has(edit.onlineEditType));
+      const propertyChanges = descriptor ? routineDiff.propertyChanges : undefined;
+      const stDiff = selectedLabels.has(undefined) ? routineDiff.stDiff : undefined;
+      routineDiff = propertyChanges?.length || stDiff || edits?.some(edit => edit.state === 'changed') || descriptor && changeKind !== 'modified'
+        ? { ...routineDiff, propertyChanges, stDiff, editComparisons: edits?.length ? edits : undefined } : undefined;
     }
     return { entry: { previous, current, changes: routineDiff?.propertyChanges ?? [], routineDiff,
       ...(routineDiff ? { changeKind: routineDiff.kind } : {}) }, ...(!compared.available ? { unavailable: compared.reason } : {}) };
@@ -347,25 +340,6 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key));
   const changes = diffProperties(before ?? {}, after ?? {}, keys);
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };
-}
-
-function mergeComparisons(results: ReturnType<typeof compare>[]): ReturnType<typeof compare> {
-  const first = results[0];
-  if (results.length === 1) return first;
-  const changes = [...new Map(results.flatMap(result => result.entry.changes).map(change => [change.property, change])).values()];
-  const routines = results.flatMap(result => result.entry.routineDiff ? [result.entry.routineDiff] : []);
-  let routineDiff: RoutineDiff | undefined;
-  for (const routine of routines) {
-    if (!routineDiff) { routineDiff = routine; continue; }
-    const properties = [...new Map([...(routineDiff.propertyChanges ?? []), ...(routine.propertyChanges ?? [])].map(change => [change.property, change])).values()];
-    const edits = [...new Map([...(routineDiff.editComparisons ?? []), ...(routine.editComparisons ?? [])].map(edit => [edit.onlineEditType, edit])).values()];
-    routineDiff = { ...routineDiff, ...routine, ...(properties.length ? { propertyChanges: properties } : {}),
-      stDiff: routineDiff.stDiff ?? routine.stDiff, ...(edits.length ? { editComparisons: edits } : {}) };
-  }
-  const changed = results.find(result => result.entry.changeKind)?.entry.changeKind;
-  return { entry: { previous: first.entry.previous, current: first.entry.current, changes,
-    ...(routineDiff ? { routineDiff } : {}), ...(changed ? { changeKind: changed } : {}) },
-  ...(results.find(result => result.unavailable)?.unavailable ? { unavailable: results.find(result => result.unavailable)!.unavailable } : {}) };
 }
 
 /** Prepare Git subjects once; resolve bounded details only from their immutable captured pair. */
@@ -420,6 +394,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     const after = subject?.after ?? (key ? newGroups.get(key) ?? [] : selectedNew ? [selectedNew] : []);
     const physicalSubjects = subject ? [subject] : [...subjects.values()].filter(candidate =>
       candidate.before.some(item => item === selectedOld) || candidate.after.some(item => item === selectedNew));
+    const physicalPaths = new Set(physicalSubjects.map(physical => physical.file.path));
     const contextOnly = !subject && physicalSubjects.length === 0;
     const relevantPaths = new Set([...before, ...after].flatMap(item => [item.path, ...(item.ownerPath ? [item.ownerPath] : [])]));
     const diagnostics: BoundedPreviewDiagnostic[] = [previous, current].flatMap((revision, position) => revision.diagnostics.filter(issue =>
@@ -474,7 +449,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
           entries.push({ previous: beforeValue, current: afterValue, changes: [] });
           continue;
         }
-        const compared = mergeComparisons(physicalSubjects.map(physical => compare(beforeValue, afterValue, physical.file.path)));
+        const compared = compare(beforeValue, afterValue, physicalPaths);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
         if (!boundedGraph(entries)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
@@ -519,11 +494,9 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       const source = valid ? await serial(() => sourceStatus(previous, current, oldPath, file.path, signal)) : 'unavailable';
       subjects.set(id, { file, source, before, after, valid });
       const prepared = await serial(() => detail(id));
-      const kinds = new Set(prepared.entries.flatMap(entry => entry.changeKind ? [entry.changeKind] : []));
       const itemChanges = prepared.entries.flatMap(entry => entry.changeKind ? [entry.previous, entry.current]
         .flatMap(value => value ? [Object.freeze({ id: value.item.id, kind: entry.changeKind! })] : []) : []);
-      summaries.push(Object.freeze({ id, file, source, state: prepared.state === 'context' ? 'unchanged' : prepared.state, previousIds: Object.freeze(before.map(item => item.id)), currentIds: Object.freeze(after.map(item => item.id)), itemChanges: Object.freeze(itemChanges), diagnostics: prepared.diagnostics.slice(0, 8),
-        ...(prepared.state === 'changed' && kinds.size === 1 ? { changeKind: [...kinds][0] } : {}) }));
+      summaries.push(Object.freeze({ id, file, source, state: prepared.state === 'context' ? 'unchanged' : prepared.state, previousIds: Object.freeze(before.map(item => item.id)), currentIds: Object.freeze(after.map(item => item.id)), itemChanges: Object.freeze(itemChanges), diagnostics: prepared.diagnostics.slice(0, 8) }));
       // Preparing every Git subject must not retain their full normalized values.
       cached = undefined;
     }

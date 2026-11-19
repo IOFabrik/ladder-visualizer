@@ -78,10 +78,16 @@ Use a subject's `itemChanges` to decorate changed navigation entries. Its
 `previousIds` and `currentIds` describe physical ownership, which can include
 unchanged inline declarations and their owner. File ownership alone does not
 establish a change to each contained entry.
+The subject's `state` describes the file result. Each detail entry's `changeKind`
+describes its supported addition, removal, or modification.
 
 `resolve(id)` accepts a prepared subject ID or an indexed item ID. A Git-owned
 selection retains its physical file scope, including separate XML descriptor
-and ST sidecar evidence. An indexed selection outside all supplied Git subjects
+and ST sidecar evidence. An indexed routine selection compares each logical pair
+once, using the union of its supplied Git file subjects. XML descriptor changes
+own exported properties and inline edit bodies. Sidecar changes own only their
+corresponding ST bodies. Unchanged sidecars do not hide changed inline edits.
+An indexed selection outside all supplied Git subjects
 returns `state: 'context'` and neutral per-side models. It supplies no property
 changes, routine diff, or addition and removal classification.
 
