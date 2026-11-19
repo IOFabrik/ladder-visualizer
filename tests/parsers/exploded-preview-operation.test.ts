@@ -32,6 +32,14 @@ afterEach(() => {
 });
 
 describe('one preview operation budget', () => {
+  it('reports the configured shared node ceiling separately from the remaining file allowance', async () => {
+    const limited = await operation();
+    limited.chargeNodes(67_293, 'previous.xml');
+    const result = limited.decodeXml('<Tag>' + '<X/>'.repeat(67_692) + '</Tag>', 'next.xml');
+    expect(result).toMatchObject({ success: false, errors: [{ code: 'XML_NODE_LIMIT_EXCEEDED', location: { path: 'next.xml' } }] });
+    expect(result.errors?.[0].message).toContain('shared limit of 100,000');
+    expect(result.errors?.[0].message).toContain('remaining allowance for this file was 32,707');
+  });
   it('preserves legacy defaults and enforces self-closing element depth', () => {
     expect(DEFAULT_PARSER_RESOURCE_LIMITS).toEqual({ maxSourceBytes: 10 * 1024 * 1024, maxXmlNodes: 100_000, maxXmlDepth: 64 });
     expect(readXml('<A />', { resourceLimits: { maxXmlDepth: 1 } }).success).toBe(true);

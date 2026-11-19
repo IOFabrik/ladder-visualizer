@@ -4,9 +4,9 @@
 source text independently. It parses each supplied revision internally, so its
 parse result always belongs to the text that the caller supplied.
 
-The API reference below describes shipped behavior. The
-[approved comparison design](#approved-comparison-design-pending-implementation)
-records pending implementation requirements separately.
+This page describes complete-document comparison and bounded comparison of
+verified exploded-preview captures. These APIs keep interpretation, original
+source differences, and unavailable evidence separate.
 
 ```ts
 import { diffDocuments } from 'ladder-visualizer';
@@ -33,7 +33,80 @@ Confirmed absence can produce typed additions or removals against a present
 revision. An unavailable revision prevents typed comparison. A parse failure also
 prevents typed comparison, while the supplied source text remains inspectable.
 
-## Exploded preview revisions
+## Bounded preview comparisons
+
+`prepareBoundedPreviewComparison` accepts two immutable, verified sources and
+explicit physical file records. The caller owns verification, capture lifetime,
+original bytes, and the selected revision identities. An adapter must not read
+the current working file while serving an older captured revision.
+
+```ts
+import { prepareBoundedPreviewComparison } from 'ladder-visualizer';
+
+const comparison = await prepareBoundedPreviewComparison({
+	identity: capturedPairIdentity,
+	previous: { state: 'present', source: verifiedPreviousSource },
+	current: { state: 'present', source: verifiedCurrentSource },
+	files: gitFileRecords,
+	signal,
+});
+
+try {
+	const subject = comparison.subjects[0];
+	if (subject) {
+		const selected = await comparison.resolve(subject.id, signal);
+		inspect(selected.entries, selected.diagnostics);
+	}
+} finally {
+	comparison.dispose();
+}
+```
+
+Each revision input is `present` with a `VerifiedExplodedPreviewSource`, proven
+`absent`, or `unavailable` with diagnostics. The verification contract is the
+same as [selected preview browsing](selected-preview-browsing.md). This API does
+not authenticate manifests, invoke the SDK, or call `openExplodedPreview` as a
+preparation step.
+
+Preparation indexes both revisions and resolves every supplied Git file subject
+with the declarations, type definitions, and routine context required for that
+subject. Jobs run serially. Their full models are released between subjects,
+leaving compact summaries and indexed navigation. A large unrelated value body
+does not need to become a normalized object graph.
+
+`resolve(id)` accepts a prepared subject ID or an indexed item ID. A Git-owned
+selection retains its physical file scope, including separate XML descriptor
+and ST sidecar evidence. An indexed selection outside all supplied Git subjects
+returns `state: 'context'` and neutral per-side models. It supplies no property
+changes, routine diff, or addition and removal classification.
+
+Subject states remain `changed`, `source-only`, `unchanged`, and `unavailable`.
+These describe the supported file scope. They do not certify project equivalence.
+Protected content can have a source-only difference without a decoded PLC model.
+Unavailable reads, parse failures, unknown counterparts, and exhausted budgets
+do not establish an empty implementation or an addition or removal.
+
+The comparison caches one active detail pair. Superseded requests can be aborted,
+and `dispose()` cancels pending work and releases the cache. Resolving another
+selection can repeat bounded parsing from the same immutable capture, but it
+cannot substitute another revision's bytes. The caller must unmount inactive
+detail views and release any results it retains itself.
+
+Each detail job shares the default 10 MiB read allowance and 100,000 XML-element
+allowance across both sides and their required projections. A separate
+100,000-object check bounds retained models. Projections and source validation
+must also obey byte, depth, time, cancellation, and work limits. Full-source
+validation is independent of semantic node accounting. A readable prefix cannot
+prove that the unretained suffix is valid XML.
+
+The named `inspectVerifiedPreviewPair` export in
+[the public example](../examples/exploded-preview.ts) accepts verified sources
+directly and resolves one prepared subject. Its standalone folder command uses
+the separate complete-preview API below.
+
+<a id="exploded-preview-revisions"></a>
+
+## Complete preview comparisons
 
 Use `openExplodedPreview` to capture each complete preview directory, then pass
 explicit file records to the synchronous comparator:
@@ -141,28 +214,23 @@ Comparison models contain no totals or count-only summaries. Inspect actual
 records and coverage to distinguish changed, unchanged, source-only and unavailable
 results. Controller metadata changes remain in `controllerInfo.changes`.
 
-## Approved comparison design, pending implementation
+<a id="approved-comparison-design-pending-implementation"></a>
 
-Status: per-file eager availability and file-scoped library comparison are
-implemented. Inspectable records and shared ST presentation are described above;
-application integration and final qualification remain tracked separately in
-[IOFabrik #225](https://github.com/IOFabrik/IOFabrik-CE/issues/225). Library work is
-split across [#199](https://github.com/IOFabrik/ladder-visualizer/issues/199),
-[#200](https://github.com/IOFabrik/ladder-visualizer/issues/200), and
-[#201](https://github.com/IOFabrik/ladder-visualizer/issues/201).
-This section records the approved design and remaining qualification work. The
-[selected-browsing API reference](selected-preview-browsing.md) describes the
-separate selected-content reader. The eager reader and explicit file-subject API
-are described above.
+## Application adapter contracts
+
+The bounded API above and the complete-preview API have separate loading
+contracts. An application selects the appropriate API explicitly. Bounded
+comparison does not fall back to complete-project normalization when a selected
+detail fails. The [selected-browsing API reference](selected-preview-browsing.md)
+documents the source callbacks reused by bounded comparison.
 
 ### Complete context and file scope
 
-The comparison opens both complete revision contexts and calculates the supplied
-file subjects synchronously from those snapshots. L5X uses each complete export. ACD comparison
-uses each complete preview directory, including declarations, dependencies,
-routine descriptors, and ST sidecars. Navigation and non-diff details use those
-complete models. A detached preview XML file or ST sidecar is not a standalone
-L5X project.
+An ACD source capture includes its complete preview directory, with declarations,
+dependencies, routine descriptors, and ST sidecars. Complete captured bytes do
+not require complete normalized models. Bounded comparison uses metadata indexes
+and selected dependency closures. A detached preview XML file or ST sidecar is
+not a standalone L5X project.
 
 Git records determine the files in an ACD comparison and retain each side's
 physical path. The library resolves their logical owners within the full
@@ -183,7 +251,7 @@ cannot attribute the derived port changes to a direct routine edit.
 
 ### Availability and correspondence
 
-The eager reader isolates unavailable files or scopes while retaining healthy
+Comparison isolates unavailable files or scopes while retaining healthy
 Pretty views, original bytes, navigation evidence, and source origins. Dependent
 views explain missing definitions or context. Root or owner failures can affect
 multiple dependent files, so fallback boundaries must follow actual dependencies.
@@ -218,25 +286,24 @@ Original line numbers, blank lines and trailing newlines remain inspectable.
 An empty array is captured empty content; an omitted array means a proven absent
 body. Callers keep protected, unsupported or uncertain bodies in Raw.
 
-Both full models retain the canonical module
-hierarchy, including exported parent, port, bus, and slot context and unresolved
-relationships.
+The indexed revisions retain the canonical module hierarchy, including exported
+parent, port, bus, and slot context and unresolved relationships. Selected
+attribute paths remain local to their projections, rather than claiming a
+complete original-file occurrence index.
 
-The app owns Git records, revision pairing, complete data delivery, session
-lifetime, navigation, tabs, and native actions. The application comparison integration
-will replace range and projection delivery with complete revision inputs. Full-file
-browsing retains its selected-content delivery contract. The library
+The app owns Git records, revision pairing, complete source captures, session
+lifetime, navigation, tabs, and native actions. Bounded range and projection
+callbacks read only those captures. Full-file browsing retains its
+selected-content delivery contract. The library
 owns Rockwell parsing, availability, correspondence, direct-source comparison,
 provenance, and reusable rendering. The internal bench exercises those contracts.
 Additional vendors can supply their own models without a universal PLC model.
-The approved work replaces the internal design directly, without migration, deprecation,
-compatibility-shim, or rollout work.
 
 ### Required qualification
 
-Implementation starts with independently expected failing tests, then makes them
-pass. Three actual independent review and fix cycles are required. Every P1 and
-P2 finding must be resolved and verified in each cycle.
+Qualification uses independently established source expectations and relevant
+regressions. Library fixture results, application integration, and native
+execution remain separate evidence.
 
 Qualification requires compatible real cases from both
 [AB-samples](https://github.com/IOFabrik/AB-samples) and

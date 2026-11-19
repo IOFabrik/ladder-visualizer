@@ -16,6 +16,10 @@
 export { diffControllers } from './diffControllers';
 export { diffDocuments } from './diffDocuments';
 export { compareExplodedPreviews } from './compareExplodedPreviews';
+export { prepareBoundedPreviewComparison } from './prepareBoundedPreviewComparison';
+export type { BoundedPreviewRevisionInput, BoundedPreviewSelection, BoundedPreviewItem, BoundedPreviewRevision,
+  BoundedPreviewState, BoundedPreviewDiagnostic, BoundedPreviewSubject, BoundedPreviewValue, BoundedPreviewDetailEntry, BoundedPreviewDetail,
+  BoundedPreviewComparison, PrepareBoundedPreviewComparisonInput } from './prepareBoundedPreviewComparison';
 export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide, GitPreviewFileChange,
   PreviewFileSubject, PreviewSubjectSide, PreviewResourcePair } from './compareExplodedPreviews';
 export type { PreviewFileChange, PreviewFilePair, PreviewFileEvidence, PreviewFileDiagnostic } from './diffPreviewFiles';

@@ -6,9 +6,10 @@ capture, controls original-file reads, and releases it when browsing ends.
 Selected loading does not call `openExplodedPreview` or reconstruct a complete
 controller.
 
-This page documents the shipped selected-browsing APIs. The
-[approved eager comparison design](document-comparison.md#approved-comparison-design-pending-implementation)
-is pending implementation and does not change this current API reference.
+This page documents the selected-browsing APIs. The
+[bounded comparison API](document-comparison.md#bounded-preview-comparisons)
+reuses these source callbacks for an immutable pair. It prepares Git file
+subjects before publication and retains one active selected detail pair.
 
 ## Metadata and identities
 
@@ -130,3 +131,25 @@ Each response belongs to the source capture and selection that produced it.
 Abort superseded loads, reject late results, and retain only the active selected
 detail. Opening an original or downloading it must read the physical owner from
 that same capture.
+
+## Source adapters for bounded comparisons
+
+`prepareBoundedPreviewComparison` accepts the same verified source contract.
+Each callback must resolve against its own immutable revision. Historical
+callbacks cannot reuse the current working-preview cache or generate a missing
+historical preview.
+
+The adapter supplies exact original ranges through `readBytes`. It can also
+supply `readXmlHeader`, `readXmlMetadata`, `readXmlSchema`,
+`readXmlDeclarationSchema`, `readXmlDeclaration`, and `readXmlProperties`.
+These bounded projections retain only the selected content and required
+ancestor envelopes. They never replace the originals or become a new signed
+inventory. Header and metadata readers must validate the complete source XML,
+including excluded bodies and trailing content, within separate streaming bounds.
+
+A context item outside the supplied Git subjects can resolve after preparation.
+Its `context` result contains neutral selected models, not another source of
+change markers. A physical Git subject resolves its own file scope and required
+definitions, preserving unavailable evidence for any missing counterpart.
+Fatal diagnostics belong to the affected revision and physical source. An
+application must display them even when publisher verification succeeded.

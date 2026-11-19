@@ -1,0 +1,392 @@
+import { describe, expect, it } from 'vitest';
+import * as api from '../../src/diff';
+import type { VerifiedExplodedPreviewSource } from '../../src/parsers/exploded-preview/index-exploded-preview';
+
+// Comparison orchestration reuses existing XML normalization. These controlled
+// split-preview fixtures exercise its public contract, not new L5X syntax.
+const root = 'RSLogix5000Content';
+const timerPath = `${root}/Tags/TIMER_Heartbeat.xml`;
+const aoiPath = `${root}/AddOnInstructionDefinitions/A/A.xml`;
+const programPath = `${root}/Programs/P/P.xml`;
+const routinePath = `${root}/Programs/P/Routines/Logic.xml`;
+const stPath = routinePath.replace(/xml$/, 'st');
+const encode = (text: string) => new TextEncoder().encode(text);
+const timer = (pre: number) => `<Tag Name="TIMER_Heartbeat" TagType="Base" DataType="TIMER"><Data Format="Decorated"><Structure DataType="TIMER"><DataValueMember Name="PRE" DataType="DINT" Radix="Decimal" Value="${pre}"/><DataValueMember Name="ACC" DataType="DINT" Radix="Decimal" Value="0"/></Structure></Data></Tag>`;
+
+function source(extra: Record<string, string> = {}, version = '34.01') {
+  const files: Record<string, string> = {
+    [`${root}/export-options.yaml`]: 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n',
+    [`${root}/${root}.xml`]: `<RSLogix5000Content SoftwareRevision="${version}"><Controller Name="C" ProcessorType="1756-L73"><Tags/><Programs/><AddOnInstructionDefinitions/><DataTypes/><Modules/><Tasks/></Controller></RSLogix5000Content>`,
+    [timerPath]: timer(500), ...extra,
+  };
+  const reads: string[] = [];
+  const headers: string[] = [];
+  const bytes = new Map(Object.entries(files).map(([path, text]) => [path, encode(text)]));
+  const heavy = new Set<string>();
+  const input: VerifiedExplodedPreviewSource = {
+    entries: [...bytes].map(([path, value]) => ({ path, sizeBytes: value.length })),
+    async readBytes(path, range) {
+      reads.push(path);
+      if (heavy.has(path)) throw new Error('An unrelated heavy value body was requested');
+      const value = bytes.get(path);
+      if (!value || range.offset + range.length > value.length) throw new Error('Unavailable bytes');
+      return value.slice(range.offset, range.offset + range.length);
+    },
+    async readXmlHeader(path) {
+      headers.push(path);
+      return encode(files[path].match(/^<[^>]+>/)![0]);
+    },
+    async readXmlMetadata(path) {
+      return encode(files[path].replace(/<(Data|DefaultData|ForceData|Description|Comments|Routines)\b[\s\S]*?<\/\1>/g, ''));
+    },
+    async readXmlProperties(path, kind) {
+      const xml = files[path];
+      if (kind === 'controller') return encode(xml.replace(/<(Tags|Programs|AddOnInstructionDefinitions|DataTypes|Modules|Tasks)\b[^>]*(?:\/>|>[\s\S]*?<\/\1>)/g, ''));
+      return encode(xml.replace(/<(Tags|Parameters|LocalTags|Routines)\b[^>]*(?:\/>|>[\s\S]*?<\/\1>)/g, ''));
+    },
+    async readXmlDeclaration(path, kind, name) {
+      const tag = kind === 'tag' ? 'Tag' : kind === 'parameter' ? 'Parameter' : 'LocalTag';
+      const collection = kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags';
+      const xml = files[path], opening = xml.match(/^<[^>]+>/)![0], owner = opening.match(/^<([^\s>]+)/)![1];
+      const starts = [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))];
+      const selected = starts.find(match => match[0].includes(`Name="${name}"`))!;
+      const body = selected[0].endsWith('/>') ? selected[0] : xml.slice(selected.index!, xml.indexOf(`</${tag}>`, selected.index) + tag.length + 3);
+      return encode(`${opening}<${collection}>${body}</${collection}></${owner}>`);
+    },
+  };
+  return { input, files, reads, headers, heavy };
+}
+
+const present = (input: VerifiedExplodedPreviewSource) => ({ state: 'present' as const, source: input });
+const file = (path = timerPath, status: 'added' | 'removed' | 'modified' | 'renamed' = 'modified', oldPath?: string) => ({ path, status, ...(oldPath ? { oldPath } : {}) });
+const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { state: 'unavailable'; diagnostics: [] }, current: ReturnType<typeof present>, files = [file()]) =>
+  api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
+
+describe('bounded immutable preview comparison', () => {
+  it.each(['17.00', '33.00', '34.01', '35.00'])('compares timer values without interpreting unrelated large values in v%s', async version => {
+    const huge = `${root}/Tags/MBS.xml`;
+    const old = source({ [huge]: '<Tag Name="MBS" DataType="DINT" Dimensions="99999"><Data>unrelated value</Data></Tag>' }, version);
+    const current = source({ [huge]: old.files[huge], [timerPath]: timer(200) }, version);
+    old.heavy.add(huge); current.heavy.add(huge);
+    const review = await prepare(present(old.input), present(current.input));
+    expect(review.subjects[0].state).toBe('changed');
+    expect(JSON.stringify(review.subjects)).not.toContain('oldValue');
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.identity).toBe('captured-pair');
+    expect(detail.entries[0].changes).toContainEqual(expect.objectContaining({ property: 'data' }));
+    const values = detail.entries[0];
+    expect(values.previous?.declaration?.model).toMatchObject({ kind: 'tag', value: { name: 'TIMER_Heartbeat', data: [{ values: [{ members: [{ name: 'PRE', value: '500' }, { name: 'ACC', value: '0' }] }] }] } });
+    expect(values.current?.declaration?.model).toMatchObject({ kind: 'tag', value: { data: [{ values: [{ members: [{ name: 'PRE', value: '200' }, { name: 'ACC', value: '0' }] }] }] } });
+    expect(old.reads).not.toContain(huge); expect(current.reads).not.toContain(huge);
+    expect(review.current.items.some(item => item.name === 'MBS')).toBe(true);
+    review.dispose();
+    await expect(review.resolve(review.subjects[0].id)).rejects.toThrow(/closed|disposed/i);
+  });
+
+  it('retains protected AOI changes as source-only with exact paths and coverage', async () => {
+    const old = source({ [aoiPath]: '<EncodedData EncodedType="AddOnInstructionDefinition" Name="A" EncryptionConfig="9">old</EncodedData>' });
+    const current = source({ [aoiPath]: old.files[aoiPath].replace('>old<', '>new<') });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+    expect(review.subjects[0]).toMatchObject({ state: 'source-only', source: 'different' });
+    expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'PROTECTED_PREVIEW_CONTENT', path: aoiPath }));
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries.flatMap(entry => entry.changes)).toEqual([]);
+    expect(detail.entries[0].current?.item).toMatchObject({ kind: 'protected', name: 'A', path: aoiPath });
+  });
+
+  it('distinguishes unavailable history from proven absence', async () => {
+    const current = source({ [timerPath]: timer(200) });
+    const unavailable = await prepare({ state: 'unavailable', diagnostics: [] }, present(current.input), [file(timerPath, 'added')]);
+    expect(unavailable.subjects[0].state).toBe('unavailable');
+    expect((await unavailable.resolve(unavailable.subjects[0].id)).entries.some(entry => entry.changeKind === 'added')).toBe(false);
+    const absent = await prepare({ state: 'absent' }, present(current.input), [file(timerPath, 'added')]);
+    expect(absent.subjects[0].state).toBe('changed');
+    expect((await absent.resolve(absent.subjects[0].id)).entries[0].changeKind).toBe('added');
+  });
+
+  it('keeps duplicate logical names uncertain rather than pairing physical occurrences', async () => {
+    const old = source({ [`${root}/Tags/Alias.xml`]: timer(800) });
+    const current = source({ [`${root}/Tags/Alias.xml`]: timer(800), [timerPath]: timer(200) });
+    const review = await prepare(present(old.input), present(current.input));
+    expect(review.subjects[0].state).toBe('unavailable');
+    expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_CORRESPONDENCE' }));
+  });
+
+  it('does not invent inline parameter additions when historical declaration scope is unavailable', async () => {
+    const old = source({ [programPath]: '<Program Name="P"><Parameters><EncodedData/></Parameters><Routines/></Program>' });
+    const current = source({ [programPath]: '<Program Name="P"><Parameters><Parameter Name="Input" DataType="DINT" Usage="Input"/></Parameters><Routines/></Program>' });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
+    expect(review.subjects[0].state).toBe('unavailable');
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries.some(entry => entry.changeKind === 'added')).toBe(false);
+  });
+
+  it('keeps formatting-only changes source-only and isolates malformed changed XML', async () => {
+    const old = source();
+    const formatting = source({ [timerPath]: timer(500).replace(/></g, '>\n<') });
+    expect((await prepare(present(old.input), present(formatting.input))).subjects[0].state).toBe('source-only');
+    const invalid = source({ [timerPath]: '<Tag Name="TIMER_Heartbeat" DataType="TIMER"><Data></Tag>' });
+    const review = await prepare(present(old.input), present(invalid.input));
+    expect(review.subjects[0].state).toBe('unavailable');
+    expect((await review.resolve(review.subjects[0].id)).entries.some(entry => entry.changeKind === 'removed')).toBe(false);
+  });
+
+  it('keeps ST descriptor fields separate from sidecar body changes', async () => {
+    const descriptor = (description: string) => `<Routine Name="Logic" Type="ST"><Description>${description}</Description><STContent/></Routine>`;
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: descriptor('Before'), [stPath]: 'Count := 1;\r\n' });
+    const current = source({ [programPath]: old.files[programPath], [routinePath]: descriptor('After'), [stPath]: 'Count := 2;\r\n' });
+    const review = await prepare(present(old.input), present(current.input), [file(routinePath), file(stPath)]);
+    const descriptorDetail = await review.resolve(review.subjects[0].id);
+    expect(descriptorDetail.entries[0].routineDiff?.propertyChanges).toContainEqual({ property: 'description', oldValue: 'Before', newValue: 'After' });
+    expect(descriptorDetail.entries[0].routineDiff?.stDiff).toBeUndefined();
+    const bodyDetail = await review.resolve(review.subjects[1].id);
+    expect(bodyDetail.entries[0].routineDiff?.stDiff).toMatchObject({ oldText: 'Count := 1;\n', newText: 'Count := 2;\n' });
+    expect(bodyDetail.entries[0].routineDiff?.propertyChanges).toBeUndefined();
+  });
+
+  it('retains task assignment context and direct scheduled-program order', async () => {
+    const taskPath = `${root}/Tasks/Main.xml`;
+    const old = source({ [programPath]: '<Program Name="P" ExecutingTaskName="Main"><Tags/><Routines/></Program>', [taskPath]: '<Task Name="Main" Type="CONTINUOUS"><ScheduledPrograms><ScheduledProgram Name="P"/></ScheduledPrograms></Task>' });
+    const current = source({ [programPath]: old.files[programPath], [taskPath]: old.files[taskPath].replace('Type="CONTINUOUS"', 'Type="PERIODIC" Rate="50"') });
+    const review = await prepare(present(old.input), present(current.input), [file(taskPath)]);
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries[0].current?.properties?.assignmentContext).toMatchObject({ available: true, programs: [{ name: 'P', executingTaskName: 'Main' }] });
+    expect(detail.entries[0].changes).toContainEqual(expect.objectContaining({ property: 'type', oldValue: 'Continuous', newValue: 'Periodic' }));
+  });
+
+  it('does not attribute dependency-derived FBD port changes to a whitespace-only caller', async () => {
+    const owner = (usage: string) => `<AddOnInstructionDefinition Name="A"><Parameters><Parameter Name="Value" DataType="DINT" Usage="${usage}" Visible="true" Required="true"/></Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const caller = '<Routine Name="Logic" Type="FBD"><FBDContent><Sheet Number="1"><AddOnInstruction ID="1" X="0" Y="0" Name="A" Operand="Instance" VisiblePins="Value"/></Sheet></FBDContent></Routine>';
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [aoiPath]: owner('Input'), [routinePath]: caller });
+    const current = source({ [programPath]: old.files[programPath], [aoiPath]: owner('Output'), [routinePath]: caller.replace(/></g, '>\n<') });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath), file(routinePath)]);
+    expect(review.subjects.map(subject => subject.file.path)).toEqual([aoiPath, routinePath]);
+    expect(review.subjects[0].state).toBe('changed');
+    expect(review.subjects[1].state).toBe('source-only');
+    const detail = await review.resolve(review.subjects[1].id);
+    expect(detail.entries[0].routineDiff).toBeUndefined();
+    expect(detail.entries[0].previous?.routine?.routine?.fbd?.sheets[0].elements[0]).toMatchObject({ ports: [expect.objectContaining({ direction: 'input' })] });
+    expect(detail.entries[0].current?.routine?.routine?.fbd?.sheets[0].elements[0]).toMatchObject({ ports: [expect.objectContaining({ direction: 'output' })] });
+  });
+
+  it('uses side-specific inventories for renamed physical paths and rejects unsafe file subjects', async () => {
+    const old = source(), renamed = `${root}/Tags/Physical.xml`;
+    const current = source({ [renamed]: timer(200) });
+    delete current.files[timerPath];
+    const currentInput = { ...current.input, entries: current.input.entries.filter(entry => entry.path !== timerPath) };
+    const review = await prepare(present(old.input), present(currentInput), [file(renamed, 'renamed', timerPath), file('../outside.xml')]);
+    expect(review.subjects[0]).toMatchObject({ state: 'changed', file: { oldPath: timerPath, path: renamed } });
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries[0].previous?.item.path).toBe(timerPath);
+    expect(detail.entries[0].current?.item.path).toBe(renamed);
+    expect(review.subjects[1].state).toBe('unavailable');
+  });
+
+  it('serializes jobs, cancels superseded work and refuses results after disposal', async () => {
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    const review = await prepare(present(old.input), present(current.input));
+    const controller = new AbortController(); controller.abort();
+    await expect(review.resolve(review.subjects[0].id, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const pending = review.resolve(review.subjects[0].id);
+    review.dispose();
+    await expect(pending).rejects.toThrow(/closed|disposed|cancel/i);
+  });
+
+  it('retains the actual node-budget diagnostic and keeps another subject usable', async () => {
+    const oversizedPath = `${root}/Tags/Oversized.xml`;
+    const body = '<Tag Name="Oversized" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>';
+    const old = source({ [oversizedPath]: body });
+    const current = source({ [oversizedPath]: body, [timerPath]: timer(200) });
+    const review = await prepare(present(old.input), present(current.input), [file(oversizedPath), file()]);
+    expect(review.subjects[0].state).toBe('unavailable');
+    expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'XML_NODE_LIMIT_EXCEEDED', path: oversizedPath }));
+    expect(review.subjects[0].diagnostics.find(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED')?.message).toContain('shared limit of 100,000');
+    expect(review.subjects[1].state).toBe('changed');
+    expect((await review.resolve(review.subjects[1].id)).entries[0].changes).toContainEqual(expect.objectContaining({ property: 'data' }));
+  });
+
+  it('keeps prepared summaries compact and evicts prior normalized detail pairs', async () => {
+    const paths = Array.from({ length: 24 }, (_, index) => `${root}/Tags/Timer${index}.xml`);
+    const values = (pre: number) => Object.fromEntries(paths.map((path, index) => [path, timer(pre).replace('Name="TIMER_Heartbeat"', `Name="Timer${index}"`)]));
+    const old = source(values(500)), current = source(values(200));
+    const review = await prepare(present(old.input), present(current.input), paths.map(path => file(path)));
+    expect(review.subjects.every(subject => subject.state === 'changed')).toBe(true);
+    expect(JSON.stringify(review.subjects)).not.toContain('oldValue');
+    old.reads.length = 0;
+    const first = await review.resolve(review.subjects[0].id);
+    expect(await review.resolve(review.subjects[0].id)).toBe(first);
+    expect(old.reads.filter(path => path === paths[0])).toHaveLength(1);
+    await review.resolve(review.subjects[1].id);
+    expect(await review.resolve(review.subjects[0].id)).not.toBe(first);
+    expect(old.reads.filter(path => path === paths[0])).toHaveLength(2);
+  });
+
+  it('never accepts another captured pair\'s selection identifiers', async () => {
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    const first = await prepare(present(old.input), present(current.input));
+    const second = await api.prepareBoundedPreviewComparison({ identity: 'replacement-pair', previous: present(old.input), current: present(current.input), files: [file()] });
+    await expect(second.resolve(first.subjects[0].id)).rejects.toThrow(/belong/);
+    await expect(second.resolve(first.current.items.find(item => item.path === timerPath)!.id)).rejects.toThrow(/belong/);
+  });
+
+  it('keeps ladder online-edit bodies separate despite repeated rung numbers', async () => {
+    const xml = (text: string) => '<Routine Name="Logic" Type="RLL"><RLLContent OnlineEditType="Original"><Rung Number="0" Type="N"><Text><![CDATA[NOP();]]></Text></Rung></RLLContent><RLLContent OnlineEditType="Pending"><Rung Number="0" Type="N"><Text><![CDATA[' + text + ']]></Text></Rung></RLLContent></Routine>';
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: xml('OTE(Bit);') });
+    const current = source({ [programPath]: old.files[programPath], [routinePath]: xml('XIC(Bit);') });
+    const review = await prepare(present(old.input), present(current.input), [file(routinePath)]);
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries[0].routineDiff?.editComparisons).toEqual([
+      expect.objectContaining({ onlineEditType: 'Original', state: 'unchanged' }),
+      expect.objectContaining({ onlineEditType: 'Pending', state: 'changed' }),
+    ]);
+  });
+
+  it('restricts each ST variant sidecar to its own edit body', async () => {
+    const original = stPath.replace('.st', '.Original.st'), pending = stPath.replace('.st', '.Pending.st');
+    const xml = '<Routine Name="Logic" Type="ST"><STContent OnlineEditType="Original"/><STContent OnlineEditType="Pending"/></Routine>';
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: xml, [original]: 'Count := 1;', [pending]: 'Count := 10;' });
+    const current = source({ [programPath]: old.files[programPath], [routinePath]: xml, [original]: 'Count := 1; ', [pending]: 'Count := 20;' });
+    const review = await prepare(present(old.input), present(current.input), [file(original), file(pending)]);
+    expect(review.subjects.map(subject => subject.state)).toEqual(['changed', 'changed']);
+    const detail = await review.resolve(review.subjects[1].id);
+    expect(detail.entries[0].routineDiff?.editComparisons).toEqual([expect.objectContaining({ onlineEditType: 'Pending', state: 'changed' })]);
+  });
+
+  it('keeps a caller outside Git subjects context-only with both revision-specific FBD interfaces', async () => {
+    const owner = (usage: string) => `<AddOnInstructionDefinition Name="A"><Parameters><Parameter Name="Value" DataType="DINT" Usage="${usage}" Visible="true" Required="true"/></Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const caller = '<Routine Name="Logic" Type="FBD"><FBDContent><Sheet Number="1"><AddOnInstruction ID="1" X="0" Y="0" Name="A" Operand="Instance" VisiblePins="Value"/></Sheet></FBDContent></Routine>';
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [aoiPath]: owner('Input'), [routinePath]: caller });
+    const current = source({ [programPath]: old.files[programPath], [aoiPath]: owner('Output'), [routinePath]: caller });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+    const item = review.current.items.find(item => item.kind === 'routine' && item.path === routinePath)!;
+    const detail = await review.resolve(item.id);
+    expect(detail.state).toBe('context');
+    expect(detail.entries[0].changes).toEqual([]);
+    expect(detail.entries[0].routineDiff).toBeUndefined();
+    expect(detail.entries[0].changeKind).toBeUndefined();
+    expect(detail.entries[0].previous?.routine?.routine?.fbd?.sheets[0].elements[0]).toMatchObject({ ports: [expect.objectContaining({ direction: 'input' })] });
+    expect(detail.entries[0].current?.routine?.routine?.fbd?.sheets[0].elements[0]).toMatchObject({ ports: [expect.objectContaining({ direction: 'output' })] });
+  });
+
+  it('restricts routine navigation changes to its Git-reported physical descriptor', async () => {
+    const descriptor = (text: string) => `<Routine Name="Logic" Type="ST"><Description>${text}</Description><STContent/></Routine>`;
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: descriptor('Before'), [stPath]: 'Count := 1;' });
+    const current = source({ [programPath]: old.files[programPath], [routinePath]: descriptor('After'), [stPath]: 'Count := 2;' });
+    const review = await prepare(present(old.input), present(current.input), [file(routinePath)]);
+    const item = review.current.items.find(item => item.kind === 'routine' && item.path === routinePath)!;
+    const detail = await review.resolve(item.id);
+    expect(detail.entries[0].routineDiff?.propertyChanges).toContainEqual({ property: 'description', oldValue: 'Before', newValue: 'After' });
+    expect(detail.entries[0].routineDiff?.stDiff).toBeUndefined();
+  });
+
+  it('keeps canonical Git paths separate from backslash-bearing source adapter paths', async () => {
+    const adapt = (input: VerifiedExplodedPreviewSource): VerifiedExplodedPreviewSource => ({ ...input,
+      entries: input.entries.map(entry => ({ ...entry, path: entry.path.replaceAll('/', '\\') })),
+      async readBytes(path, range) { expect(path).toContain('\\'); return input.readBytes(path.replaceAll('\\', '/'), range); },
+      async readXmlHeader(path, maxBytes) { expect(path).toContain('\\'); return input.readXmlHeader!(path.replaceAll('\\', '/'), maxBytes); },
+      async readXmlMetadata(path, paths, maxBytes) { expect(path).toContain('\\'); return input.readXmlMetadata!(path.replaceAll('\\', '/'), paths, maxBytes); },
+    });
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    const review = await prepare(present(adapt(old.input)), present(adapt(current.input)));
+    expect(review.subjects[0].state).toBe('changed');
+    expect(review.subjects[0].source).toBe('different');
+    expect((await review.resolve(review.subjects[0].id)).entries[0].current?.item.path).toBe(timerPath);
+  });
+
+  it('keeps an unknown physical subject local while supported files retain Pretty', async () => {
+    const path = `${root}/operator.notes`;
+    const old = source({ [path]: 'old note' }), current = source({ [path]: 'new note', [timerPath]: timer(200) });
+    const review = await prepare(present(old.input), present(current.input), [file(path), file()]);
+    expect(review.subjects[0].state).toBe('unavailable');
+    expect(review.subjects[1].state).toBe('changed');
+    expect((await review.resolve(review.subjects[1].id)).entries[0].current?.declaration?.model).toMatchObject({ kind: 'tag' });
+  });
+
+  it('keeps byte-identical physical renames source-only without inventing a semantic edit', async () => {
+    const renamed = `${root}/Tags/NewPhysicalName.xml`;
+    const old = source(), current = source({ [renamed]: timer(500) });
+    const input = { ...current.input, entries: current.input.entries.filter(entry => entry.path !== timerPath) };
+    const review = await prepare(present(old.input), present(input), [file(renamed, 'renamed', timerPath)]);
+    expect(review.subjects[0]).toMatchObject({ state: 'source-only', source: 'identical' });
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries[0].changes).toEqual([]);
+    expect(detail.entries[0].changeKind).toBeUndefined();
+  });
+
+  it('binds job cancellation to the underlying immutable source callbacks', async () => {
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    const observed: AbortSignal[] = [];
+    let block = false, cancelled = false;
+    let started!: () => void;
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    const read = old.input.readBytes;
+    old.input.withSignal = signal => ({ ...old.input, async readBytes(path, range) {
+      observed.push(signal);
+      if (block && path === timerPath) return await new Promise<Uint8Array>((_resolve, reject) => {
+        signal.addEventListener('abort', () => { cancelled = true; reject(new DOMException('Cancelled', 'AbortError')); }, { once: true });
+        started();
+      });
+      return read(path, range);
+    } });
+    const review = await prepare(present(old.input), present(current.input));
+    expect(observed.length).toBeGreaterThan(0);
+    block = true;
+    const controller = new AbortController();
+    const pending = review.resolve(review.subjects[0].id, controller.signal);
+    await waiting;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cancelled).toBe(true);
+    expect(observed.at(-1)?.aborted).toBe(true);
+  });
+
+  it('retains XML-owned ST edit bodies when an independent default sidecar exists', async () => {
+    const xml = (pre: number) => `<Routine Name="Logic" Type="ST"><STContent OnlineEditType="Original"><Line Number="0"><![CDATA[OriginalValue := ${pre};]]></Line></STContent><STContent OnlineEditType="Pending"><Line Number="0"><![CDATA[PendingValue := 30;]]></Line></STContent></Routine>`;
+    const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: xml(10), [stPath]: 'DefaultValue := 1;' });
+    const current = source({ [programPath]: old.files[programPath], [routinePath]: xml(20), [stPath]: old.files[stPath] });
+    const review = await prepare(present(old.input), present(current.input), [file(routinePath)]);
+    expect(review.subjects[0].state).toBe('changed');
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.entries[0].routineDiff?.editComparisons).toEqual([
+      expect.objectContaining({ onlineEditType: 'Original', state: 'changed', diff: expect.objectContaining({ stDiff: { oldText: 'OriginalValue := 10;', newText: 'OriginalValue := 20;' } }) }),
+      expect.objectContaining({ onlineEditType: 'Pending', state: 'unchanged' }),
+    ]);
+  });
+
+  it('retains the actual revision on parser diagnostics without duplicating another side', async () => {
+    const path = `${root}/Tags/OverBudget.xml`;
+    const old = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>' });
+    const current = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"/>' });
+    const review = await prepare(present(old.input), present(current.input), [file(path)]);
+    const failures = review.subjects[0].diagnostics.filter(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ revision: 'previous', path });
+    expect(current.reads).not.toContain(path);
+  });
+
+  it('retains separate physical occurrences when declarations have no logical name', async () => {
+    const first = `${root}/Tags/First.xml`, second = `${root}/Tags/Second.xml`;
+    const old = source({ [first]: '<Tag DataType="DINT"/>', [second]: '<Tag DataType="DINT"/>' });
+    const current = source({ [first]: old.files[first], [second]: old.files[second] });
+    const review = await prepare(present(old.input), present(current.input), []);
+    const entries = review.current.items.filter(item => item.kind === 'file' && [first, second].includes(item.path));
+    expect(entries.map(item => item.path)).toEqual([first, second]);
+    expect(new Set(entries.map(item => item.id)).size).toBe(2);
+    const detail = await review.resolve(entries[0].id);
+    expect(detail.state).toBe('unavailable');
+    expect(detail.entries.every(entry => entry.changeKind === undefined)).toBe(true);
+    expect(detail.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', path: first }));
+  });
+
+  it('keeps supported tag fields and per-side notices when their UDT definition is unavailable', async () => {
+    const tag = (description: string) => `<Tag Name="TIMER_Heartbeat" TagType="Base" DataType="UnavailableUDT"><Description>${description}</Description></Tag>`;
+    const old = source({ [timerPath]: tag('Before') }), current = source({ [timerPath]: tag('After') });
+    const review = await prepare(present(old.input), present(current.input));
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.state).toBe('changed');
+    for (const value of [detail.entries[0].previous, detail.entries[0].current]) {
+      expect(value?.declaration?.model).toMatchObject({ kind: 'tag', value: { dataType: 'UnavailableUDT' } });
+      expect(value?.declaration?.diagnostics).toContainEqual(expect.objectContaining({ code: 'PREVIEW_MISSING_TYPE_DEFINITION', path: timerPath, message: expect.stringContaining('UnavailableUDT') }));
+    }
+  });
+});

@@ -1,9 +1,39 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  openExplodedPreview, compareExplodedPreviews, diffPreviewFiles,
+  openExplodedPreview, compareExplodedPreviews, diffPreviewFiles, prepareBoundedPreviewComparison,
   type PreviewSource, type ExplodedPreviewRevision, type ExplodedPreviewComparison, type GitPreviewFileChange,
+  type VerifiedExplodedPreviewSource, type BoundedPreviewSubject, type BoundedPreviewDetail,
 } from 'ladder-visualizer';
+
+/** The caller supplies two already verified immutable captures and actual Git records. */
+export async function inspectVerifiedPreviewPair(input: {
+  identity: string;
+  previous: VerifiedExplodedPreviewSource;
+  current: VerifiedExplodedPreviewSource;
+  files: readonly GitPreviewFileChange[];
+  selectedPath: string;
+  signal?: AbortSignal;
+}): Promise<{ subjects: readonly BoundedPreviewSubject[]; selected: BoundedPreviewDetail }> {
+  // Verification and original-byte retention belong to the caller. Opening full
+  // normalized previews here would defeat the selected-content memory bound.
+  const comparison = await prepareBoundedPreviewComparison({
+    identity: input.identity,
+    previous: { state: 'present', source: input.previous },
+    current: { state: 'present', source: input.current },
+    files: input.files,
+    signal: input.signal,
+  });
+  try {
+    const subject = comparison.subjects.find(entry => entry.file.path === input.selectedPath);
+    if (!subject) throw new Error('The selected path is not one of the supplied file subjects.');
+    const selected = await comparison.resolve(subject.id, input.signal);
+    return { subjects: comparison.subjects, selected };
+  } finally {
+    comparison.dispose();
+  }
+}
 
 // Adapters enumerate actual files, including manifest.json, and supply original bytes.
 async function folderSource(directory: string): Promise<PreviewSource> {
@@ -81,7 +111,9 @@ async function main(): Promise<void> {
   }, null, 2));
 }
 
-void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}

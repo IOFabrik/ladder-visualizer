@@ -219,9 +219,25 @@ navigation. Load selected RLL, ST, or FBD routines, declarations, and properties
 without opening the complete project. The [selected browsing contract](docs/selected-preview-browsing.md)
 describes bounded reads, motion membership, exported attributes, and partial-source ownership.
 
+### Compare verified captures with bounded details
+
+`prepareBoundedPreviewComparison` accepts an immutable, caller-verified source
+pair and explicit Git file records. It indexes both revisions, prepares every
+file subject with its required context, and returns compact subject results.
+It retains one active selected detail pair rather than two complete normalized
+projects. `resolve(id)` loads that file or indexed entry from the same capture.
+An entry outside the Git subjects supplies neutral context without change records.
+
+The [bounded comparison contract](docs/document-comparison.md#bounded-preview-comparisons)
+documents ownership, unavailable evidence, and resource limits. The named
+`inspectVerifiedPreviewPair` export in the [public example](examples/exploded-preview.ts)
+accepts verified sources directly. It does not call `openExplodedPreview` first.
+Original bytes and signed inventories remain the caller's separate immutable
+evidence. Call `dispose()` when a comparison closes or is replaced.
+
 ### Run the folder example
 
-The [executable TypeScript example](examples/exploded-preview.ts) loads actual
+The standalone folder command in the [TypeScript example](examples/exploded-preview.ts) loads actual
 folders using only the public package root. It also ships in the npm package at
 `examples/exploded-preview.ts`. The package root provides ESM, CommonJS and
 matching TypeScript declarations. From this checkout, build and compile it:
@@ -366,8 +382,9 @@ whole-project equivalence or Studio importability.
 L5X parsing rejects XML `DOCTYPE` declarations and custom entities. Built-in
 XML entities such as `&amp;` remain supported. The default resource guard accepts
 at most 10 MiB of UTF-8 source, 100,000 XML elements, and 64 nested elements.
-These defaults cover normal controller exports while preventing unbounded input
-work. The repository includes a small, sanitized controller example for local
+These defaults bound complete-document parsing. Bounded preview comparison
+prepares selected details without increasing those limits.
+The repository includes a small, sanitized controller example for local
 development and integration testing.
 
 Pass controlled overrides for trusted inputs, and use standard cancellation or
@@ -414,10 +431,11 @@ diff does not establish project equivalence. See the
 [document comparison contract](docs/document-comparison.md) for availability,
 matching, inspectable details and export-evidence limits.
 
-The [approved eager comparison design](docs/document-comparison.md#approved-comparison-design-pending-implementation)
-tracks the library's eager reader, scoped records and shared presentation alongside
-remaining IOFabrik #225 application integration and qualification. Selected-preview
-APIs remain separate full-file browsing tools.
+The [bounded comparison contract](docs/document-comparison.md#bounded-preview-comparisons)
+uses the selected-preview readers for immutable revision pairs and compact Git
+subjects. The complete-preview APIs remain available for callers that need
+complete normalized documents. Library, application, desktop, and SDK
+qualification remain separate evidence.
 
 Run `npm run dev` and open `/preview/comparison.html` to inspect the initial
 task, program and parameter Inspector components, source-only and mixed changes,
