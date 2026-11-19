@@ -66,17 +66,21 @@ describe('native XML values across every preview attachment route', () => {
     for (const [path, text] of Object.entries(row.literalFiles)) expect(literal.readRaw(path)).toEqual(encode(text));
     // XML spellings alone cannot fabricate a typed change. Physical byte groups
     // are intentionally independent and include the regenerated manifest.
-    const comparison = compareExplodedPreviews(revision, literal);
+    const files = Object.keys(row.files).filter(path => path !== 'manifest.json' && path !== '.gitattributes')
+      .map(path => ({ path, status: 'modified' as const }));
+    const comparison = compareExplodedPreviews(revision, literal, files);
     const opaqueTarget = oracle.data!.targetIds.some(id => oracle.data!.encodedData.some(item => item.sourcePath === id));
-    expect(comparison.coverage.typed).toBe(opaqueTarget ? 'unavailable' : 'available');
-    if (opaqueTarget) {
-      expect(comparison.typed).toBeUndefined();
-      expect(comparison.coverage.limits).toContainEqual(expect.objectContaining({ code: 'OPAQUE_EXPORT_TARGET' }));
-    } else {
-      expect(comparison.typed!.summary.totalChanges).toBe(0);
-      expect(comparison.typed!.controllerInfo.changes).toEqual([]);
+    for (const subject of comparison.subjects) {
+      if (opaqueTarget) {
+        expect(subject.typed).toBeUndefined();
+        expect(subject.coverage.limits).toContainEqual(expect.objectContaining({ code: 'OPAQUE_EXPORT_TARGET' }));
+      } else if (subject.typed) {
+        expect(subject.typed.controllerInfo.changes).toEqual([]);
+        for (const records of [subject.typed.programs, subject.typed.tasks ?? [], subject.typed.tags,
+          subject.typed.dataTypes, subject.typed.aois, subject.typed.modules]) expect(records).toEqual([]);
+      }
+      expect(subject.routines).toEqual([]);
     }
-    expect(comparison.affectedRoutines).toEqual([]);
   });
 
   describe('XML whitespace in decorated atomic text', () => {

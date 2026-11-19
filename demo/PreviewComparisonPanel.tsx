@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildInlineDiffModel, compareExplodedPreviews, InlineDiffRung, openExplodedPreview } from '../src';
-import type { AffectedPreviewRoutine, ExplodedPreviewRevision, PreviewFileEvidence, PreviewFilePair } from '../src';
+import { buildInlineDiffModel, compareExplodedPreviews, diffPreviewFiles, InlineDiffRung, openExplodedPreview, StructuredTextComparison } from '../src';
+import type { AffectedPreviewRoutine, ExplodedPreviewRevision, PreviewFileEvidence, PreviewFilePair, RoutineEditComparison } from '../src';
 import { previewFolderSource } from './preview-folder';
 import { SourceFileComparison } from './SourceFileComparison';
-import { focusedPreviewFiles } from './preview-files';
+import { focusedPreviewFiles, folderPreviewFileChanges } from './preview-files';
 
 type Side = 'previous' | 'current';
 type Job = { generation: number; abort?: AbortController };
 interface Selection { name?: string; revision?: ExplodedPreviewRevision; loading: boolean; error?: string }
 const names = { previous: 'Previous', current: 'Current' };
+const fileButtonStyle = { maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' } as const;
 
 /** Pair inputs have independent jobs; leaving this panel invalidates both. */
 export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: ExplodedPreviewRevision, name: string) => void }) {
   const [sides, setSides] = useState<Record<Side, Selection>>({ previous: { loading: false }, current: { loading: false } });
   const jobs = useRef<Record<Side, Job>>({ previous: { generation: 0 }, current: { generation: 0 } });
   const [selectedRoutine, setSelectedRoutine] = useState<AffectedPreviewRoutine | null>(null);
+  const [selectedEdit, setSelectedEdit] = useState<{ routine: AffectedPreviewRoutine; edit: RoutineEditComparison } | null>(null);
   const [selectedFile, setSelectedFile] = useState<{ file: PreviewFilePair; previous?: ExplodedPreviewRevision; current?: ExplodedPreviewRevision } | null>(null);
   useEffect(() => () => {
     for (const side of ['previous', 'current'] as const) {
@@ -29,6 +31,7 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
     event.currentTarget.value = '';
     if (!files.length) return;
     setSelectedRoutine(null);
+    setSelectedEdit(null);
     setSelectedFile(null);
     const previous = jobs.current[side], job = { generation: previous.generation + 1, abort: new AbortController() };
     jobs.current[side] = job; previous.abort?.abort();
@@ -48,16 +51,30 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
   };
 
   const previous = sides.previous.revision, current = sides.current.revision;
-  const comparison = useMemo(() => previous && current ? compareExplodedPreviews(previous, current) : undefined, [previous, current]);
-  const affected = comparison?.affectedRoutines ?? [];
+  const bytes = useMemo(() => previous && current ? diffPreviewFiles(previous, current) : undefined, [previous, current]);
+  const comparison = useMemo(() => previous && current && bytes
+    ? compareExplodedPreviews(previous, current, folderPreviewFileChanges(bytes)) : undefined, [previous, current, bytes]);
+  const affected = comparison?.subjects.flatMap(subject => subject.routines) ?? [];
   const focused = affected.length === 1 ? affected[0] : selectedRoutine && affected.includes(selectedRoutine) ? selectedRoutine : null;
+  const edits = focused?.diff.editComparisons;
+  const edit = selectedEdit?.routine === focused && edits?.includes(selectedEdit.edit) ? selectedEdit.edit
+    : edits?.find(item => item.state === 'changed' && item.diff && item.diff.bodyComparison !== 'unavailable')
+      ?? edits?.find(item => item.state !== 'unavailable') ?? edits?.[0];
+  const bodyDiff = edits ? edit?.diff : focused?.diff;
+  const oldBody = edits ? edit?.previous : bodyDiff?.oldRoutine;
+  const newBody = edits ? edit?.current : bodyDiff?.newRoutine;
+  const bodyType = bodyDiff?.routineType ?? newBody?.type ?? oldBody?.type ?? focused?.diff.routineType;
+  const bodyUnavailable = focused?.diff.bodyComparison === 'unavailable' || bodyDiff?.bodyComparison === 'unavailable'
+    || !!edits && (!edit || edit.state === 'unavailable' || !oldBody && !newBody || edit.state === 'changed' && !bodyDiff);
   const rows = useMemo(() => {
-    if (!focused || focused.diff.bodyComparison === 'unavailable' || focused.diff.routineType !== 'RLL') return [];
-    const diff = focused.diff;
-    const alignment = diff.rungAlignment ?? (diff.kind === 'added' ? diff.newRoutine?.rungs.map(newRung => ({ oldRung: undefined, newRung }))
-      : diff.kind === 'removed' ? diff.oldRoutine?.rungs.map(oldRung => ({ oldRung, newRung: undefined })) : undefined) ?? [];
+    if (!focused || bodyUnavailable || bodyType !== 'RLL') return [];
+    // Once edit bodies are present, only that body's diff and retained rungs
+    // are valid. The full routine arrays combine different source bodies.
+    const alignment = bodyDiff?.rungAlignment ?? (bodyDiff?.kind === 'added' ? newBody?.rungs.map(newRung => ({ oldRung: undefined, newRung }))
+      : bodyDiff?.kind === 'removed' ? oldBody?.rungs.map(oldRung => ({ oldRung, newRung: undefined }))
+        : edit?.state === 'unchanged' ? oldBody?.rungs.map((oldRung, index) => ({ oldRung, newRung: newBody?.rungs[index] })) : undefined) ?? [];
     return alignment.map(pair => buildInlineDiffModel(pair));
-  }, [focused]);
+  }, [focused, bodyUnavailable, bodyType, bodyDiff, oldBody, newBody, edit]);
   const selected = focused?.current ?? focused?.previous;
   const focusedFiles = focusedPreviewFiles(comparison, focused ?? undefined);
   const selectFile = (path: string) => {
@@ -69,15 +86,17 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
       return bytes !== undefined ? { state: 'captured', sizeBytes: bytes.byteLength }
         : { state: entry ? 'unreadable' : 'unknown' };
     };
-    const file = [...(comparison?.projectFiles ?? []), ...(comparison?.metadataFiles ?? []), ...(comparison?.unavailable ?? [])].find(file => file.path === path)
+    const file = [...(bytes?.projectFiles ?? []), ...(bytes?.metadataFiles ?? []), ...(bytes?.unavailable ?? [])].find(file => file.path === path)
       ?? { path, previous: evidence(previous), current: evidence(current) };
     setSelectedFile({ file, previous, current });
   };
   const fileSelection = selectedFile?.previous === previous && selectedFile?.current === current ? selectedFile : null;
-  const total = (counts: { added: number; removed: number; modified: number }) => counts.added + counts.removed + counts.modified;
-  const controllerChanges = comparison?.typed?.controllerInfo.changes.length ?? 0;
-  return <section aria-label="Preview comparison" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 16 }}>
+  const changed = comparison?.subjects.some(subject => subject.state === 'changed');
+  const unavailable = comparison?.subjects.some(subject => subject.state === 'unavailable');
+  const controllerChanges = comparison?.subjects.some(subject => subject.typed?.controllerInfo.changes.length);
+  return <section aria-label="Preview comparison" style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', overflowWrap: 'anywhere', padding: 16 }}>
     <h2>Compare preview folders</h2>
+    <p>File subjects come from folder bytes in this bench. Applications supply captured Git file records.</p>
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
       {(['previous', 'current'] as const).map(side => <fieldset key={side} aria-label={`${names[side]} revision`} style={{ flex: 1, minWidth: 240 }}>
         <legend>{names[side]}</legend>
@@ -89,30 +108,31 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
         {sides[side].revision && <>
           <button disabled={!onBrowse || !sides[side].revision!.parseResult.success} onClick={() => onBrowse?.(sides[side].revision!, sides[side].name ?? names[side])}>Browse {side} revision</button>
           <details><summary>Readable originals</summary><ul>{sides[side].revision!.entries.filter(entry => entry.state === 'captured').map(entry =>
-            <li key={entry.path}><button onClick={() => selectFile(entry.path)}>{entry.path}</button></li>)}</ul></details>
+            <li key={entry.path}><button style={fileButtonStyle} onClick={() => selectFile(entry.path)}>{entry.path}</button></li>)}</ul></details>
         </>}
       </fieldset>)}
     </div>
     <section aria-label="Supported project summary">
       <h3>Supported project changes</h3>
-      {!comparison ? <p>Select both revision folders.</p> : !comparison.typed ? <p>Supported comparison is unavailable.</p>
-        : comparison.typed.summary.totalChanges === 0 && !controllerChanges ? <p>No supported logic changes</p>
-          : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>{summaryKinds.map(kind => {
-            const count = total(comparison.typed!.summary[kind]);
-            return count ? <p key={kind}>{namesForSummary[kind]} changed: {count}</p> : null;
-          })}{controllerChanges > 0 && <p>Controller properties changed: {controllerChanges}</p>}</div>}
+      {!comparison ? <p>Select both revision folders.</p> : <>
+        {unavailable && <p>Some file comparisons are unavailable. Inspect their readable originals.</p>}
+        {changed ? <p>Supported project changes are available in the selected file subjects.</p>
+          : unavailable ? <p>Supported changes cannot be established for unavailable files.</p>
+            : <p>No supported logic changes</p>}
+        {controllerChanges && <p>Controller properties changed.</p>}
+      </>}
       {comparison && <p>Comparison covers supported fields. It does not establish whole-project equivalence or Studio importability.</p>}
     </section>
     {comparison && <>
       {([
-        ['Original project files', comparison.projectFiles],
-        ['Packaging metadata', comparison.metadataFiles],
-        ['Unavailable evidence', comparison.unavailable],
+        ['Original project files', comparison.subjects.map(subject => ({ path: subject.file.path, kind: subject.file.status, previous: subject.previous.evidence, current: subject.current.evidence }))],
+        ['Packaging metadata', comparison.metadataFiles.map(record => ({ path: record.path, kind: record.status }))],
+        ['Unavailable evidence', bytes?.unavailable ?? []],
       ] as const).map(([label, files]) => <section key={label} aria-label={label}>
         <h3>{label}</h3>
         {files.length ? <ul>{files.map(file => <li key={file.path}>
-          <button onClick={() => selectFile(file.path)}>{file.path}</button>{'kind' in file && <> — {file.kind}</>}
-          {'kind' in file && <span> ({file.previous.state} → {file.current.state})</span>}
+          <button style={fileButtonStyle} onClick={() => selectFile(file.path)}>{file.path}</button>{'kind' in file && <> — {file.kind}</>}
+          {'previous' in file && <span> ({file.previous.state} → {file.current.state})</span>}
         </li>)}</ul> : <p>{label === 'Unavailable evidence' ? 'No unavailable file evidence.' : 'No file changes in this group.'}</p>}
       </section>)}
       <section aria-label="Revision diagnostics"><h3>Revision diagnostics</h3>
@@ -130,14 +150,27 @@ export function PreviewComparisonPanel({ onBrowse }: { onBrowse?: (revision: Exp
       <h3>{ownerNames[selected.owner.kind]} {selected.owner.data.name} / {selected.routine.data.name}</h3>
       <p>Previous instructions are red; current instructions are green. Unchanged rungs retain surrounding context.</p>
       {focusedFiles.length > 0 && <nav aria-label="Focused original files">{focusedFiles.map(file =>
-        <button key={file.path} onClick={() => selectFile(file.path)}>{file.path}</button>)}</nav>}
-      {focused.diff.bodyComparison === 'unavailable' ? <p>Routine body comparison is unavailable.</p>
-        : rows.length ? <div style={{ overflowX: 'auto' }}>{rows.map((model, index) => <InlineDiffRung key={index} model={model}
-          instructionContext={current?.parseResult.context ?? previous?.parseResult.context} />)}</div>
-          : <p>Ladder visualization is unavailable for this routine.</p>}
+        <button key={file.file.path} style={fileButtonStyle} onClick={() => selectFile(file.file.path)}>{file.file.path}</button>)}</nav>}
+      {edits && edits.length > 0 && <label>Edit body{' '}
+        <select aria-label="Edit body" value={edits.indexOf(edit!)} onChange={event => setSelectedEdit({ routine: focused, edit: edits[Number(event.currentTarget.value)] })}>
+          {edits.map((item, index) => <option key={index} value={index}>{editLabel(item)} — {item.state}</option>)}
+        </select>
+      </label>}
+      {bodyUnavailable ? <p>Routine body comparison is unavailable. Inspect the original files.</p>
+        : bodyType === 'ST' ? <StructuredTextComparison previous={oldBody?.stContent} current={newBody?.stContent} />
+          : rows.length ? <div style={{ overflowX: 'auto' }}>{rows.map((model, index) => <InlineDiffRung key={index} model={model}
+            instructionContext={newBody ? current?.parseResult.context : previous?.parseResult.context} />)}</div>
+            : bodyType === 'RLL' && (oldBody || newBody) ? <p>{edits ? 'This edit body has no ladder rungs.' : 'This routine has no ladder rungs.'}</p>
+              : <p>Ladder visualization is unavailable for this routine.</p>}
+
     </section>}
   </section>;
 }
-const namesForSummary = { programs: 'Programs', parameters: 'Parameters', tasks: 'Tasks', routines: 'Routines', rungs: 'Rungs', tags: 'Tags', dataTypes: 'Data types', aois: 'Add-on instructions', modules: 'Modules' };
-const summaryKinds = Object.keys(namesForSummary) as Array<keyof typeof namesForSummary>;
 const ownerNames = { program: 'Program', aoi: 'AOI' };
+
+function editLabel(edit: RoutineEditComparison) {
+  if (edit.onlineEditType === undefined) return 'Unmarked';
+  if (edit.onlineEditType === '') return 'Empty label';
+  // Keep named labels distinct even if a vendor uses one of our absence labels.
+  return ['Unmarked', 'Empty label'].includes(edit.onlineEditType) ? JSON.stringify(edit.onlineEditType) : edit.onlineEditType;
+}

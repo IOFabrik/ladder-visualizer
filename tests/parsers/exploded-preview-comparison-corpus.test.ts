@@ -24,7 +24,11 @@ async function openPair(id: string) {
   const previous = await api.openExplodedPreview(supplier(previousFiles)), current = await api.openExplodedPreview(supplier(currentFiles));
   const nativeText = (side: string) => readFileSync(new URL(row.oracles?.[side] ?? `oracles/${id}.${side}.L5X`, fixture), 'utf8');
   const oracle = api.diffDocuments({ state: 'present', source: nativeText('previous') }, { state: 'present', source: nativeText('current') });
-  return { project: id, row, previous, current, previousFiles, currentFiles, oracle, comparison: api.compareExplodedPreviews(previous, current) };
+  const records: api.GitPreviewFileChange[] = [
+    ...row.expected.projectFiles.map((path: string) => ({ path, status: 'modified' as const })),
+    ...row.expected.metadataFiles.map((path: string) => ({ path, status: 'modified' as const })),
+  ];
+  return { project: id, row, previous, current, previousFiles, currentFiles, oracle, comparison: api.compareExplodedPreviews(previous, current, records) };
 }
 function pack(payloads: Record<string, string>) {
   const files = bytes(payloads), options = 'RSLogix5000Content/export-options.yaml';
@@ -35,14 +39,16 @@ function pack(payloads: Record<string, string>) {
 }
 
 describe('ordinary two-native comparison corpus contracts', () => {
-  it('captures existing public controller-description behavior despite legacy totalChanges zero', async () => {
+  it('retains the independently expected controller-description edit in its physical subject', async () => {
     const options = 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n';
     const make = (description: string) => pack({ 'RSLogix5000Content/export-options.yaml': options,
       'RSLogix5000Content/RSLogix5000Content.xml': `<RSLogix5000Content TargetType="Controller" TargetName="C"><Controller Name="C"><Description>${description}</Description></Controller></RSLogix5000Content>` });
-    const result = api.compareExplodedPreviews(await api.openExplodedPreview(supplier(make('Before'))), await api.openExplodedPreview(supplier(make('After'))));
-    expect(result.typed?.controllerInfo.changes).toEqual([{ property: 'description', oldValue: 'Before', newValue: 'After' }]);
-    expect(result.typed?.summary.totalChanges).toBe(0);
-    expect(result.projectFiles.map(file => file.path)).toEqual(['RSLogix5000Content/RSLogix5000Content.xml']);
+    const result = api.compareExplodedPreviews(await api.openExplodedPreview(supplier(make('Before'))), await api.openExplodedPreview(supplier(make('After'))), [
+      { path: 'RSLogix5000Content/RSLogix5000Content.xml', status: 'modified' }, { path: 'manifest.json', status: 'modified' },
+    ]);
+    expect(result.subjects[0].typed?.controllerInfo.changes).toEqual([{ property: 'description', oldValue: 'Before', newValue: 'After' }]);
+    expect(result.subjects[0].state).toBe('changed');
+    expect(result.subjects.map(subject => subject.file.path)).toEqual(['RSLogix5000Content/RSLogix5000Content.xml']);
     expect(result.metadataFiles.map(file => file.path)).toEqual(['manifest.json']);
   });
 
@@ -52,11 +58,10 @@ describe('ordinary two-native comparison corpus contracts', () => {
       const report = assertPreviewComparisonParity({ ...pair, expected: pair.row.expected });
       expect(report.equal).toBe(true);
       expect(report.digest).toMatch(/^[a-f0-9]{64}$/);
-      expect(pair.comparison.projectFiles.map(file => file.path)).toEqual(pair.row.expected.projectFiles);
+      expect(pair.comparison.subjects.map(subject => subject.file.path)).toEqual(pair.row.expected.projectFiles);
       expect(pair.comparison.metadataFiles.map(file => file.path)).toEqual(pair.row.expected.metadataFiles);
       if (id === 'controller-description') {
-        expect(pair.comparison.typed!.controllerInfo.changes).toHaveLength(1);
-        expect(pair.comparison.typed!.summary.totalChanges).toBe(0);
+        expect(pair.comparison.subjects[0].typed!.controllerInfo.changes).toEqual([{ property: 'description', oldValue: 'Authored controller before', newValue: 'Authored controller after' }]);
       }
     });
 
@@ -66,29 +71,28 @@ describe('ordinary two-native comparison corpus contracts', () => {
     const source = (pair.oracle.oldRevision as any).source;
     const oracle = api.diffDocuments({ state: 'present', source }, { state: 'present', source });
     for (const current of [pair.previous, shuffled]) {
-      const comparison = api.compareExplodedPreviews(pair.previous, current);
+      const comparison = api.compareExplodedPreviews(pair.previous, current, []);
       expect(assertPreviewComparisonParity({ ...pair, current, currentFiles: pair.previousFiles, oracle, comparison, project: 'self' }).equal).toBe(true);
-      expect(comparison.typed!.controllerInfo.changes).toEqual([]);
-      expect(comparison.typed!.summary.totalChanges).toBe(0);
-      expect(comparison.projectFiles).toEqual([]); expect(comparison.metadataFiles).toEqual([]);
+      expect(comparison.subjects).toEqual([]); expect(comparison.metadataFiles).toEqual([]);
     }
   });
 
-  it.each(['typed field', 'typed summary', 'coverage complete', 'coverage path', 'coverage multiplicity', 'wrong byte group', 'missing manifest', 'wrong source status'])
+  it.each(['typed field', 'unexpected typed program', 'coverage complete', 'coverage path', 'coverage multiplicity', 'wrong byte group', 'missing manifest', 'wrong source status'])
     ('rejects %s drift with project/field evidence', async mode => {
       const { assertPreviewComparisonParity } = await harness(), pair = await openPair('controller-description');
-      const comparison: any = { ...pair.comparison };
-      if (mode === 'typed field') comparison.typed = { ...comparison.typed, controllerInfo: { changes: comparison.typed.controllerInfo.changes.map((row: any) => ({ ...row, newValue: 'wrong' })) } };
-      if (mode === 'typed summary') comparison.typed = { ...comparison.typed, summary: { ...comparison.typed.summary, totalChanges: 1 } };
+      const subject: any = { ...pair.comparison.subjects[0] };
+      const comparison: any = { ...pair.comparison, subjects: [subject] };
+      if (mode === 'typed field') subject.typed = { ...subject.typed, controllerInfo: { changes: subject.typed.controllerInfo.changes.map((row: any) => ({ ...row, newValue: 'wrong' })) } };
+      if (mode === 'unexpected typed program') subject.typed = { ...subject.typed, programs: [{ name: 'UnchangedContext' }] };
       if (mode.startsWith('coverage')) {
-        comparison.coverage = structuredClone(comparison.coverage);
-        if (mode === 'coverage complete') comparison.coverage.complete = true;
-        if (mode === 'coverage path') comparison.coverage.limits[0].sourcePath = '/wrong';
-        if (mode === 'coverage multiplicity') comparison.coverage.limits.push(structuredClone(comparison.coverage.limits[0]));
+        subject.coverage = structuredClone(subject.coverage);
+        if (mode === 'coverage complete') subject.coverage.complete = true;
+        if (mode === 'coverage path') subject.coverage.limits[0].sourcePath = '/wrong';
+        if (mode === 'coverage multiplicity') subject.coverage.limits.push(structuredClone(subject.coverage.limits[0]));
       }
-      if (mode === 'wrong byte group') { comparison.projectFiles = []; comparison.metadataFiles = [...comparison.metadataFiles, ...pair.comparison.projectFiles]; }
+      if (mode === 'wrong byte group') { comparison.subjects = []; comparison.metadataFiles = [...comparison.metadataFiles, subject.file]; }
       if (mode === 'missing manifest') comparison.metadataFiles = [];
-      if (mode === 'wrong source status') comparison.source = { ...comparison.source, status: 'identical' };
+      if (mode === 'wrong source status') subject.source = { ...subject.source, status: 'identical' };
       expect(() => assertPreviewComparisonParity({ ...pair, comparison, project: 'negative-comparison' })).toThrow(/negative-comparison.*\//s);
     });
 
@@ -138,7 +142,7 @@ describe('ordinary two-native comparison corpus contracts', () => {
   it('compares frozen coverage without mutating either original object or its limits', async () => {
     const { assertPreviewComparisonParity } = await harness(), pair = await openPair('controller-description');
     Object.freeze(pair.oracle.coverage); Object.freeze(pair.oracle.coverage.limits);
-    Object.freeze(pair.comparison.coverage); Object.freeze(pair.comparison.coverage.limits);
+    Object.freeze(pair.comparison.subjects[0].coverage); Object.freeze(pair.comparison.subjects[0].coverage.limits);
     const before = Object.getOwnPropertyDescriptors(pair.oracle.coverage), limits = Object.getOwnPropertyDescriptors(pair.oracle.coverage.limits);
     expect(assertPreviewComparisonParity(pair).equal).toBe(true);
     expect(Object.getOwnPropertyDescriptors(pair.oracle.coverage)).toEqual(before);
@@ -156,24 +160,25 @@ describe('ordinary two-native comparison corpus contracts', () => {
 
   it('does not skip a limits transformation when enclosing coverage identities are shared', async () => {
     const { assertPreviewComparisonParity } = await harness(), pair = await openPair('controller-description');
-    const comparison = { ...pair.comparison, coverage: pair.oracle.coverage };
+    const comparison = { ...pair.comparison, subjects: [{ ...pair.comparison.subjects[0], coverage: pair.oracle.coverage }] };
     expect(() => assertPreviewComparisonParity({ ...pair, comparison, project: 'shared-coverage' })).toThrow(/shared-coverage.*\/coverage/s);
   });
 
   it('preserves the existing private symbol boundary for typed models', async () => {
     const { assertPreviewComparisonParity } = await harness(), pair = await openPair('rll-contact');
-    Object.defineProperty(pair.comparison.affectedRoutines[0].current!.routine.data, Symbol('private-parser-origin'), { value: 'physical-only' });
+    Object.defineProperty(pair.comparison.subjects[0].routines[0].current!.routine.data, Symbol('private-parser-origin'), { value: 'physical-only' });
     expect(assertPreviewComparisonParity(pair).equal).toBe(true);
   });
 
   it.each(['wrong owner', 'cloned wrapper', 'missing affected', 'wrong XML location', 'wrong ST optional shape'])('rejects %s in affected-routine/source evidence', async mode => {
     const { assertPreviewComparisonParity } = await harness(), pair = await openPair(mode === 'wrong ST optional shape' ? 'st-sidecar' : 'rll-contact');
-    const comparison: any = { ...pair.comparison, affectedRoutines: [...pair.comparison.affectedRoutines] };
-    expect(comparison.affectedRoutines).toHaveLength(1);
-    const focus = comparison.affectedRoutines[0];
-    if (mode === 'wrong owner') comparison.affectedRoutines[0] = { ...focus, current: { ...focus.current, owner: { ...focus.current.owner, id: '/wrong-owner' } } };
-    if (mode === 'cloned wrapper') comparison.affectedRoutines[0] = { ...focus, current: { ...focus.current, routine: { ...focus.current.routine } } };
-    if (mode === 'missing affected') comparison.affectedRoutines = [];
+    const subject: any = { ...pair.comparison.subjects[0], routines: [...pair.comparison.subjects[0].routines] };
+    const comparison: any = { ...pair.comparison, subjects: [subject] };
+    expect(subject.routines).toHaveLength(1);
+    const focus = subject.routines[0];
+    if (mode === 'wrong owner') subject.routines[0] = { ...focus, current: { ...focus.current, owner: { ...focus.current.owner, id: '/wrong-owner' } } };
+    if (mode === 'cloned wrapper') subject.routines[0] = { ...focus, current: { ...focus.current, routine: { ...focus.current.routine } } };
+    if (mode === 'missing affected') subject.routines = [];
     let current: any = pair.current;
     if (mode === 'wrong XML location' || mode === 'wrong ST optional shape') current = { ...pair.current, resolveSource(query: any) {
       const locations = pair.current.resolveSource(query);
@@ -186,10 +191,10 @@ describe('ordinary two-native comparison corpus contracts', () => {
 
   it('rejects corrupted SFC models embedded in the retained typed delta', async () => {
     const { assertPreviewComparisonParity } = await harness(), pair = await openPair('sfc-header');
-    const typed: any = pair.comparison.typed, program = typed.programs[0], diff = program.routineDiffs[0];
+    const typed: any = pair.comparison.subjects[0].typed, program = typed.programs[0], diff = program.routineDiffs[0];
     const newRoutine = { ...diff.newRoutine, rawSource: { ...diff.newRoutine.rawSource, startOffset: diff.newRoutine.rawSource.startOffset + 1 } };
-    const comparison: any = { ...pair.comparison, typed: { ...typed, programs: [{ ...program,
-      newProgram: { ...program.newProgram, routines: program.newProgram.routines.map((routine: any) => routine === diff.newRoutine ? newRoutine : routine) } }] } };
+    const comparison: any = { ...pair.comparison, subjects: [{ ...pair.comparison.subjects[0], typed: { ...typed, programs: [{ ...program,
+      newProgram: { ...program.newProgram, routines: program.newProgram.routines.map((routine: any) => routine === diff.newRoutine ? newRoutine : routine) } }] } }] };
     expect(() => assertPreviewComparisonParity({ ...pair, comparison, project: 'retained-sfc' })).toThrow(/retained-sfc.*\//s);
   });
 
@@ -202,13 +207,13 @@ describe('ordinary two-native comparison corpus contracts', () => {
     expect(wrong.status).toBe(1); expect(wrong.stderr).toMatch(/samples: expected a91dbe8/);
   });
 
-  it('computes independent added/removed/modified byte pairs with only three metadata paths', async () => {
+  it('computes independent added/removed/modified byte pairs with only manifest and attributes as metadata', async () => {
     const { expectedByteChanges } = await harness();
     const old = { 'manifest.json': encode('old'), '.gitattributes': encode('same'), 'RSLogix5000Content/export-options.yaml': encode('old'), 'RSLogix5000Content/Old.xml': encode('removed'), 'RSLogix5000Content/Controller.xml': encode('old') };
     const next = { 'manifest.json': encode('new'), '.gitattributes': encode('same'), 'RSLogix5000Content/export-options.yaml': encode('new'), 'RSLogix5000Content/New.xml': encode('added'), 'RSLogix5000Content/Controller.xml': encode('new') };
     const result = expectedByteChanges(old, next);
-    expect(result.projectFiles.map((row: any) => [row.path, row.kind])).toEqual([['RSLogix5000Content/Controller.xml', 'modified'], ['RSLogix5000Content/New.xml', 'added'], ['RSLogix5000Content/Old.xml', 'removed']]);
-    expect(result.metadataFiles.map((row: any) => row.path)).toEqual(['RSLogix5000Content/export-options.yaml', 'manifest.json']);
+    expect(result.projectFiles.map((row: any) => [row.path, row.kind])).toEqual([['RSLogix5000Content/Controller.xml', 'modified'], ['RSLogix5000Content/New.xml', 'added'], ['RSLogix5000Content/Old.xml', 'removed'], ['RSLogix5000Content/export-options.yaml', 'modified']]);
+    expect(result.metadataFiles.map((row: any) => row.path)).toEqual(['manifest.json']);
     expect(result.projectFiles[1].previous).toEqual({ state: 'absent' });
     expect(result.projectFiles[2].current).toEqual({ state: 'absent' });
   });
@@ -231,8 +236,11 @@ describe('ordinary two-native comparison corpus contracts', () => {
     expect(opened.integrity.status).toBe('valid'); expect(opened.parseResult.success).toBe(true);
     expect(pair.previousFiles).toEqual(before);
     for (const path of Object.keys(before)) expect(revision[path]).not.toBe(pair.previousFiles[path]);
-    const result = api.compareExplodedPreviews(pair.previous, opened);
-    expect(result.typed!.controllerInfo.changes).toHaveLength(1); expect(result.typed!.summary.totalChanges).toBe(0);
+    const result = api.compareExplodedPreviews(pair.previous, opened, [
+      { path: 'RSLogix5000Content/RSLogix5000Content.xml', status: 'modified' }, { path: 'manifest.json', status: 'modified' },
+    ]);
+    expect(result.subjects[0].typed!.controllerInfo.changes).toEqual([{ property: 'description', oldValue: 'Authored controller before', newValue: 'Comparison corpus authored controller description revision.' }]);
+    expect(result.subjects[0].state).toBe('changed');
     const directory = mkdtempSync(join(tmpdir(), 'independent-preview-pair-'));
     try {
       const input = join(directory, 'input'), output = join(directory, 'copy'); mkdirSync(input);

@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { diffControllers, parseString } from '../../src';
@@ -15,23 +16,30 @@ function compare(before: string, after: string) {
 }
 
 describe('program local-tag comparison through the public API', () => {
-  it.each(['33', '34', '35'])('matches duplicate v%s local names one-to-one', (version) => {
+  it.each(['33', '34', '35'])('retains unresolved duplicate v%s local names without guessing edits', (version) => {
     const first = '<LocalTag Name="X" DataType="DINT" />';
     const second = '<LocalTag Name="X" DataType="BOOL" />';
     const source = (locals: string) => fixture(version).replace(/<LocalTags>[\s\S]*?<\/LocalTags>/,
       `<LocalTags>${locals}</LocalTags>`);
     const original = source(first + second);
-    expect(compare(original, original).summary.totalChanges).toBe(0);
-    expect(compare(original, source(second + first)).summary.totalChanges).toBe(0);
-    expect(compare(original, source(second)).summary.tags).toEqual({ added: 0, removed: 1, modified: 0 });
-    expect(compare(source(second), original).summary.tags).toEqual({ added: 1, removed: 0, modified: 0 });
+    expectNoTypedChanges(compare(original, original));
+    expectNoTypedChanges(compare(original, source(second + first)));
+    expect(compare(original, source(second)).programs[0].localTagDiffs).toMatchObject([{ name: 'X', kind: 'removed', oldTag: { dataType: 'DINT' } }]);
+    expect(compare(source(second), original).programs[0].localTagDiffs).toMatchObject([{ name: 'X', kind: 'added', newTag: { dataType: 'DINT' } }]);
     const changed = compare(original, source('<LocalTag Name="X" DataType="REAL" />' + first));
-    expect(changed.summary.tags).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(changed.programs[0].localTagDiffs?.[0]).toMatchObject({
-      oldTag: { dataType: 'BOOL' }, newTag: { dataType: 'REAL' },
-    });
-    expect(compare(source(first + first), source(first)).summary.tags.removed).toBe(1);
-    expect(compare(source(first), source(first + first)).summary.tags.added).toBe(1);
+
+    expect(changed.programs).toEqual([]);
+    expect(changed.correspondence).toMatchObject([{
+      collection: 'localTags', owner: { kind: 'program', name: 'ProgramLocals' }, key: 'X', reason: 'duplicate-key',
+      oldItems: [{ dataType: 'BOOL' }], newItems: [{ dataType: 'REAL' }],
+    }]);
+    const fewer = compare(source(first + first), source(first)), more = compare(source(first), source(first + first));
+    expect(fewer.programs).toEqual([]);
+    expect(fewer.correspondence![0].oldItems).toHaveLength(2);
+    expect(fewer.correspondence![0].newItems).toHaveLength(1);
+    expect(more.programs).toEqual([]);
+    expect(more.correspondence![0].oldItems).toHaveLength(1);
+    expect(more.correspondence![0].newItems).toHaveLength(2);
   });
 
   it.each(['33', '34', '35'])('ignores v%s local default attribute order and detects value edits', (version) => {
@@ -40,15 +48,14 @@ describe('program local-tag comparison through the public API', () => {
     const reordered = source.replace('EnableIn="1" In="1.0"', 'In="1.0" EnableIn="1"');
     const diff = compare(source, reordered);
     expect(diff.programs).toEqual([]);
-    expect(diff.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diff);
     const edited = compare(source, reordered.replace('In="1.0"', 'In="2.0"'));
     expect(edited.programs[0].localTagDiffs?.[0].propertyChanges).toContainEqual(
       expect.objectContaining({ property: 'defaultData' }),
     );
-    expect(edited.summary.tags.modified).toBe(1);
   });
 
-  it.each(['33', '34', '35'])('reports v%s local default edits and summary counts', (version) => {
+  it.each(['33', '34', '35'])('reports v%s local default edits with original declarations', (version) => {
     const source = fixture(version);
     const changed = source.replace('Value="7"', 'Value="8"').replace('<![CDATA[7]]>', '<![CDATA[8]]>');
     const diff = compare(source, changed);
@@ -62,9 +69,6 @@ describe('program local-tag comparison through the public API', () => {
         ]),
       }],
     }]);
-    expect(diff.summary.tags).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(diff.summary.programs).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(diff.summary.totalChanges).toBe(2);
   });
 
   it('reports local additions and removals independently of ordinary tags', () => {
@@ -77,7 +81,6 @@ describe('program local-tag comparison through the public API', () => {
       { name: 'NewLocal', kind: 'added', newTag: { dataType: 'BOOL' } },
       { name: 'Buffer', kind: 'removed', oldTag: { dimensions: [2, 3] } },
     ]);
-    expect(diff.summary.tags).toEqual({ added: 1, removed: 1, modified: 0 });
   });
 
   it.each([
@@ -98,7 +101,6 @@ describe('program local-tag comparison through the public API', () => {
     expect(diff.programs[0].localTagDiffs?.[0].propertyChanges).toContainEqual(
       expect.objectContaining({ property }),
     );
-    expect(diff.summary.tags.modified).toBe(1);
   });
 
   it('detects alternate default representation edits without a scalar change', () => {
@@ -117,7 +119,6 @@ describe('program local-tag comparison through the public API', () => {
     const diff = compare(source, changed);
     expect(diff.programs[0].tagDiffs).toMatchObject([{ name: 'Hidden', kind: 'modified' }]);
     expect(diff.programs[0].localTagDiffs).toMatchObject([{ name: 'Hidden', kind: 'modified' }]);
-    expect(diff.summary.tags.modified).toBe(2);
   });
 
   it('includes locals when entire programs are added or removed', () => {
@@ -134,14 +135,12 @@ describe('program local-tag comparison through the public API', () => {
     expect(removed.programs[0].localTagDiffs).toMatchObject([
       { name: 'Hidden', kind: 'removed' }, { name: 'Buffer', kind: 'removed' },
     ]);
-    expect(added.summary.tags).toEqual({ added: 2, removed: 0, modified: 0 });
-    expect(removed.summary.tags).toEqual({ added: 0, removed: 2, modified: 0 });
   });
 
   it('reports no changes for identical or reordered local declarations', () => {
     const source = fixture();
-    expect(compare(source, source).summary.totalChanges).toBe(0);
+    expectNoTypedChanges(compare(source, source));
     const reordered = source.replace(/(<LocalTag Name="Hidden"[\s\S]*?<\/LocalTag>)\s*(<LocalTag Name="Buffer"[^>]*\/>)/, '$2$1');
-    expect(compare(source, reordered).summary.totalChanges).toBe(0);
+    expectNoTypedChanges(compare(source, reordered));
   });
 });

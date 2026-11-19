@@ -18,19 +18,22 @@ describe('matchByKey', () => {
     expect(valuesEqual(older[0], newer[1])).toBe(false);
   });
 
-  it('preserves multiplicity and new order while reserving exact duplicate matches', () => {
+  it('preserves multiplicity and leaves edited duplicate residuals uncertain', () => {
     const oldItems = [{ name: 'X', value: 1 }, { name: 'Y', value: 9 }, { name: 'X', value: 2 }];
     const newItems = [{ name: 'X', value: 3 }, { name: 'Y', value: 9 }, { name: 'X', value: 1 }];
     expect(matchByKey(oldItems, newItems, (item) => item.name)).toEqual({
       added: [], removed: [], matched: [
-        { oldItem: oldItems[2], newItem: newItems[0] },
         { oldItem: oldItems[1], newItem: newItems[1] },
         { oldItem: oldItems[0], newItem: newItems[2] },
-      ],
+      ], uncertain: [{ key: 'X', reason: 'duplicate-key', oldItems: [oldItems[2]], newItems: [newItems[0]] }],
     });
     const repeated = { name: 'X', value: 1 };
-    expect(matchByKey([repeated, repeated], [repeated], (item) => item.name).removed).toEqual([repeated]);
-    expect(matchByKey([repeated], [repeated, repeated], (item) => item.name).added).toEqual([repeated]);
+    const fewer = matchByKey([repeated, repeated], [repeated], (item) => item.name);
+    expect(fewer.removed).toEqual([]);
+    expect(fewer.uncertain).toEqual([{ key: 'X', reason: 'duplicate-key', oldItems: [repeated, repeated], newItems: [repeated] }]);
+    const more = matchByKey([repeated], [repeated, repeated], (item) => item.name);
+    expect(more.added).toEqual([]);
+    expect(more.uncertain).toEqual([{ key: 'X', reason: 'duplicate-key', oldItems: [repeated], newItems: [repeated, repeated] }]);
   });
 
   it('should identify added items', () => {

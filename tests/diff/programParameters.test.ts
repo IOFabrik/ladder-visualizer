@@ -29,10 +29,6 @@ describe('program parameter comparison', () => {
       { name: 'Target', kind: 'added', newParameter: after },
       { name: 'Setpoint', kind: 'removed', oldParameter: before },
     ]);
-    expect(diff.summary.parameters).toEqual({ added: 1, removed: 1, modified: 0 });
-    expect(diff.summary.programs).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(diff.summary.tags).toEqual({ added: 0, removed: 0, modified: 0 });
-    expect(diff.summary.totalChanges).toBe(3);
   });
 
   it('matches parameters only within their owning program', () => {
@@ -41,10 +37,9 @@ describe('program parameter comparison', () => {
     const diff = diffControllers(controller(before), controller(after));
     expect(diff.programs.map((item) => [item.name, item.parameterDiffs?.[0].kind]))
       .toEqual([['Main', 'removed'], ['Other', 'added']]);
-    expect(diff.summary.parameters).toEqual({ added: 1, removed: 1, modified: 0 });
   });
 
-  it('counts a changed parameter once and retains every changed field and revision', () => {
+  it('retains every changed field and revision in one parameter record', () => {
     const before = parameter('Value', { defaultData: { format: 'L5K', text: '7', values: [] } });
     const after = parameter('Value', { dataType: 'REAL', required: false,
       defaultData: { format: 'L5K', text: '9', values: [] } });
@@ -58,7 +53,6 @@ describe('program parameter comparison', () => {
         { property: 'defaultData', oldValue: before.defaultData, newValue: after.defaultData },
       ],
     }]);
-    expect(diff.summary.parameters).toEqual({ added: 0, removed: 0, modified: 1 });
   });
 
   it.each([
@@ -77,23 +71,22 @@ describe('program parameter comparison', () => {
     expect(diff.programs[0].parameterDiffs?.[0].propertyChanges).toEqual([
       { property, oldValue, newValue },
     ]);
-    expect(diff.summary.parameters.modified).toBe(1);
   });
 
-  it('reserves unchanged duplicate declarations before matching edited duplicates', () => {
+  it('reserves unique unchanged declarations and retains edited duplicates as uncertain', () => {
     const first = parameter('Value', { dataType: 'DINT' });
     const second = parameter('Value', { dataType: 'BOOL' });
     const changed = parameter('Value', { dataType: 'REAL' });
     const original = controller([program({ parameters: [first, second] })]);
-    expect(diffControllers(original, controller([program({ parameters: [second, first] })]))
-      .summary.parameters).toEqual({ added: 0, removed: 0, modified: 0 });
+    expect(diffControllers(original, controller([program({ parameters: [second, first] })])).programs).toEqual([]);
     const diff = diffControllers(original, controller([program({ parameters: [changed, first] })]));
-    expect(diff.programs[0].parameterDiffs?.[0]).toMatchObject({ oldParameter: second, newParameter: changed });
-    expect(diff.summary.parameters).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(diffControllers(original, controller([program({ parameters: [first] })]))
-      .summary.parameters.removed).toBe(1);
-    expect(diffControllers(controller([program({ parameters: [first] })]), original)
-      .summary.parameters.added).toBe(1);
+    expect(diff.programs).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'parameters', owner: { kind: 'program', name: 'Main' },
+      key: 'Value', reason: 'duplicate-key', oldItems: [second], newItems: [changed] }]);
+    expect(diffControllers(original, controller([program({ parameters: [first] })])).programs[0].parameterDiffs)
+      .toEqual([{ name: 'Value', kind: 'removed', oldParameter: second }]);
+    expect(diffControllers(controller([program({ parameters: [first] })]), original).programs[0].parameterDiffs)
+      .toEqual([{ name: 'Value', kind: 'added', newParameter: second }]);
   });
 
   it('includes parameter details and program snapshots when a program is added or removed', () => {
@@ -104,8 +97,6 @@ describe('program parameter comparison', () => {
       parameterDiffs: [{ kind: 'added', newParameter: value.parameters[0] }] });
     expect(removed.programs[0]).toMatchObject({ oldProgram: value,
       parameterDiffs: [{ kind: 'removed', oldParameter: value.parameters[0] }] });
-    expect(added.summary.parameters.added).toBe(1);
-    expect(removed.summary.parameters.removed).toBe(1);
   });
 
   it('keeps same-name parameters, local declarations and ordinary tags separate', () => {
@@ -121,8 +112,6 @@ describe('program parameter comparison', () => {
     expect(diff.programs[0].parameterDiffs).toHaveLength(1);
     expect(diff.programs[0].tagDiffs).toEqual([]);
     expect(diff.programs[0].localTagDiffs).toBeUndefined();
-    expect(diff.summary.parameters.modified).toBe(1);
-    expect(diff.summary.tags.modified).toBe(0);
   });
 
   it('compares structured defaults without treating object-key order as a change', () => {
@@ -142,7 +131,7 @@ describe('program parameter comparison', () => {
     ] };
     const changed = diffControllers(controller([program({ parameters: [before] })]),
       controller([program({ parameters: [after] })]));
-    expect(changed.summary.parameters.modified).toBe(1);
+
     expect(changed.programs[0].parameterDiffs?.[0].propertyChanges).toEqual([
       { property: 'defaultData', oldValue: before.defaultData, newValue: after.defaultData },
     ]);
@@ -157,13 +146,15 @@ describe('program parameter comparison', () => {
     const renamed = structuredClone(result.data!);
     renamed.programs[0].parameters[0].name += 'Renamed';
     const renameDiff = diffControllers(result.data!, renamed);
-    expect(renameDiff.summary.parameters).toEqual({ added: 1, removed: 1, modified: 0 });
+    expect(renameDiff.programs[0].parameterDiffs).toEqual([
+      { name: value.name + 'Renamed', kind: 'added', newParameter: renamed.programs[0].parameters[0] },
+      { name: value.name, kind: 'removed', oldParameter: value },
+    ]);
     const changed = structuredClone(result.data!);
     changed.programs[0].parameters[0].defaultData = { format: 'L5K', text: '99', values: [] };
     const diff = diffControllers(result.data!, changed);
     expect(diff.programs[0].parameterDiffs?.[0]).toMatchObject({ oldParameter: value,
       propertyChanges: [expect.objectContaining({ property: 'defaultData' })] });
-    expect(diff.summary.parameters).toEqual({ added: 0, removed: 0, modified: 1 });
   });
 });
 
@@ -186,8 +177,6 @@ describe('program properties and task assignment ownership', () => {
       name: 'Main', kind: 'modified', oldProgram: before, newProgram: after,
       routineDiffs: [], tagDiffs: [], propertyChanges: [{ property, oldValue, newValue }],
     }]);
-    expect(diff.summary.programs.modified).toBe(1);
-    expect(diff.summary.parameters.modified).toBe(0);
   });
 
   it('retains an omitted optional boolean as absent rather than false', () => {
@@ -202,7 +191,7 @@ describe('program properties and task assignment ownership', () => {
     const after = controller([program({ executingTaskName: 'B' })], [task('A', []), task('B', ['Main'])]);
     const diff = diffControllers(before, after);
     expect(diff.programs).toEqual([]);
-    expect(diff.summary.programs.modified).toBe(0);
+
     expect(diff.tasks).toHaveLength(2);
   });
 
@@ -220,12 +209,14 @@ describe('program properties and task assignment ownership', () => {
     ]);
   });
 
-  it('retains a changed declaration when either revision has ambiguous program names', () => {
+  it('retains ambiguous program declarations without inferring their task assignment edits', () => {
     const before = controller([program({ executingTaskName: 'A' }), program()], [task('A', ['Main'])]);
     const after = controller([program({ executingTaskName: 'B' }), program()], [task('B', ['Main'])]);
     const diff = diffControllers(before, after);
-    expect(diff.programs[0].propertyChanges).toEqual([
-      { property: 'executingTaskName', oldValue: 'A', newValue: 'B' },
-    ]);
+    expect(diff.programs).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'programs', key: 'Main', reason: 'duplicate-key',
+      oldItems: [before.programs[0]], newItems: [after.programs[0]] }]);
+    expect(diff.correspondence![0].oldItems[0]).toBe(before.programs[0]);
+    expect(diff.correspondence![0].newItems[0]).toBe(after.programs[0]);
   });
 });

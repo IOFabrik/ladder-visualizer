@@ -253,8 +253,12 @@ describe('AOI defaults', () => {
     expect(diff.aois).toHaveLength(1);
     expect(diff.aois[0]).toMatchObject({
       name: 'CoverageAOI', kind: 'modified',
-      parameterSummary: { added: 0, removed: 0, modified: 1 },
-      localTagSummary: { added: 0, removed: 0, modified: 1 },
+      parameterDiffs: [{ name: 'MixedDefault', kind: 'modified', propertyChanges: [{ property: 'defaultData' }] }],
+      localTagDiffs: [{ name: 'Matrix', kind: 'modified', propertyChanges: [{ property: 'defaultData' }] }],
     });
+    expect(diff.aois[0].parameterDiffs![0].oldParameter).toBe(oldController!.aois[0].parameters[1]);
+    expect(diff.aois[0].parameterDiffs![0].newParameter).toBe(newController!.aois[0].parameters[1]);
+    expect(diff.aois[0].localTagDiffs![0].oldTag).toBe(oldController!.aois[0].localTags[0]);
+    expect(diff.aois[0].localTagDiffs![0].newTag).toBe(newController!.aois[0].localTags[0]);
   });
 });

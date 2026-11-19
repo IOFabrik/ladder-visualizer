@@ -109,7 +109,7 @@ export { TagResolver, createTagResolver, type TagUsage } from './tag-resolver';
 
 export { parseDocumentString, parseDocumentBuffer, parseDocumentFile } from './parse-document';
 export { openExplodedPreview } from './exploded-preview/open-exploded-preview';
-export type { ExplodedPreviewRevision, OpenExplodedPreviewOptions } from './exploded-preview/open-exploded-preview';
+export type { ExplodedPreviewRevision, OpenExplodedPreviewOptions, PreviewFileAvailability } from './exploded-preview/open-exploded-preview';
 export type {
   PreviewSource, PreviewSourceEntry, PreviewSnapshotEntry, PreviewDiagnostic,
   PreviewManifest, PreviewManifestFile, PreviewIntegrity,

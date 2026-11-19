@@ -165,6 +165,12 @@ export async function loadExplodedPreviewDeclaration(
     }
     const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal: true }).decode(bytes), sourcePath);
     if (!parsed.success || !parsed.data) { operation.check(sourcePath); throw new Error('Invalid declaration XML'); }
+    // Reject declared expansion and raw object work before allocating normalized
+    // values or expanding referenced datatype catalogs.
+    if (!boundedExpansion(parsed.data.xml, parsed.data.sourceElements)) {
+      fail('OVERSIZED_PREVIEW_DECLARATION', sourcePath, 'The selected declaration exceeds the supported expansion size. Inspect its captured original file.');
+      return result;
+    }
     if (parsed.data.sourceElements.some(item => item.name.includes(':') || Object.keys(item.attributes).some(name => name === 'xmlns' || name.startsWith('xmlns:')))) throw new Error('Namespaced declarations are unavailable');
     if (parsed.data.sourceElements.some(item => ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(item.name))) throw new Error('Protected declaration content is unavailable');
     const roots = childNames(parsed.data.xml);
@@ -301,6 +307,11 @@ export async function loadExplodedPreviewDeclaration(
     }
     for (const name of unresolvedModuleTypes.values()) {
       fail('UNAVAILABLE_PREVIEW_DATATYPE_CONTEXT', sourcePath, `The ${name} member definition is unavailable or ambiguous. Supported selected values remain available.`);
+    }
+    const selectedTag = model.kind === 'tag' ? model.value : undefined;
+    if (selectedTag?.dataType && !dataTypeCatalog.some(type =>
+      type.name.toUpperCase() === selectedTag.dataType.toUpperCase() && type.resolution !== 'Unresolved' && type.resolution !== 'Conflict')) {
+      fail('PREVIEW_MISSING_TYPE_DEFINITION', sourcePath, `The definition of ${selectedTag.dataType} is unavailable. Supported tag fields remain inspectable.`);
     }
     for (let position = dataTypeCatalog.length - 1; position >= 0; position--) {
       const type = dataTypeCatalog[position];

@@ -30,13 +30,12 @@ describe('normalized FBD comparison', () => {
     expect(result.sheets[0].newValue).toBe(next.sheets[0]);
   });
 
-  it('detects metadata-only changes through the public controller API and summary', () => {
+  it('detects metadata-only changes through the public controller API', () => {
     const old = controller(),
       next = structuredClone(old);
     next.programs[0].routines[0].fbd!.sheets[0].descriptions = ['Updated description'];
     const result = diffControllers(old, next);
-    expect(result.summary.totalChanges).toBeGreaterThan(0);
-    expect(result.summary.routines.modified).toBe(1);
+
     expect(result.programs[0].routineDiffs[0].fbdDiff!.sheets[0].propertyChanges).toEqual([
       {
         property: 'descriptions[0]',
@@ -243,7 +242,7 @@ describe('normalized FBD comparison', () => {
     const next = structuredClone(old);
     next.aois[0].routines[0].fbd!.sheets[0].descriptions = ['AOI change'];
     const result = diffControllers(old, next);
-    expect(result.summary.aois.modified).toBe(1);
+
     expect(result.aois[0].routineDiffs?.[0].fbdDiff?.hasChanges).toBe(true);
   });
 });

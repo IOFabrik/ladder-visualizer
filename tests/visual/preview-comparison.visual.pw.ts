@@ -18,9 +18,8 @@ async function pair(page: Page, previous: string, current: string) {
   await input(page, 'Current').setInputFiles(current);
 }
 async function changed(page: Page, previous = 'XIC', current = 'XIO', owner = 'MainProgram / Test_DOW') {
-  await expect(summary(page)).toContainText('Programs changed: 1');
-  await expect(summary(page)).toContainText('Routines changed: 1');
-  await expect(summary(page)).toContainText('Rungs changed: 1');
+  await expect(summary(page)).toContainText('Supported project changes are available in the selected file subjects.');
+  await expect(summary(page)).not.toContainText(/(?:Programs|Routines|Rungs) changed:\s*\d/);
   const focus = page.getByRole('region', { name: 'Focused routine', exact: true });
   await expect(focus.getByRole('heading')).toHaveText(`Program ${owner}`);
   await expect(focus.locator('[data-inline-diff-rung]')).toHaveCount(4);

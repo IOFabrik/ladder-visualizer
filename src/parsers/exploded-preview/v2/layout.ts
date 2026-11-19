@@ -1,4 +1,4 @@
-import type { PreviewDiagnostic, PreviewSnapshot } from '../inventory';
+import { canonicalPreviewPath, type PreviewDiagnostic, type PreviewSnapshot, type PreviewSourceEntry } from '../inventory';
 import { PreviewOperationError, type PreviewOperation } from '../operation';
 
 /** Physical routes from the pinned producer's L5xDefaultConfig; no XML semantics. */
@@ -153,13 +153,18 @@ export function readPreviewV2Options(
 }
 
 /** Classify captured paths and options only. The operation owner completes/disposes later. */
-export function classifyPreviewLayout(snapshot: PreviewSnapshot): PreviewLayout {
+export function classifyPreviewLayout(snapshot: PreviewSnapshot, declared: readonly PreviewSourceEntry[] = []): PreviewLayout {
   const entries: PreviewLayoutEntry[] = [];
   const diagnostics: PreviewLayoutDiagnostic[] = [];
   let options: PreviewV2Options | undefined;
   try {
     snapshot.operation.check();
-    for (const { path } of snapshot.entries) {
+    const paths = new Set(snapshot.entries.map(entry => entry.path));
+    for (const entry of declared) {
+      const path = canonicalPreviewPath(entry.path);
+      if (path) paths.add(path);
+    }
+    for (const path of paths) {
       snapshot.operation.check(path);
       const classified = classifyPath(path);
       entries.push(Object.freeze(classified.entry));
@@ -174,7 +179,8 @@ export function classifyPreviewLayout(snapshot: PreviewSnapshot): PreviewLayout 
     if (!(error instanceof PreviewOperationError)) throw error;
     diagnostics.push({ code: error.issue.code ?? 'PREVIEW_OPERATION_FAILED', path: error.issue.location?.path ?? '', message: error.issue.message });
   }
-  return Object.freeze({ available: diagnostics.length === 0 && options !== undefined,
+  return Object.freeze({ available: options !== undefined && !snapshot.operation.failure
+      && diagnostics.every(issue => issue.code === 'UNSUPPORTED_PREVIEW_ROUTE' || issue.code === 'UNSUPPORTED_PREVIEW_DIRECTORY'),
     entries: Object.freeze(entries), ...(options ? { options } : {}),
     diagnostics: Object.freeze(diagnostics.map(diagnostic => Object.freeze(diagnostic))),
   });

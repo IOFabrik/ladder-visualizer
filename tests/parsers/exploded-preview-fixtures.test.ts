@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from '../diff/expect-records';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -36,12 +37,7 @@ describe('offline paired DayOfWeek preview references', () => {
     expect(result.typed?.programs).toHaveLength(1);
     expect(result.typed?.programs[0]).toMatchObject({ name: 'MainProgram', kind: 'modified',
       routineDiffs: [{ name: 'Test_DOW', kind: 'modified', rungDiffs: [{ kind: 'modified' }] }] });
-    expect(result.typed?.summary).toMatchObject({
-      totalChanges: 3,
-      programs: { added: 0, removed: 0, modified: 1 },
-      routines: { added: 0, removed: 0, modified: 1 },
-      rungs: { added: 0, removed: 0, modified: 1 },
-    });
+
     expect(result.typed?.controllerInfo.changes).toEqual([]);
     for (const group of ['tasks', 'tags', 'dataTypes', 'aois', 'modules'] as const) {
       expect(result.typed?.[group], group).toEqual([]);
@@ -84,7 +80,7 @@ describe('offline paired DayOfWeek preview references', () => {
     const formatted = `${source.replace(/\r?\n/g, '\r\n')}\r\n`;
     expect(formatted).not.toBe(source);
     const result = diffDocuments({ state: 'present', source }, { state: 'present', source: formatted });
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
     expect(result.source.status).toBe('different');
   });
 });

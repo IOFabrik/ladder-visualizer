@@ -21,6 +21,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "demo"],
+  "include": ["src", "demo", "preview"],
   "exclude": ["node_modules", "dist"]
 }

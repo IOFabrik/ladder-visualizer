@@ -258,10 +258,9 @@ function normalizeProgram(
       type: string;
       rungs: string[];
     }>;
-  },
-  index: number
+  }
 ): NormalizedProgram {
-  const programName = program.name || `Program_${index}`;
+  const programName = program.name ?? '';
 
   return {
     name: programName,

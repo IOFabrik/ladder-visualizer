@@ -4,6 +4,7 @@ import { capturePreviewSnapshot } from '../../src/parsers/exploded-preview/inven
 import { createPreviewOperation } from '../../src/parsers/exploded-preview/operation';
 import { classifyPreviewLayout } from '../../src/parsers/exploded-preview/v2/layout';
 import { L5X_TAG_DATA_VALUE_ORDER } from '../../src/parsers/l5x/l5x-types';
+import type { PreviewController } from '../../src/parsers/exploded-preview/v2/controller';
 import type { OrderedXmlNode, XmlNode } from '../../src/parsers/l5x/read-xml';
 
 const root = 'RSLogix5000Content';
@@ -22,6 +23,16 @@ async function capture(payloads: Record<string, string | Uint8Array>, reverse = 
 const children = (node: OrderedXmlNode, name: string) => node[name] as OrderedXmlNode[];
 const element = (nodes: OrderedXmlNode[], name: string) => nodes.find(node => name in node)!;
 const array = (value: unknown): XmlNode[] => value === undefined ? [] : Array.isArray(value) ? value : [value as XmlNode];
+
+const healthyPath = `${root}/Tags/Healthy.xml`;
+const healthyTag = '<Tag Name="Healthy"/>';
+function expectHealthyTag(result: PreviewController) {
+  expect(result.available).toBe(true);
+  expect((result.controller!.grouped.Tags as XmlNode).Tag).toBe(result.files.get(healthyPath)!.xml.Tag);
+  expect(((result.controller!.grouped.Tags as XmlNode).Tag as XmlNode)['@_Name']).toBe('Healthy');
+  const node = element(children(element(result.controller!.ordered, 'Tags'), 'Tags'), 'Tag');
+  expect(result.origins.get(node)).toMatchObject({ path: healthyPath, sourceElement: { sourcePath: '/Tag' } });
+}
 
 describe('v2 controller skeleton and shared flat XML attachments', () => {
   it.each(['previous', 'current'])('attaches the authored DayOfWeek %s flat families under the original skeleton', async side => {
@@ -131,9 +142,10 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
     const { readController } = await import('../../src/parsers/exploded-preview/v2/controller');
     const path = `${root}/AlarmDefinitions/Malformed.xml`;
     const original = '<FutureAlarm><Unfinished></FutureAlarm>';
-    const snapshot = await capture({ [path]: original });
+    const snapshot = await capture({ [path]: original, [healthyPath]: healthyTag });
     const result = readController(snapshot, classifyPreviewLayout(snapshot));
-    expect(result.available).toBe(false);
+    expectHealthyTag(result);
+    expect(result.files.has(path)).toBe(false);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path }));
     expect(snapshot.readRaw(path)).toEqual(encode(original));
   });
@@ -166,13 +178,13 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
   ])('rejects invalid or unsupported physical XML encoding while retaining the exact original', async (original, code) => {
     const { readController } = await import('../../src/parsers/exploded-preview/v2/controller');
     const path = `${root}/Tags/Encoding.xml`;
-    const snapshot = await capture({ [path]: original });
+    const snapshot = await capture({ [path]: original, [healthyPath]: healthyTag });
     const result = readController(snapshot, classifyPreviewLayout(snapshot));
-    expect(result.available).toBe(false);
+    expectHealthyTag(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code, path }));
     expect(result.files.has(path)).toBe(false);
     expect(snapshot.readRaw(path)).toEqual(original);
-    expect(snapshot.operation.failure?.code).toBe(code);
+    expect(snapshot.operation.failure).toBeUndefined();
   });
 
   it.each([
@@ -215,13 +227,13 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
   ])('rejects invalid XML declaration grammar or reserved PI placement: %s', async original => {
     const { readController } = await import('../../src/parsers/exploded-preview/v2/controller');
     const path = `${root}/Tags/Declaration.xml`;
-    const snapshot = await capture({ [path]: original });
+    const snapshot = await capture({ [path]: original, [healthyPath]: healthyTag });
     const result = readController(snapshot, classifyPreviewLayout(snapshot));
-    expect(result.available).toBe(false);
+    expectHealthyTag(result);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_XML_DECLARATION', path }));
     expect(result.files.has(path)).toBe(false);
     expect(snapshot.readRaw(path)).toEqual(encode(original));
-    expect(snapshot.operation.failure?.code).toBe('INVALID_PREVIEW_XML_DECLARATION');
+    expect(snapshot.operation.failure).toBeUndefined();
   });
 
   it.each([
@@ -265,17 +277,25 @@ describe('v2 controller skeleton and shared flat XML attachments', () => {
   });
 
   it.each([
-    '<Controller Name="A"><DataTypes/></Controller>',
-    '<Controller Name="A"><Tags>meaningful text</Tags></Controller>',
-    '<Controller Name="A"><Tags/><Tags/></Controller>',
-    '<Controller Name="A"><Tags/></Controller><Controller Name="B"><Tags/></Controller>',
-  ])('diagnoses each detached file without a unique valid attachment: %s', async content => {
+    ['<Controller Name="A"><DataTypes/></Controller>', true],
+    ['<Controller Name="A"><Tags>meaningful text</Tags></Controller>', true],
+    ['<Controller Name="A"><Tags/><Tags/></Controller>', true],
+    ['<Controller Name="A"><Tags/></Controller><Controller Name="B"><Tags/></Controller>', false],
+  ] as const)('diagnoses each detached file without a unique valid attachment: %s', async (content, available) => {
     const { readController } = await import('../../src/parsers/exploded-preview/v2/controller');
     const path = `${root}/Tags/Detached.xml`;
     const original = '<Tag Name="Detached"/>';
     const snapshot = await capture({ [skeletonPath]: `<RSLogix5000Content>${content}</RSLogix5000Content>`, [path]: original });
     const result = readController(snapshot, classifyPreviewLayout(snapshot));
-    expect(result.available).toBe(false);
+    expect(result.available).toBe(available);
+    if (available) {
+      expect(result.controller!.grouped['@_Name']).toBe('A');
+      const controller = element(children(element(result.decoded!.ordered, root), root), 'Controller');
+      expect(result.origins.get(controller)?.path).toBe(skeletonPath);
+    } else {
+      expect(result.controller).toBeUndefined();
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_SKELETON', path: skeletonPath }));
+    }
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path }));
     expect(result.files.has(path)).toBe(false);
     expect(snapshot.readRaw(path)).toEqual(encode(original));

@@ -46,6 +46,7 @@ export interface PreviewSnapshot {
  * Console aliases: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew#consoles
  */
 export function canonicalPreviewPath(path: string): string | undefined {
+  // eslint-disable-next-line no-control-regex -- Windows filenames forbid ASCII control characters.
   if (typeof path !== 'string' || /[\u0000-\u001f<>:"|?*]/.test(path)) return undefined;
   const canonical = path.replace(/\\/g, '/');
   const reservedDevice = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$/i;
@@ -209,6 +210,12 @@ export interface PreviewIntegrity {
   readonly status: 'valid' | 'invalid';
   readonly manifest?: PreviewManifest;
   readonly diagnostics: readonly PreviewDiagnostic[];
+}
+
+/** The manifest/inventory is accepted even when some declared bytes are locally unavailable. */
+export function hasTrustedPreviewInventory(integrity: PreviewIntegrity): boolean {
+  return !!integrity.manifest && integrity.diagnostics.every(issue =>
+    ['PREVIEW_READ_FAILED', 'UNREADABLE_PREVIEW_ENTRY', 'MISSING_PREVIEW_ENTRY'].includes(issue.code));
 }
 
 function freezeDiagnostics(diagnostics: PreviewDiagnostic[]): readonly PreviewDiagnostic[] {

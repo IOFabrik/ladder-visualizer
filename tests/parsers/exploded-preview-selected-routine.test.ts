@@ -491,7 +491,10 @@ describe('on-demand exploded preview routines', () => {
     expect(reads).toEqual([]);
     const invalid = await loadExplodedPreviewRoutine(source, index, malformed);
     expect(invalid.routine).toBeUndefined();
-    expect(invalid).toMatchObject({ sourcePath: malformed, diagnostics: [expect.objectContaining({ path: malformed })] });
+    expect(invalid.sourcePath).toBe(malformed);
+    expect(invalid.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: malformed }));
+    expect(invalid.diagnostics.every(issue => issue.path === malformed)).toBe(true);
+    expect(invalid.instructionContext).toBeUndefined();
   });
 });
 

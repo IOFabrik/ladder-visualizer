@@ -194,13 +194,23 @@ async function openPreview(files: ReadonlyMap<string, Uint8Array>) {
 }
 ```
 
-The revision exposes `parseResult`, `integrity`, `layout`, `diagnostics`, observed
-`entries`, and `readRaw(path)` returning a fresh byte copy. Integrity and supported
+The revision exposes `parseResult`, `integrity`, `layout`, `diagnostics`, per-file
+`availability`, observed `entries`, and `readRaw(path)` returning a fresh byte copy. Integrity and supported
 layout are separate results. Successful documents keep `source.format = 'l5x'`.
 The authored references cover the DayOfWeek controller/program/RLL pair and
 program/AOI-owned structured-text sidecars, including separate online edit bodies.
 Ambiguous sidecar attachments report unavailable structured data while retaining readable originals. Existing
 synchronous string/buffer APIs and registered parser plugins keep their contracts.
+
+Each availability entry identifies a physical `path`, its `available`, `partial`, or
+`unavailable` interpretation state, and its diagnostics. A malformed routine, unsupported
+file, or missing sidecar does not remove independently healthy resources. A damaged
+controller or owner also makes its dependent files unavailable. Missing definitions
+and preserved unsupported content retain supported fields with a partial notice.
+Missing or unreadable declared bytes keep integrity invalid even when healthy files
+remain interpretable. Hash mismatches, unsafe inventories, invalid manifests, and
+resource limits reject the whole interpretation. Readable originals remain distinct
+from missing bytes and present empty files.
 
 ### Browse selected preview content
 
@@ -209,9 +219,25 @@ navigation. Load selected RLL, ST, or FBD routines, declarations, and properties
 without opening the complete project. The [selected browsing contract](docs/selected-preview-browsing.md)
 describes bounded reads, motion membership, exported attributes, and partial-source ownership.
 
+### Compare verified captures with bounded details
+
+`prepareBoundedPreviewComparison` accepts an immutable, caller-verified source
+pair and explicit Git file records. It indexes both revisions, prepares every
+file subject with its required context, and returns compact subject results.
+It retains one active selected detail pair rather than two complete normalized
+projects. `resolve(id)` loads that file or indexed entry from the same capture.
+An entry outside the Git subjects supplies neutral context without change records.
+
+The [bounded comparison contract](docs/document-comparison.md#bounded-preview-comparisons)
+documents ownership, unavailable evidence, and resource limits. The named
+`inspectVerifiedPreviewPair` export in the [public example](examples/exploded-preview.ts)
+accepts verified sources directly. It does not call `openExplodedPreview` first.
+Original bytes and signed inventories remain the caller's separate immutable
+evidence. Call `dispose()` when a comparison closes or is replaced.
+
 ### Run the folder example
 
-The [executable TypeScript example](examples/exploded-preview.ts) loads actual
+The standalone folder command in the [TypeScript example](examples/exploded-preview.ts) loads actual
 folders using only the public package root. It also ships in the npm package at
 `examples/exploded-preview.ts`. The package root provides ESM, CommonJS and
 matching TypeScript declarations. From this checkout, build and compile it:
@@ -228,17 +254,17 @@ node examples/dist/exploded-preview.js \
 
 These [redistributable authored inputs](tests/fixtures/exploded-preview/day-of-week/README.md)
 need no ACD. Their source hashes are synthetic revision markers. The JSON result
-reports one modified rung (`summary.rungs.modified = 1`) owned by `MainProgram` /
-`Test_DOW`, with the routine XML in `projectFiles` and `manifest.json` in
-`metadataFiles`. `originalFiles` contains each side's captured XML text and byte
-count; each affected routine has an origin from that same revision. The legacy
-`summary.totalChanges` is 3 because it includes program, routine and rung groups.
-Both parses are partial and `coverage.complete` is false.
+reports the changed routine-file subject owned by `MainProgram` / `Test_DOW`,
+with `manifest.json` in `metadataFiles`. Each subject includes its typed changes,
+captured previous/current original text and byte size, and affected routines with
+origins from that same revision. Inspect the actual records; comparison totals
+and count-only summaries are not part of the API. Both parses are partial and
+`coverage.complete` is false.
 
 Previous/current order is explicit. A failed inventory or unsupported layout
 keeps readable originals and the healthy revision available; the example reports
-`summary: null` and unavailable typed coverage rather than an empty implementation.
-A formatting or BOM edit can change original bytes with zero typed changes. See
+unavailable typed coverage rather than an empty implementation. A formatting or
+BOM edit can remain source-only. See
 [ordered comparison and coverage](docs/document-comparison.md#exploded-preview-revisions)
 and the [v2 physical profile](docs/l5x-compatibility.md#manifest-backed-exploded-preview-v2).
 
@@ -248,6 +274,14 @@ files and packaging metadata. Open a file to inspect each revision's exact text,
 byte count, BOM and line endings, or download its original bytes. Readable files
 remain available when a revision fails; **Browse previous/current revision** opens
 a healthy captured revision and **Return to comparison** restores the pair.
+
+`AOIDiff.parameterDiffs` and `AOIDiff.localTagDiffs` expose named change records,
+original previous/current declarations and changed properties. Defaults retain
+their complete source-derived values, member names and array indices.
+`StructuredTextComparison` shares the full-file ST highlighter and aligns each
+revision's lines independently. Pass the selected reliable edit body's
+`stContent` as `previous` and `current`; `[]` is captured empty content and
+`undefined` is a proven absent counterpart. Keep unavailable bodies in Raw.
 
 Use `revision.resolveSource(logicalPath)` for an element or source leaf, or pass
 `{ resourceId, field }` for an exact normalized field binding. An omitted resource
@@ -286,46 +320,71 @@ elements exist in the `.st` file. Original descriptor attributes still resolve t
 their XML file. The demo's **Open original ST** opens the selected revision's
 sidecar separately from **Open original XML**.
 
-Compare an explicit pair of opened revisions synchronously, including revisions
-with different source ACD digests:
+Compare two complete opened revisions synchronously. Supply the physical file
+records captured by your Git adapter, including original paths for renames and
+copies:
 
 ```ts
-import { compareExplodedPreviews, type ExplodedPreviewRevision } from 'ladder-visualizer';
+import {
+	compareExplodedPreviews,
+	type ExplodedPreviewRevision,
+	type GitPreviewFileChange,
+} from 'ladder-visualizer';
 
-function comparePair(previous: ExplodedPreviewRevision, current: ExplodedPreviewRevision) {
-  const comparison = compareExplodedPreviews(previous, current);
-  const affected = comparison.affectedRoutines[0];
-  const selection = affected?.current ?? affected?.previous;
-  const revision = affected?.current ? comparison.current : comparison.previous;
-  const origin = selection && revision.resolveSource(selection.routine.sourcePath)[0];
-  const original = origin && revision.readRaw(origin.filePath);
-  return { comparison, original };
+function comparePair(
+	previous: ExplodedPreviewRevision,
+	current: ExplodedPreviewRevision,
+	gitFiles: readonly GitPreviewFileChange[],
+) {
+	const comparison = compareExplodedPreviews(previous, current, gitFiles);
+	const subject = comparison.subjects[0];
+	const affected = subject?.routines[0];
+	const selection = affected?.current ?? affected?.previous;
+	const revision = affected?.current ? comparison.current : comparison.previous;
+	const origin = selection && revision.resolveSource(selection.routine.sourcePath)[0];
+	const original = origin && revision.readRaw(origin.filePath);
+	return { comparison, subject, original };
 }
 ```
 
-`typed` and `coverage` describe supported normalized changes. `projectFiles`
-compares original bytes independently, while `metadataFiles` contains
-`manifest.json`, `export-options.yaml` and `.gitattributes` changes. BOMs, line
-endings and packaging edits can change bytes with zero typed changes.
-`source.fidelity` is `bytes`; unavailable
-inventory evidence is explicit in `unavailable` and side-tagged `diagnostics`.
-Physical path matching across revisions is case-sensitive.
+`subjects` follows the supplied file records. Each subject retains both physical
+paths, captured evidence, owning resources, supported `typed` changes, and
+`coverage`. Its `routines` retain the original owner and routine resources from
+each revision. Complete revision context does not add unchanged dependency files
+to the subject list. Resolve an origin through the same revision that owns its
+resource.
 
-`affectedRoutines` retains each RoutineDiff and its original program/AOI owner and
-routine resources on the available sides, in diff traversal order. Resolve its
-`routine.sourcePath` through that same revision to open the original XML. Failed
-opens remain unavailable for typed comparison; their readable originals and the
-healthy revision remain accessible. Comparison never reparses either side, and
-`coverage.complete` remains false: these results do not certify whole-project
-equivalence or Studio importability.
+A subject's `state` is `changed`, `source-only`, `unchanged`, or `unavailable`.
+Original bytes determine `source.status` independently of typed changes;
+`source.fidelity` is `bytes`. Formatting, BOMs, and line endings can produce a
+`source-only` subject. Unavailable interpretation retains readable originals.
+Uncertain counterparts remain distinct rather than establishing an addition or
+removal. Physical paths are case-sensitive.
+
+`subject.correspondence` retains uncertain old/current occurrences, their owner,
+and the reason matching is unavailable. These records remain available when
+`typed` is omitted. Missing names do not erase nested AOI declarations or UDT
+members, and an unnamed declaration cannot prove absence of a named counterpart.
+
+`metadataFiles` contains supplied `manifest.json` and `.gitattributes` records.
+They stay outside PLC subjects. Export options remain ordinary file subjects.
+The library reads manifests internally to verify complete captures. The
+[folder example](examples/exploded-preview.ts) uses the public `diffPreviewFiles`
+byte API to derive illustrative folder subjects. Those observations are not Git
+records and do not replace an application's Git adapter.
+
+Comparison performs no I/O and does not reopen either revision.
+`coverage.complete` remains false. Supported comparisons do not certify
+whole-project equivalence or Studio importability.
 
 ## L5X input safety
 
 L5X parsing rejects XML `DOCTYPE` declarations and custom entities. Built-in
 XML entities such as `&amp;` remain supported. The default resource guard accepts
 at most 10 MiB of UTF-8 source, 100,000 XML elements, and 64 nested elements.
-These defaults cover normal controller exports while preventing unbounded input
-work. The repository includes a small, sanitized controller example for local
+These defaults bound complete-document parsing. Bounded preview comparison
+prepares selected details without increasing those limits.
+The repository includes a small, sanitized controller example for local
 development and integration testing.
 
 Pass controlled overrides for trusted inputs, and use standard cancellation or
@@ -367,14 +426,16 @@ enables the built-in dark-mode variables.
 `diffControllers` compares supported normalized fields, including task settings,
 ordered program schedules, program metadata, scoped parameters and local tags.
 Use `diffDocuments` when original L5X source must remain inspectable alongside
-typed results. Source status and typed counts are independent, and zero typed
-changes does not establish project equivalence. See the
+typed results. Source status and typed records are independent. An empty supported
+diff does not establish project equivalence. See the
 [document comparison contract](docs/document-comparison.md) for availability,
-matching, counts and export-evidence limits.
+matching, inspectable details and export-evidence limits.
 
-The [approved eager comparison design](docs/document-comparison.md#approved-comparison-design-pending-implementation)
-is pending implementation under IOFabrik #225 and library #199, #200, and #201.
-The current examples and selected-preview APIs above retain their shipped contracts.
+The [bounded comparison contract](docs/document-comparison.md#bounded-preview-comparisons)
+uses the selected-preview readers for immutable revision pairs and compact Git
+subjects. The complete-preview APIs remain available for callers that need
+complete normalized documents. Library, application, desktop, and SDK
+qualification remain separate evidence.
 
 Run `npm run dev` and open `/preview/comparison.html` to inspect the initial
 task, program and parameter Inspector components, source-only and mixed changes,

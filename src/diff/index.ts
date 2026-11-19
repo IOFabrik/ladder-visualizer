@@ -8,7 +8,7 @@
  * import { diffControllers } from 'ladder-visualizer/diff';
  *
  * const diff = diffControllers(oldController, newController);
- * console.log(diff.summary.totalChanges);
+ * console.log(diff.controllerInfo.changes);
  * ```
  */
 
@@ -16,8 +16,14 @@
 export { diffControllers } from './diffControllers';
 export { diffDocuments } from './diffDocuments';
 export { compareExplodedPreviews } from './compareExplodedPreviews';
-export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide } from './compareExplodedPreviews';
+export { prepareBoundedPreviewComparison } from './prepareBoundedPreviewComparison';
+export type { BoundedPreviewRevisionInput, BoundedPreviewSelection, BoundedPreviewItem, BoundedPreviewRevision,
+  BoundedPreviewState, BoundedPreviewDiagnostic, BoundedPreviewSubject, BoundedPreviewValue, BoundedPreviewDetailEntry, BoundedPreviewDetail,
+  BoundedPreviewComparison, PrepareBoundedPreviewComparisonInput } from './prepareBoundedPreviewComparison';
+export type { ExplodedPreviewComparison, AffectedPreviewRoutine, PreviewRoutineSide, GitPreviewFileChange,
+  PreviewFileSubject, PreviewSubjectSide, PreviewResourcePair } from './compareExplodedPreviews';
 export type { PreviewFileChange, PreviewFilePair, PreviewFileEvidence, PreviewFileDiagnostic } from './diffPreviewFiles';
+export { diffPreviewFiles } from './diffPreviewFiles';
 export type {
   DocumentRevisionInput,
   DocumentRevision,
@@ -37,6 +43,8 @@ export type {
   RungDiff,
   STDiff,
   RoutineDiff,
+  RoutineEditComparison,
+  CorrespondenceIssue,
   ProgramDiff,
   ParameterDiff,
   TaskDiff,
@@ -45,9 +53,10 @@ export type {
   DataTypeMemberDiff,
   DataTypeDiff,
   AOIDiff,
+  AOIParameterDiff,
+  AOILocalTagDiff,
   ModuleDiff,
   L5XDiff,
-  L5XDiffSummary,
 } from './types';
 
 export type {
@@ -79,4 +88,4 @@ export {
 export { matchByKey, matchByNumericKey, diffProperties, valuesEqual } from './matching';
 
 export { diffFBD } from './diffFBD';
-export type { FBDDiff, FBDSheetDiff, FBDItemDiff, FBDPropertyChange, FBDChangeCategory, FBDDiffDiagnostic } from './diffFBD';
+export type { FBDDiff, FBDSheetDiff, FBDItemDiff, FBDPropertyChange, FBDChangeCategory, FBDDiffDiagnostic, FBDDirectSources } from './diffFBD';

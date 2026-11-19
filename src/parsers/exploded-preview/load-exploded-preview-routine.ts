@@ -1,6 +1,6 @@
 import { createPredefinedDataTypes } from '../../data-types/predefined';
 import { createInstructionRegistry, getRLLResolutionContext, type InstructionContext } from '../../types/instruction-registry';
-import type { NormalizedDataType, NormalizedRoutine, PlcSourceElement } from '../../types/normalized';
+import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
@@ -14,6 +14,7 @@ import { restoreRllNumbers } from './v2/shared/routines/read-routines';
 import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
 import { createModuleTypeReader } from './module-type-reader';
 import { selectedFBDContext } from './selected-fbd-context';
+import { selectedRoutineComparisonDocument } from './selected-routine-comparison';
 
 export interface ExplodedPreviewRoutineReference {
   /** Exact operand or Structured Text reference. */
@@ -24,7 +25,10 @@ export interface ExplodedPreviewRoutineReference {
   readonly dataType?: string;
 }
 
-export type LoadExplodedPreviewRoutineOptions = PreviewOperationOptions;
+export interface LoadExplodedPreviewRoutineOptions extends PreviewOperationOptions {
+  /** Retain direct selected body evidence for a bounded comparison detail job. */
+  readonly comparisonSource?: boolean;
+}
 
 export interface ExplodedPreviewRoutineResult {
   readonly routine?: NormalizedRoutine;
@@ -41,6 +45,8 @@ export interface ExplodedPreviewRoutineResult {
   readonly sourceElementPath?: string;
   /** A selected routine never supplies an index of the complete preview. */
   readonly sourceIndexComplete?: false;
+  /** Exact selected routine bodies for direct-source comparison, without a controller model. */
+  readonly comparisonDocument?: PlcDocument;
 }
 
 const referencePath = /^(?:Program:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*)((?:\.(?:[A-Za-z_][A-Za-z_0-9]*|[0-9]+))*)$/i;
@@ -374,6 +380,7 @@ export async function loadExplodedPreviewRoutine(
   let routine: NormalizedRoutine | undefined;
   let instructionContext: InstructionContext | undefined;
   let structuredText: string | undefined;
+  let comparisonDocument: PlcDocument | undefined;
   try {
     const entries = source.entries;
     operation.checkFileCount(entries.length);
@@ -415,6 +422,7 @@ export async function loadExplodedPreviewRoutine(
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
         return { ...paths, diagnostics, references };
       }
+      if (options?.comparisonSource) comparisonDocument = selectedRoutineComparisonDocument(routine, root.decoded, state, operation);
       // Selected XML and ST bytes are no longer needed after normalization.
       bytesByPath.clear();
       state.files.clear();
@@ -446,6 +454,7 @@ export async function loadExplodedPreviewRoutine(
       'UNSUPPORTED_PREVIEW_XML_ENCODING', 'UNSAFE_XML_ENTITY'].includes(error.issue.code ?? '')) {
       routine = undefined;
       instructionContext = undefined;
+      comparisonDocument = undefined;
     }
     reportOperationFailure(error, sourcePath);
   } finally {
@@ -463,5 +472,6 @@ export async function loadExplodedPreviewRoutine(
     instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };
     if (routine.type === 'RLL') bindRoutineInstructions(routine, getRLLResolutionContext(instructionContext));
   }
-  return { ...paths, routine, structuredText, instructionContext, diagnostics, references };
+  return { ...paths, routine, structuredText, instructionContext, diagnostics, references,
+    ...(comparisonDocument ? { comparisonDocument } : {}) };
 }

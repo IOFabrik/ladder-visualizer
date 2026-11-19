@@ -168,10 +168,15 @@ describe('revision-scoped forward and reverse physical origins', () => {
     expect(revision.resolveSource({ resourceId: controller.id, field: 'name', textSpan: { start: 0, end: 1 } })).toEqual([]);
     expect(revision.resolveSource({ field: 'targetName', textSpan: { start: 0, end: 1 } })).toEqual([]);
     for (const path of ['manifest.json', optionsPath, '.gitattributes', '../escape', 'unknown.xml']) expect(revision.ownersOf(path)).toEqual([]);
-    const invalid = await openExplodedPreview(source(synthetic({ [`${root}/Unknown/entry.xml`]: '<Future/>' })));
-    expect(invalid.parseResult.success).toBe(false);
-    expect(invalid.resolveSource('/RSLogix5000Content')).toEqual([]);
-    expect(invalid.ownersOf(skeletonPath)).toEqual([]);
+    const unknownPath = `${root}/Unknown/entry.xml`;
+    const partial = await openExplodedPreview(source(synthetic({ [unknownPath]: '<Future/>' })));
+    expect(partial.parseResult.success).toBe(true);
+    expect(partial.parseResult.status).toBe('partial');
+    expect(partial.availability.find(entry => entry.path === unknownPath)?.state).toBe('unavailable');
+    expect(partial.ownersOf(unknownPath)).toEqual([]);
+    expect(partial.resolveSource('/RSLogix5000Content')[0].filePath).toBe(skeletonPath);
+    expect(partial.ownersOf(skeletonPath).some(resource => resource.kind === 'controller' && resource.data.name === 'Fixture')).toBe(true);
+    expect(partial.readRaw(unknownPath)).toEqual(encode('<Future/>'));
   });
 
   it('serves cached lookups after disposal without decoding, reading or replacing physical evidence', async () => {

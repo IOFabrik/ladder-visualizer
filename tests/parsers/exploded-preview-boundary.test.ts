@@ -23,8 +23,14 @@ describe('additional root audit: preview XML well-formedness', () => {
     ['attribute unknown entity', '<Vendor Keep="&unknown;"/>'], ['boolean attribute', '<Vendor Keep/>'],
     ['text control', '<Vendor>\u0001</Vendor>'], ['text noncharacter', '<Vendor>\uFFFF</Vendor>'], ['text zero reference', '<Vendor>&#0;</Vendor>'],
   ])('rejects native-invalid %s at its original path', async (_label, xml) => {
-    const path = `${root}/DataLogs/vendor.xml`, { result, snapshot } = await open({ [path]: xml });
-    expect(result.available).toBe(false);
+    const path = `${root}/DataLogs/vendor.xml`, { result, snapshot } = await open({
+      [skeletonPath]: envelope('<DataLogs/><Programs/><Tags><Tag Name="Healthy"/></Tags>'), [path]: xml,
+    });
+    expect(result.available).toBe(true);
+    expect(result.controller!.grouped.Tags).toEqual({ Tag: { '@_Name': 'Healthy' } });
+    const tags = result.controller!.ordered.find(node => 'Tags' in node)!.Tags as Array<Record<string, unknown>>;
+    expect(result.origins.get(tags[0])?.path).toBe(skeletonPath);
+    expect(result.files.has(path)).toBe(false);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path }));
     expect(snapshot.readRaw(path)).toEqual(encode(xml));
   });
@@ -60,7 +66,15 @@ describe('additional root audit: no-op attachment preserves source fragments', (
       ? '<RSLogix5000Content TargetName="Fixture" TargetType="Controller"><Controller/></RSLogix5000Content>' : envelope('<Programs/>');
     const { result, snapshot } = await open({ [skeletonPath]: skeleton,
       ...(scope === 'controller' ? {} : { [descriptor]: '<FutureOwner/>' }), [child]: '<Future/>' });
-    expect(result.available).toBe(false);
+    expect(result.available).toBe(true);
+    if (scope === 'controller') {
+      // The low-level attachment reader retains the primitive root, while the
+      // public normalized-document contract still rejects this invalid root.
+      expect(buildDocument(result.decoded!).success).toBe(false);
+    } else {
+      expect(result.controller!.grouped['@_Name']).toBe('Fixture');
+      expect(result.files.get(skeletonPath)!.sourceElements.some(element => element.name === 'Controller')).toBe(true);
+    }
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ATTACHMENT', path: child }));
     expect(result.files.has(child)).toBe(false);
     expect(snapshot.readRaw(child)).toEqual(encode('<Future/>'));
@@ -96,7 +110,20 @@ describe('additional root audit: native parent XPath namespaces', () => {
       ? path.endsWith('/Tags/Detached.xml') : path !== skeletonPath && !path.endsWith('.yaml'))!;
     const expected = test.nativeConsumed === 1 && !test.ambiguous;
     expect(result.files.has(project)).toBe(expected);
-    expect(result.available).toBe(expected);
+    const invalidControllerNamespace = [
+      'controller-tags-inherited-namespace', 'controller-tags-inherited-empty-reset',
+      'controller-tags-root-inherited-namespace', 'controller-tags-root-collection-empty-reset-only',
+      'controller-programs-inherited-namespace', 'controller-programs-inherited-empty-reset',
+      'controller-programs-root-inherited-namespace', 'controller-programs-root-collection-empty-reset-only',
+    ].includes(test.id);
+    expect(result.available).toBe(!invalidControllerNamespace);
+    if (!invalidControllerNamespace) {
+      expect(result.controller!.grouped['@_Name']).toBe('Fixture');
+      expect(result.files.get(skeletonPath)!.sourceElements.some(element => element.name === 'Controller')).toBe(true);
+    } else {
+      expect(result.controller).toBeUndefined();
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_PREVIEW_SKELETON', path: skeletonPath }));
+    }
     if (!expected) expect(result.diagnostics).toContainEqual(expect.objectContaining({ path: project }));
     for (const [path, xml] of Object.entries(test.files)) expect(snapshot.readRaw(path)).toEqual(encode(xml));
     if (test.id.includes('mixed-')) {

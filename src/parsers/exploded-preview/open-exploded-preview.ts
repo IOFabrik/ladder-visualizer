@@ -3,7 +3,7 @@ import { buildDocument } from '../l5x/build-document';
 import { createFailureResult, type ParseResult } from '../parser-interface';
 import { createParseError } from '../parse-error';
 import {
-  capturePreviewSnapshot, verifyPreviewManifest,
+  capturePreviewSnapshot, verifyPreviewManifest, hasTrustedPreviewInventory,
   type PreviewDiagnostic, type PreviewIntegrity, type PreviewSnapshot, type PreviewSnapshotEntry, type PreviewSource,
 } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
@@ -12,6 +12,9 @@ import { readController, type PreviewController } from './v2/controller';
 import { classifyPreviewLayout, type PreviewLayout } from './v2/layout';
 import type { PreviewFileOrigin } from './v2/shared/read-xml-collection';
 import { createPreviewSourceLookup, emptySourceLookup } from './source-lookup';
+import { previewFileAvailability, unavailablePreviewFiles, type PreviewFileAvailability } from './availability';
+
+export type { PreviewFileAvailability } from './availability';
 
 export type OpenExplodedPreviewOptions = PreviewOperationOptions;
 export interface ExplodedPreviewRevision extends PlcSourceLookup {
@@ -21,6 +24,7 @@ export interface ExplodedPreviewRevision extends PlcSourceLookup {
   readonly layout: PreviewLayout;
   readonly entries: readonly PreviewSnapshotEntry[];
   readonly diagnostics: readonly PreviewDiagnostic[];
+  readonly availability: readonly PreviewFileAvailability[];
   /** Returns a fresh copy of this revision's original bytes, including on failure. */
   readRaw(path: string): Uint8Array | undefined;
 }
@@ -38,7 +42,7 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
   try {
     const snapshot = await capturePreviewSnapshot(source, operation);
     const integrity = await verifyPreviewManifest(snapshot);
-    const layout = classifyPreviewLayout(snapshot);
+    const layout = classifyPreviewLayout(snapshot, integrity.manifest?.files);
     const diagnostics = [...integrity.diagnostics, ...layout.diagnostics];
     let parseResult: ParseResult<PlcDocument> | undefined;
     let assembly: PreviewController | undefined;
@@ -46,7 +50,9 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
     let lookup = emptySourceLookup;
     try {
       operation.check();
-      if (integrity.status === 'valid' && layout.available) {
+      // Unknown file bytes do not certify integrity. They can coexist with
+      // independently hash-verified files when the manifest/provenance is intact.
+      if (hasTrustedPreviewInventory(integrity) && layout.available) {
         assembly = readController(snapshot, layout);
         diagnostics.push(...assembly.diagnostics);
         if (assembly.available) {
@@ -56,7 +62,7 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
               && !assembly.files.has(entry.path) && !assembly.sidecars.has(entry.path)) diagnostics.push({ code: 'UNSUPPORTED_PREVIEW_RECONSTRUCTION', path: entry.path,
               message: 'This project entry does not yet have a supported reconstruction reader.' });
           }
-          if (!diagnostics.length) {
+          {
             const logical = rebasePreviewSource(snapshot, assembly);
             origins = logical.origins;
             parseResult = buildDocument(logical.decoded, operation.options, path => {
@@ -80,14 +86,31 @@ export async function openExplodedPreview(source: PreviewSource, options?: OpenE
         path: origins?.get((error.location?.path ?? '').replace(/\/@[^/]+$/, ''))?.path
           ?? layout.entries.find(entry => entry.role === 'skeleton')?.path ?? '', message: error.message });
     }
-    const issues = Object.freeze([...new Map(diagnostics.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()]
+    const freezeIssues = (items: readonly PreviewDiagnostic[]) => Object.freeze([...new Map(items.map(issue => [JSON.stringify([issue.code, issue.path, issue.message]), issue])).values()]
       .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
       .map(issue => Object.freeze(issue)));
-    if (issues.length || !parseResult) parseResult = createFailureResult(issues.map(issue =>
+    let issues = freezeIssues(diagnostics);
+    if (snapshot.operation.failure || !parseResult) parseResult = createFailureResult(issues.map(issue =>
       createParseError(issue.message, { code: issue.code, location: { path: issue.path } })));
+    if (parseResult.success && issues.length) parseResult = { ...parseResult, status: 'partial', warnings: [
+      ...parseResult.warnings ?? [], ...issues.map(issue => ({ code: issue.code, message: issue.message, location: { path: issue.path } })),
+    ] };
+    let availability: readonly PreviewFileAvailability[];
+    try {
+      availability = parseResult.success ? previewFileAvailability(snapshot, integrity, layout, parseResult, lookup, issues)
+        : unavailablePreviewFiles(snapshot, integrity, issues);
+    } catch (error) {
+      if (!(error instanceof PreviewOperationError)) throw error;
+      issues = freezeIssues([...issues, { code: error.issue.code ?? 'PREVIEW_OPERATION_FAILED',
+        path: error.issue.location?.path ?? '', message: error.issue.message }]);
+      parseResult = createFailureResult(issues.map(issue => createParseError(issue.message,
+        { code: issue.code, location: { path: issue.path } })));
+      lookup = emptySourceLookup;
+      availability = unavailablePreviewFiles(snapshot, integrity, issues);
+    }
     parseResult = { ...parseResult, parseTimeMs: performance.now() - started };
     const revision = Object.freeze({ format: 'exploded-preview' as const, parseResult, integrity, layout, entries: snapshot.entries, diagnostics: issues,
-      readRaw: snapshot.readRaw, ...(parseResult.success ? lookup : emptySourceLookup) });
+      availability, readRaw: snapshot.readRaw, ...(parseResult.success ? lookup : emptySourceLookup) });
     openedPreviewStates.set(revision, { snapshot, ...(assembly ? { assembly } : {}), ...(origins ? { origins } : {}) });
     return revision;
   } finally { operation.dispose(); }

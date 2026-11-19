@@ -2,7 +2,6 @@ import type { PlcSourceElement } from '../../../../types/normalized';
 import { readSourceAttributes } from '../../../l5x/l5x-types';
 import type { DecodedXml, OrderedXmlNode, XmlNode } from '../../../l5x/read-xml';
 import { SaxesParser } from 'saxes';
-import { createParseError } from '../../../parse-error';
 import type { PreviewDiagnostic, PreviewSnapshot } from '../../inventory';
 import { PreviewOperationError } from '../../operation';
 import { projectInlineValues } from './read-root-attributes';
@@ -131,15 +130,23 @@ export function readXmlFile(snapshot: Pick<PreviewSnapshot, 'operation' | 'readR
   }
   // Preview source offsets include a physical BOM and unchanged CRLF. Captured
   // bytes were already charged; this decode only consumes the shared node budget.
-  const xmlFailure = (code: string, message: string): never => {
-    snapshot.operation.stop(createParseError(message, { code }), path);
-    throw new PreviewOperationError(snapshot.operation.failure!);
+  const xmlFailure = (code: string, message: string): undefined => {
+    state.diagnostics.push({ code, path, message });
+    return undefined;
   };
   let content: string;
   try { content = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes); }
   catch { return xmlFailure('INVALID_PREVIEW_XML_ENCODING', 'Preview XML requires valid UTF-8 bytes.'); }
   const result = snapshot.operation.decodeXml(content, path);
-  if (!result.success || !result.data) throw new PreviewOperationError(snapshot.operation.failure!);
+  if (!result.success || !result.data) {
+    // A terminal guard remains terminal; only a file-local decode failure can
+    // return here while sibling files continue within the same work budget.
+    snapshot.operation.check(path);
+    for (const issue of result.errors ?? []) state.diagnostics.push({
+      code: issue.code ?? 'INVALID_PREVIEW_XML', path, message: issue.message,
+    });
+    return undefined;
+  }
   const decoded = result.data;
   let declarations = 0;
   const inspectDeclarations = (nodes: OrderedXmlNode[]) => {
@@ -188,6 +195,27 @@ export function readXmlFile(snapshot: Pick<PreviewSnapshot, 'operation' | 'readR
     if (error instanceof PreviewOperationError) throw error;
     return xmlFailure('INVALID_XML', 'Preview XML must be well-formed XML 1.0.');
   }
+  const rootName = orderedElement(roots[0])![0];
+  const array = (value: unknown): unknown[] => value === undefined ? [] : Array.isArray(value) ? value : [value];
+  const ownerRoutines = (owner: unknown) => isObject(owner)
+    ? array(owner.Routines).flatMap(wrapper => isObject(wrapper) ? array(wrapper.Routine) : []) : [];
+  let inlineRoutines: unknown[] = [];
+  if (rootName === 'Program' || rootName === 'AddOnInstructionDefinition') inlineRoutines = ownerRoutines(decoded.xml[rootName]);
+  else if (rootName === 'RSLogix5000Content') {
+    for (const controller of array(isObject(decoded.xml[rootName]) ? decoded.xml[rootName].Controller : undefined)) {
+      if (!isObject(controller)) continue;
+      for (const [collection, owner] of [['Programs', 'Program'], ['AddOnInstructionDefinitions', 'AddOnInstructionDefinition']]) {
+        for (const wrapper of array(controller[collection])) {
+          if (isObject(wrapper)) inlineRoutines.push(...array(wrapper[owner]).flatMap(ownerRoutines));
+        }
+      }
+    }
+  }
+  if (inlineRoutines.some(routine => {
+    if (!isObject(routine)) return false;
+    const bodies = array(routine.FBDContent);
+    return bodies.length > 0 && (bodies.length !== 1 || isObject(bodies[0]) && Object.prototype.hasOwnProperty.call(bodies[0], '@_OnlineEditType'));
+  })) return xmlFailure('UNSUPPORTED_FBD_ONLINE_EDIT', 'The physical owner contains repeated or online-edit FBD bodies. Use Raw to inspect the separate edit variants.');
   // The decoder shares grouped attribute maps with physical headers. Detach
   // those headers before projecting the private semantic attribute view.
   for (const header of decoded.sourceElements) {

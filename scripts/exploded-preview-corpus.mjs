@@ -284,7 +284,7 @@ function previewProof({ project, revision, oracle, oracleText, files, requiredRe
 export function assertPreviewParity(options) { return previewProof(options).report; }
 
 const comparePaths = (left, right) => left < right ? -1 : left > right ? 1 : 0;
-const metadataPaths = new Set(['MANIFEST.JSON', 'RSLOGIX5000CONTENT/EXPORT-OPTIONS.YAML', '.GITATTRIBUTES']);
+const metadataPaths = new Set(['MANIFEST.JSON', '.GITATTRIBUTES']);
 /** Independent complete-byte oracle; manifests are evidence, never a substitute for bytes. */
 export function expectedByteChanges(previous, current) {
   const projectFiles = [], metadataFiles = [];
@@ -370,7 +370,10 @@ function exactOrigins(revision, query, expected, project) {
   }
 }
 
-/** Whole native delta + independently proven bytes/owners/origins, without count-only projections. */
+/** Native parity for the corpus's zero-or-one physical PLC subject scenarios.
+ * Expected file scope comes from independent bytes. Native typed changes come
+ * from complete native exports, never the production scoping implementation.
+ */
 export function assertPreviewComparisonParity({ project, previous, current, previousFiles, currentFiles, oracle, comparison, expected }) {
   if (oracle.oldRevision?.state !== 'present' || oracle.newRevision?.state !== 'present') throw new Error(`${project}: native comparison requires two retained /revisions`);
   const nativeLimits = oracle.coverage?.limits;
@@ -389,7 +392,24 @@ export function assertPreviewComparisonParity({ project, previous, current, prev
     Object.defineProperty(limits, isIndex && index > 1 ? String(index - 1) : key, descriptors[key]);
   }
   Object.defineProperty(limits, 'length', { ...descriptors.length, value: nativeLimits.length - 1 });
-  const nativeDiffs = routineDiffs(oracle.typed), actualDiffs = routineDiffs(comparison.typed);
+  const bytes = expectedByteChanges(previousFiles, currentFiles);
+  if (bytes.projectFiles.length > 1) throw new Error(`${project}: native corpus parity requires an independently specified single PLC subject`);
+  if (!Array.isArray(comparison.subjects) || comparison.subjects.length !== bytes.projectFiles.length) {
+    throw mismatch(project, [{ path: '/subjects', actual: comparison.subjects, expected: bytes.projectFiles }]);
+  }
+  const subject = comparison.subjects[0];
+  // The controlled scenarios have at most one changed PLC file. Changed native
+  // edit records belong to that file; unchanged variants remain in each full
+  // old/new routine model rather than becoming additional change records.
+  const changedEdits = routine => ({ ...routine, propertyChanges: routine.propertyChanges,
+    rungDiffs: routine.rungDiffs, stDiff: routine.stDiff, fbdDiff: routine.fbdDiff,
+    editComparisons: routine.editComparisons?.filter(edit => edit.state !== 'unchanged') });
+  const nativeTyped = oracle.typed && { ...oracle.typed,
+    programs: oracle.typed.programs.map(program => ({ ...program, routineDiffs: program.routineDiffs.map(changedEdits),
+      parameterDiffs: program.parameterDiffs, localTagDiffs: program.localTagDiffs })),
+    aois: oracle.typed.aois.map(aoi => ({ ...aoi, ...(aoi.routineDiffs ? { routineDiffs: aoi.routineDiffs.map(changedEdits) } : {}) })),
+  };
+  const nativeDiffs = routineDiffs(nativeTyped), actualDiffs = routineDiffs(subject?.typed);
   const nativeSides = [oracle.oldRevision, oracle.newRevision], previews = [previous, current], allFiles = [previousFiles, currentFiles];
   const sideResources = nativeSides.map(side => new Map(side.parseResult.data.resources.map(resource => [resource.data, resource])));
   const required = sideResources.map((index, side) => nativeDiffs.map(diff => index.get(side ? diff.newRoutine : diff.oldRoutine)?.id).filter(Boolean));
@@ -408,7 +428,7 @@ export function assertPreviewComparisonParity({ project, previous, current, prev
     }
     return result;
   });
-  const actualAffected = comparison.affectedRoutines;
+  const actualAffected = subject?.routines ?? [];
   if (!Array.isArray(actualAffected) || actualAffected.length !== nativeAffected.length) throw mismatch(project, [{ path: '/affectedRoutines', actual: actualAffected, expected: nativeAffected }]);
   for (const [index, affected] of actualAffected.entries()) {
     if (affected.diff !== actualDiffs[index]) throw new Error(`${project}: /affectedRoutines/${index}/diff is not the original typed diff`);
@@ -420,11 +440,26 @@ export function assertPreviewComparisonParity({ project, previous, current, prev
         || !value.owner.data.routines.includes(value.routine.data)) throw new Error(`${project}: /affectedRoutines/${index}/${label} lost its original owner/resource wrappers`);
     }
   }
-  const bytes = expectedByteChanges(previousFiles, currentFiles);
-  const actual = { typed: comparison.typed, coverage: comparison.coverage, affectedRoutines: actualAffected,
-    projectFiles: comparison.projectFiles, metadataFiles: comparison.metadataFiles, unavailable: comparison.unavailable, diagnostics: comparison.diagnostics, source: comparison.source };
-  const native = { typed: oracle.typed, coverage: oracle.coverage, affectedRoutines: nativeAffected, ...bytes };
-  const report = assertDocumentParity(actual, native, project, replacements);
+  assertDocumentParity({ files: comparison.metadataFiles, diagnostics: comparison.diagnostics },
+    { files: bytes.metadataFiles.map(file => ({ path: file.path, status: file.kind })), diagnostics: bytes.diagnostics }, `${project}/metadata`);
+  let report;
+  if (subject) {
+    const file = bytes.projectFiles[0];
+    const changed = !!nativeTyped && !!(nativeTyped.controllerInfo.changes.length || nativeTyped.programs.length
+      || nativeTyped.tags.length || nativeTyped.dataTypes.length || nativeTyped.aois.length || nativeTyped.modules.length || nativeTyped.tasks?.length);
+    const actual = { typed: subject.typed, coverage: subject.coverage, affectedRoutines: actualAffected,
+      file: subject.file, previous: { path: subject.previous.path, evidence: subject.previous.evidence },
+      current: { path: subject.current.path, evidence: subject.current.evidence }, source: subject.source, state: subject.state };
+    const native = { typed: nativeTyped, coverage: oracle.coverage, affectedRoutines: nativeAffected,
+      file: { path: file.path, status: file.kind }, previous: { path: file.path, evidence: file.previous },
+      current: { path: file.path, evidence: file.current }, source: { status: 'different', fidelity: 'bytes' }, state: changed ? 'changed' : 'source-only' };
+    report = assertDocumentParity(actual, native, project, replacements);
+  } else {
+    const details = { controller: nativeTyped?.controllerInfo.changes ?? [], programs: nativeTyped?.programs ?? [],
+      tags: nativeTyped?.tags ?? [], dataTypes: nativeTyped?.dataTypes ?? [], aois: nativeTyped?.aois ?? [], modules: nativeTyped?.modules ?? [], tasks: nativeTyped?.tasks ?? [] };
+    assertDocumentParity(details, Object.fromEntries(Object.keys(details).map(key => [key, []])), `${project}/native-unchanged`);
+    report = assertDocumentParity({ subjects: comparison.subjects }, { subjects: [] }, project);
+  }
   if (expected) {
     assertDocumentParity({ projectFiles: bytes.projectFiles.map(row => row.path), metadataFiles: bytes.metadataFiles.map(row => row.path) },
       { projectFiles: expected.projectFiles, metadataFiles: expected.metadataFiles }, `${project}/fixture-byte-oracle`);

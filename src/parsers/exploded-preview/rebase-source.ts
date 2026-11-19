@@ -8,7 +8,8 @@ import type { PreviewController } from './v2/controller';
 import type { PreviewFileOrigin } from './v2/shared/read-xml-collection';
 
 /** Final logical occurrence headers; physical headers/payloads are never rewritten. */
-export function rebasePreviewSource(snapshot: PreviewSnapshot, assembly: PreviewController): {
+export function rebasePreviewSource(snapshot: Pick<PreviewSnapshot, 'operation'>,
+  assembly: Pick<PreviewController, 'files' | 'decoded' | 'origins' | 'textOrigins'>): {
   decoded: DecodedXml; origins: ReadonlyMap<string, PreviewFileOrigin>;
 } {
   const payloads = new Map<PlcSourceElement, PlcEncodedData>();

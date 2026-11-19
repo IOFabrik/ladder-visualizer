@@ -5,7 +5,7 @@
  * Import this file in your application to get the default theme:
  * 
  * @example
- * import 'ladder-visualizer/dist/styles/index.css';
+ * import 'ladder-visualizer/styles';
  * 
  * To customize, override CSS variables in your own CSS:
  * @example
@@ -19,6 +19,95 @@
 
 @import '@xyflow/react/dist/base.css';
 @import './variables.css';
+
+/* ST comparison keeps original line numbers and each revision's syntax state. */
+.st-comparison {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  color: var(--st-text);
+  background: var(--st-bg);
+  font-family: var(--lv-font-mono);
+}
+.st-comparison:focus-visible {
+  outline: 2px solid var(--fbd-focus);
+  outline-offset: -2px;
+}
+.st-comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: inherit;
+}
+.st-comparison-table th,
+.st-comparison-table td {
+  width: 50%;
+  padding: 0;
+  text-align: left;
+  vertical-align: top;
+}
+.st-comparison-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px;
+  color: var(--st-text);
+  background: var(--st-bg);
+  border-bottom: 1px solid var(--st-line-number-border);
+  font-family: var(--lv-font-family);
+  font-size: 12px;
+}
+.st-comparison-table :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--st-line-number-border);
+}
+.st-comparison-state {
+  display: block;
+  margin-top: 4px;
+  color: var(--st-empty-state-color);
+  font-weight: normal;
+}
+.st-comparison-line {
+  display: flex;
+  min-height: 1.5em;
+  line-height: 1.5;
+}
+.st-comparison-line-number {
+  flex: 0 0 auto;
+  min-width: 3em;
+  padding: 0 8px;
+  color: var(--st-line-number-color);
+  border-right: 1px solid var(--st-line-number-border);
+  text-align: right;
+  user-select: none;
+}
+.st-comparison-code {
+  display: block;
+  min-width: 0;
+  min-height: 1.5em;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font: inherit;
+}
+.st-comparison-table tr:is([data-change='removed'], [data-change='modified']) [data-side='previous'] {
+  background: var(--ladder-diff-removed-fill-color);
+}
+.st-comparison-table tr:is([data-change='added'], [data-change='modified']) [data-side='current'] {
+  background: var(--ladder-diff-added-fill-color);
+}
+.st-comparison-table tr:is([data-change='removed'], [data-change='modified']) [data-side='previous'] .st-comparison-line-number::before {
+  content: '\2212 ';
+}
+.st-comparison-table tr:is([data-change='added'], [data-change='modified']) [data-side='current'] .st-comparison-line-number::before {
+  content: '+ ';
+}
+.st-comparison-line-number::before {
+  display: inline-block;
+  min-width: 1em;
+  padding-right: 4px;
+  text-align: left;
+}
 
 /* Base styles for ladder-visualizer components */
 .ladder-visualizer {

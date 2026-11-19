@@ -4,7 +4,6 @@ import { JSDOM } from 'jsdom';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ChangeCountBadge } from '../../src/components/comparison/ChangeCountBadge';
 import { ComparisonPropertyGrid } from '../../src/components/comparison/ComparisonPropertyGrid';
 import { ComparisonSequence } from '../../src/components/comparison/ComparisonSequence';
 
@@ -119,15 +118,4 @@ describe('comparison Inspector components', () => {
     ]);
   });
 
-  it('hides zero counts and shows only the number with an accessible description', () => {
-    expect(renderToStaticMarkup(<ChangeCountBadge count={0} label="changed tasks" />)).toBe('');
-    const document = documentFor(<ChangeCountBadge count={12} label="changed tasks" />);
-    const badge = document.querySelector('span');
-    expect(badge?.textContent).toBe('12');
-    expect(badge?.getAttribute('title')).toBe('12 changed tasks');
-    expect(badge?.getAttribute('aria-label')).toBe('12 changed tasks');
-    expect(badge?.getAttribute('role')).toBe('img');
-    expect(badge?.style.borderRadius).toBe('50%');
-    expect(badge?.style.width).toBe(badge?.style.height);
-  });
 });

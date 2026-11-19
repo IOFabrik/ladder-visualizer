@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -20,7 +21,7 @@ describe('document comparison through the public library', () => {
     expect(result.source).toEqual({ status: 'identical', fidelity: 'decoded-text' });
     expect(result.oldRevision).toMatchObject({ state: 'present', source,
       parseResult: { success: true, data: { source: { softwareRevision: '35.01', targetType: 'Controller' } } } });
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
     expect(result.coverage.complete).toBe(false);
     expect(result.coverage.limits.map(item => item.code)).toContain('NORMALIZED_FIELDS_ONLY');
   });
@@ -36,7 +37,7 @@ describe('document comparison through the public library', () => {
     const changed = edit(source);
     expect(changed).not.toBe(source);
     const result = compare(source, changed);
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
     expect(result.source.status).toBe('different');
   });
 
@@ -52,7 +53,7 @@ describe('document comparison through the public library', () => {
     expect(source).toContain(from);
     const changed = source.replace(from, to);
     const result = compare(source, changed);
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
     expect(result.source.status).toBe('different');
     expect(result.newRevision).toMatchObject({ source: changed });
   });
@@ -63,20 +64,19 @@ describe('document comparison through the public library', () => {
     const result = compare(source, changed);
     expect(result.source.status).toBe('different');
     expect(result.typed?.programs[0].routineDiffs[0].oldRoutine?.name).toBe('Ladder');
-    expect(result.typed?.summary.routines.modified).toBe(1);
-    expect(result.typed?.summary.rungs.modified).toBe(1);
+    expect(result.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'Ladder', kind: 'modified',
+      rungDiffs: [{ kind: 'modified', oldRung: { raw: expect.stringContaining('XIC(Ready)') }, newRung: { raw: expect.stringContaining('XIO(Ready)') } }] }]);
     expect(result.coverage.limits.some(item => item.code === 'UNAVAILABLE_ROUTINE_CONTENT')).toBe(true);
   });
 
-  it('does not add source differences to the typed task count', () => {
+  it('retains task setting edits independently of source differences', () => {
     const source = read('task-scheduling-v35');
     const changed = source.replace('Priority="5"', 'Priority="7"');
     expect(changed).not.toBe(source);
     const result = compare(source, changed);
     expect(result.source.status).toBe('different');
     expect(result.typed?.tasks).toHaveLength(1);
-    expect(result.typed?.summary.tasks.modified).toBe(1);
-    expect(result.typed?.summary.totalChanges).toBe(1);
+    expect(result.typed?.tasks[0]).toMatchObject({ kind: 'modified', propertyChanges: [{ property: 'priority', oldValue: 5, newValue: 7 }] });
   });
 
   it('compares a known absent file as added or removed', () => {
@@ -132,7 +132,7 @@ describe('document comparison through the public library', () => {
     expect(opaque.bodyComparison).toBe('unavailable');
     expect(opaque.rungDiffs).toBeUndefined();
     expect(opaque.rungAlignment).toBeUndefined();
-    expect(result.typed?.summary.rungs.removed).toBe(0);
+
     expect(routines.find(item => item.name === 'Text')?.stDiff?.newText).toBe('Value := 2;');
   });
 
@@ -146,7 +146,7 @@ describe('document comparison through the public library', () => {
     for (const [previous, current] of [[source, omitted], [omitted, source]]) {
       const result = compare(previous, current);
       expect(result.typed?.programs).toEqual([]);
-      expect(result.typed?.summary.totalChanges).toBe(0);
+      expectNoTypedChanges(result.typed);
       expect(result.coverage.limits).toContainEqual(expect.objectContaining({
         code: 'UNAVAILABLE_ROUTINE_CONTENT',
       }));
@@ -160,10 +160,10 @@ describe('document comparison through the public library', () => {
       : '<Line Number="0">Value := 1;</Line>'}</${body}>`);
     const empty = source.replace(new RegExp(`<${body}>[\\s\\S]*?</${body}>`), `<${body} />`);
     const result = compare(source, empty);
-    expect(result.typed?.summary.routines.modified).toBe(1);
+
     const routine = result.typed?.programs[0].routineDiffs[0];
     expect(routine?.bodyComparison).toBeUndefined();
-    if (type === 'RLL') expect(routine?.summary?.rungsRemoved).toBe(1);
+    if (type === 'RLL') expect(routine?.rungDiffs).toMatchObject([{ kind: 'removed', oldRung: { raw: 'NOP();' } }]);
     else expect(routine?.stDiff?.newText).toBe('');
   });
 
@@ -182,7 +182,7 @@ describe('document comparison through the public library', () => {
         propertyChanges: [expect.objectContaining({ property: 'description' })],
       }]);
       expect(diffs?.[0].routineDiffs?.[0].rungDiffs).toBeUndefined();
-      expect(result.typed?.summary.rungs).toEqual({ added: 0, removed: 0, modified: 0 });
+
     }
   });
 
@@ -194,7 +194,7 @@ describe('document comparison through the public library', () => {
         '<AddOnInstructionDefinition Name="OpaqueAOI" Class="Standard" Revision="1.0"><Routines><Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>NOP();</Text></Rung></RLLContent></Routine></Routines></AddOnInstructionDefinition>');
     const result = side === 'current' ? compare(decoded, source) : compare(source, decoded);
     expect(result.source.status).toBe('different');
-    expect(result.typed?.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(result.typed);
     expect(result.typed?.programs).toEqual([]);
     expect(result.typed?.aois).toEqual([]);
     expect(result.coverage.limits.some(item => item.code === 'UNAVAILABLE_RESOURCE_CONTENT')).toBe(true);
@@ -206,9 +206,9 @@ describe('document comparison through the public library', () => {
     const current = source.replace('</Routines>', '<Routine Name="OpaqueRLL" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>NOP();</Text></Rung></RLLContent></Routine></Routines>');
     const result = compare(previous, current);
     expect(result.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'OpaqueRLL', kind: 'added' }]);
-    expect(result.typed?.summary.routines.added).toBe(1);
+
     const reverse = compare(current, previous);
-    expect(reverse.typed?.summary.routines.removed).toBe(1);
+    expect(reverse.typed?.programs[0].routineDiffs).toMatchObject([{ name: 'OpaqueRLL', kind: 'removed' }]);
   });
 
   it('does not confuse controller opaque tags with program-scoped decoded tags', () => {
@@ -216,7 +216,6 @@ describe('document comparison through the public library', () => {
     const current = source.replace('<Program Name="MainProgram">', '<Program Name="MainProgram"><Tags><Tag Name="Shared" TagType="Base" DataType="BOOL" /></Tags>');
     const result = compare(source, current);
     expect(result.typed?.programs[0].tagDiffs).toMatchObject([{ name: 'Shared', kind: 'added' }]);
-    expect(result.typed?.summary.tags.added).toBe(1);
   });
 
   it('does not use wrappers nested inside opaque content as controller-level identities', () => {
@@ -226,6 +225,5 @@ describe('document comparison through the public library', () => {
       .replace('<![CDATA[aoi-payload]]>', '<![CDATA[aoi-payload]]><Tags><EncodedData EncodedType="Tag" Name="Shared"><![CDATA[nested]]></EncodedData></Tags>');
     const result = compare(source, current);
     expect(result.typed?.tags).toMatchObject([{ name: 'Shared', kind: 'removed' }]);
-    expect(result.typed?.summary.tags.removed).toBe(1);
   });
 });

@@ -72,17 +72,27 @@ describe('public immutable exploded preview revision', () => {
     expect(() => state.snapshot.operation.check()).toThrow('finished');
   });
 
-  it('distinguishes invalid inventory from supported inventory in an unsupported layout', async () => {
+  it('distinguishes missing-file integrity from unsupported routes while retaining healthy project context', async () => {
     const missing = paired('current'); delete missing[routinePath];
     const bad = await api.openExplodedPreview(source(missing));
     expect(bad.integrity.status).toBe('invalid');
-    expect(bad.parseResult.success).toBe(false);
+    expect(bad.parseResult.success).toBe(true);
+    expect(bad.parseResult.status).toBe('partial');
+    expect(bad.availability.find(entry => entry.path === routinePath)?.state).toBe('unavailable');
+    expect(bad.parseResult.data!.resources.some(resource => resource.kind === 'routine')).toBe(false);
+    expect(bad.parseResult.data!.resources.find(resource => resource.kind === 'program')?.data.name).toBe('MainProgram');
+    expect(bad.ownersOf(skeletonPath).some(resource => resource.kind === 'controller')).toBe(true);
     expect(bad.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ENTRY', path: routinePath }));
     const unknown = `${root}/FutureCollection/Item.xml`;
     const good = synthetic({ [unknown]: '<Future/>' });
     const unavailable = await api.openExplodedPreview(source(good));
     expect(unavailable.integrity.status).toBe('valid');
-    expect(unavailable.parseResult.success).toBe(false);
+    expect(unavailable.parseResult.success).toBe(true);
+    expect(unavailable.parseResult.status).toBe('partial');
+    expect(unavailable.availability.find(entry => entry.path === unknown)?.state).toBe('unavailable');
+    expect(unavailable.parseResult.data!.resources.find(resource => resource.kind === 'controller')?.data.name).toBe('Fixture');
+    expect(unavailable.ownersOf(unknown)).toEqual([]);
+    expect(unavailable.resolveSource('/RSLogix5000Content')[0].filePath).toBe(skeletonPath);
     expect(unavailable.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_PREVIEW_DIRECTORY', path: unknown }));
     expect(unavailable.readRaw(unknown)).toEqual(good[unknown]);
     expect(bad.readRaw(skeletonPath)).toEqual(missing[skeletonPath]);
@@ -105,9 +115,17 @@ describe('public immutable exploded preview revision', () => {
     const bytes = synthetic({ [`${root}/Programs/P/P.xml`]: '<Program Name="P"><Routines/></Program>', [test.path]: test.xml });
     const revision = await api.openExplodedPreview(source(bytes));
     expect(revision.integrity.status).toBe('valid');
-    expect(revision.parseResult.success).toBe(test.supported);
-    if (!test.supported) expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ST_ROUTINE', path: test.path }));
-    else expect(revision.diagnostics).toEqual([]);
+    expect(revision.parseResult.success).toBe(true);
+    if (!test.supported) {
+      expect(revision.parseResult.status).toBe('partial');
+      expect(revision.availability.find(entry => entry.path === test.path)?.state).toBe('unavailable');
+      expect(revision.parseResult.data!.resources.some(resource => resource.kind === 'routine')).toBe(false);
+      expect(revision.diagnostics).toContainEqual(expect.objectContaining({ code: 'MISSING_PREVIEW_ST_ROUTINE', path: test.path }));
+    } else {
+      expect(revision.availability.find(entry => entry.path === test.path)?.state).toBe('available');
+      expect(revision.diagnostics).toEqual([]);
+    }
+    expect(revision.parseResult.data!.resources.find(resource => resource.kind === 'program')?.data.name).toBe('P');
     expect(revision.readRaw(test.path)).toEqual(encode(test.xml));
   });
 

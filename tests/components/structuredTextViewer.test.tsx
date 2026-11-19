@@ -24,6 +24,24 @@ function styledText(container: ParentNode, property: 'fontStyle' | 'fontWeight',
 }
 
 describe('StructuredTextViewer', () => {
+  it('keeps dollar-escaped quote contents out of multiline comment state', () => {
+    const container = renderLines(["Message := 'It$'s /* literal text';", 'IF Ready THEN']);
+    expect(styledText(container, 'fontStyle', 'italic')).toEqual([]);
+    expect(styledText(container, 'fontWeight', 'bold')).toEqual(['IF', 'THEN']);
+    expect(container.textContent).toContain("'It$'s /* literal text'");
+  });
+
+  it('preserves source order and supports slash-style block comments', () => {
+    const routine: NormalizedRoutine = { name: 'Source', type: 'ST', rungs: [], stContent: [
+      { number: 90, text: '/* first' }, { number: 4, text: 'second */ IF Ready THEN' },
+    ] };
+    const container = document.createElement('div');
+    container.innerHTML = renderToStaticMarkup(<StructuredTextViewer routine={routine} />);
+    expect(styledText(container, 'fontStyle', 'italic')).toEqual(['/* first', 'second */']);
+    expect(styledText(container, 'fontWeight', 'bold')).toEqual(['IF', 'THEN']);
+    expect(container.textContent?.indexOf('/* first')).toBeLessThan(container.textContent?.indexOf('second */') ?? -1);
+  });
+
   it('highlights every line enclosed by a multiline block comment', () => {
     const container = renderLines([
       '(*',

@@ -1,3 +1,4 @@
+import { expectNoTypedChanges } from './expect-records';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { diffControllers, parseString } from '../../src';
@@ -29,8 +30,8 @@ describe('task comparison through the public API', () => {
     const diff = compare([first, second], [structuredClone(second), structuredClone(first)]);
 
     expect(diff.tasks).toEqual([]);
-    expect(diff.summary.tasks).toEqual({ added: 0, removed: 0, modified: 0 });
-    expect(diff.summary.totalChanges).toBe(0);
+
+    expectNoTypedChanges(diff);
   });
 
   it('retains original task references for additions and removals', () => {
@@ -44,8 +45,6 @@ describe('task comparison through the public API', () => {
     ]);
     expect(entries[0].newTask).toBe(newTask);
     expect(entries[1].oldTask).toBe(oldTask);
-    expect(diff.summary.tasks).toEqual({ added: 1, removed: 1, modified: 0 });
-    expect(diff.summary.totalChanges).toBe(2);
   });
 
   it.each<[keyof NormalizedTask, unknown, unknown]>([
@@ -70,11 +69,9 @@ describe('task comparison through the public API', () => {
 
     expect(diff.tasks).toHaveLength(1);
     expect(diff.tasks[0].propertyChanges).toEqual([{ property, oldValue, newValue }]);
-    expect(diff.summary.tasks.modified).toBe(1);
-    expect(diff.summary.totalChanges).toBe(1);
   });
 
-  it('counts a task once when several settings and the schedule change', () => {
+  it('retains all settings and schedule edits in one task record', () => {
     const oldTask = task('Task', { rate: 10, priority: 1, scheduledProgramNames: ['A', 'B'] });
     const newTask = task('Task', { rate: 20, priority: 2, scheduledProgramNames: ['B', 'A'] });
     const diff = compare([oldTask], [newTask]);
@@ -82,8 +79,6 @@ describe('task comparison through the public API', () => {
     expect(diff.tasks[0].oldTask).toBe(oldTask);
     expect(diff.tasks[0].newTask).toBe(newTask);
     expect(diff.tasks[0].propertyChanges).toHaveLength(3);
-    expect(diff.summary.tasks).toEqual({ added: 0, removed: 0, modified: 1 });
-    expect(diff.summary.totalChanges).toBe(1);
   });
 
   it('reports schedule order independently of membership', () => {
@@ -95,8 +90,6 @@ describe('task comparison through the public API', () => {
     expect(diff.tasks[0].propertyChanges).toEqual([{
       property: 'scheduledProgramNames', oldValue: ['A', 'B'], newValue: ['B', 'A'],
     }]);
-    expect(diff.summary.tasks.modified).toBe(1);
-    expect(diff.summary.totalChanges).toBe(1);
   });
 
   it('distinguishes absent settings from explicit zero and false', () => {
@@ -115,22 +108,26 @@ describe('task comparison through the public API', () => {
     );
 
     expect(diff.tasks).toEqual([]);
-    expect(diff.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diff);
   });
 
-  it('matches duplicate task names one-to-one before pairing edited tasks', () => {
+  it('reserves unique unchanged task signatures and retains unresolved duplicates', () => {
     const first = task('Task', { rate: 10 });
     const second = task('Task', { rate: 20 });
     const edited = task('Task', { rate: 30 });
     expect(compare([first, second], [second, first]).tasks).toEqual([]);
     const diff = compare([first, second], [edited, first]);
 
-    expect(diff.tasks).toHaveLength(1);
-    expect(diff.tasks[0].oldTask).toBe(second);
-    expect(diff.tasks[0].newTask).toBe(edited);
-    expect(diff.summary.tasks.modified).toBe(1);
-    expect(compare([first, first], [first]).summary.tasks.removed).toBe(1);
-    expect(compare([first], [first, first]).summary.tasks.added).toBe(1);
+    expect(diff.tasks).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'tasks', key: 'Task', reason: 'duplicate-key', oldItems: [second], newItems: [edited] }]);
+
+    const fewer = compare([first, first], [first]), more = compare([first], [first, first]);
+    expect(fewer.tasks).toEqual([]);
+    expect(fewer.correspondence![0].oldItems).toEqual([first, first]);
+    expect(fewer.correspondence![0].newItems).toEqual([first]);
+    expect(more.tasks).toEqual([]);
+    expect(more.correspondence![0].oldItems).toEqual([first]);
+    expect(more.correspondence![0].newItems).toEqual([first, first]);
   });
 
   it.each(['33', '34', '35'])('compares parsed v%s task settings and order', (version) => {
@@ -154,8 +151,6 @@ describe('task comparison through the public API', () => {
         },
       ],
     }]);
-    expect(diff.summary.tasks.modified).toBe(1);
-    expect(diff.summary.totalChanges).toBe(1);
   });
 
   it('excludes preserved task scan metadata from semantic comparison', () => {
@@ -167,6 +162,6 @@ describe('task comparison through the public API', () => {
     const diff = diffControllers(oldResult.data!, newResult.data!);
 
     expect(diff.tasks).toEqual([]);
-    expect(diff.summary.totalChanges).toBe(0);
+    expectNoTypedChanges(diff);
   });
 });

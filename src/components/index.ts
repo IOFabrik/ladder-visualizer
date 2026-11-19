@@ -42,6 +42,7 @@ export { AOILocalTagTable, type AOILocalTagTableProps } from './AOILocalTagTable
 
 // Structured Text Viewer
 export { StructuredTextViewer, type StructuredTextViewerProps } from './StructuredTextViewer';
+export { StructuredTextComparison, type StructuredTextComparisonProps } from './StructuredTextComparison';
 export { RawRoutineViewer, type RawRoutineViewerProps } from './RawRoutineViewer';
 
 // Module Info Table
@@ -53,4 +54,3 @@ export type {
   ComparisonMissingState, ComparisonSide, ComparisonPropertyRow, ComparisonPropertyGridProps,
 } from './comparison/ComparisonPropertyGrid';
 export { ComparisonSequence, type ComparisonSequenceProps } from './comparison/ComparisonSequence';
-export { ChangeCountBadge, type ChangeCountBadgeProps } from './comparison/ChangeCountBadge';

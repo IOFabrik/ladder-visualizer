@@ -15,7 +15,7 @@
  *   - Data types → name
  *   - Data type members → name
  *   - AOIs → name
- *   - Modules → name (with id as tiebreaker)
+ *   - Modules → name; generated positions cannot establish missing identity
  */
 
 import type {
@@ -30,13 +30,14 @@ import type {
   NormalizedDataType,
   NormalizedDataTypeMember,
   NormalizedAOI,
+  AOIParameter,
+  AOILocalTag,
   NormalizedModule,
   STLine,
 } from '../types';
 
 import type {
   L5XDiff,
-  L5XDiffSummary,
   ControllerInfoDiff,
   ProgramDiff,
   ParameterDiff,
@@ -48,13 +49,40 @@ import type {
   DataTypeDiff,
   DataTypeMemberDiff,
   AOIDiff,
+  AOIParameterDiff,
+  AOILocalTagDiff,
   ModuleDiff,
+  CorrespondenceIssue,
 } from './types';
 
 import { diffFBD } from './diffFBD';
 import { diffTasks } from './diffTasks';
+import { alignSequence as alignRungSequence, exactSequenceAnchors as exactRungAnchors } from './sequence-alignment';
 
 import { matchByKey, diffProperties, valuesEqual } from './matching';
+
+type CorrespondenceItem = CorrespondenceIssue['oldItems'][number];
+
+function matchEntities<T extends CorrespondenceItem>(
+  oldItems: T[], newItems: T[], keyFn: (item: T) => string,
+  correspondence: CorrespondenceIssue[], collection: string, owner?: CorrespondenceIssue['owner'],
+) {
+  const result = matchByKey(oldItems, newItems, keyFn);
+  for (const group of result.uncertain) correspondence.push({
+    collection, ...(owner ? { owner } : {}), ...group,
+  });
+  return result;
+}
+
+/** Order is meaningful only for the same uniquely named declarations. */
+function declarationOrder(oldItems: Array<{ name: string }>, newItems: Array<{ name: string }>, property: string) {
+  const oldNames = oldItems.map(item => item.name), newNames = newItems.map(item => item.name);
+  const oldKeys = new Set(oldNames), newKeys = new Set(newNames);
+  if (oldNames.length !== newNames.length || oldNames.some(name => !name) || newNames.some(name => !name)
+    || oldKeys.size !== oldNames.length || newKeys.size !== newNames.length
+    || oldNames.some(name => !newKeys.has(name)) || valuesEqual(oldNames, newNames)) return [];
+  return [{ property, oldValue: oldNames, newValue: newNames }];
+}
 
 // ============================================================================
 // Main Entry Point
@@ -67,24 +95,23 @@ import { matchByKey, diffProperties, valuesEqual } from './matching';
  * @param newController - The "after" state (e.g., current working tree).
  * Compares supported normalized fields only. Preserved XML is outside this API;
  * use diffDocuments to retain independent original-source status and coverage.
- * @returns Per-section details and summary counts, not whole-project equivalence.
+ * @returns Supported change records, not whole-project equivalence.
  */
 export function diffControllers(
   oldController: NormalizedController,
   newController: NormalizedController,
 ): L5XDiff {
+  const correspondence: CorrespondenceIssue[] = [];
   const controllerInfo = diffControllerInfo(oldController, newController);
-  const tasks = diffTasks(oldController.tasks ?? [], newController.tasks ?? []);
+  const tasks = diffTasks(oldController.tasks ?? [], newController.tasks ?? [], correspondence);
   const programs = diffPrograms(
     oldController.programs, newController.programs,
-    oldController.tasks ?? [], newController.tasks ?? [],
+    oldController.tasks ?? [], newController.tasks ?? [], correspondence,
   );
-  const tags = diffTags(oldController.tags, newController.tags);
-  const dataTypes = diffDataTypes(oldController.dataTypes, newController.dataTypes);
-  const aois = diffAOIs(oldController.aois, newController.aois);
-  const modules = diffModules(oldController.modules, newController.modules);
-
-  const summary = summarizeDiff({ programs, tags, dataTypes, aois, modules, tasks });
+  const tags = diffTags(oldController.tags, newController.tags, correspondence);
+  const dataTypes = diffDataTypes(oldController.dataTypes, newController.dataTypes, correspondence);
+  const aois = diffAOIs(oldController.aois, newController.aois, correspondence);
+  const modules = diffModules(oldController.modules, newController.modules, correspondence);
 
   return {
     controllerInfo,
@@ -94,7 +121,7 @@ export function diffControllers(
     dataTypes,
     aois,
     modules,
-    summary,
+    ...(correspondence.length ? { correspondence } : {}),
   };
 }
 
@@ -158,36 +185,26 @@ function diffPrograms(
   newPrograms: NormalizedProgram[],
   oldTasks: NormalizedTask[],
   newTasks: NormalizedTask[],
+  correspondence: CorrespondenceIssue[],
 ): ProgramDiff[] {
-  const { added, removed, matched } = matchByKey(
+  const { added, removed, matched } = matchEntities(
     oldPrograms,
     newPrograms,
-    (p) => p.name,
+    (p) => p.name, correspondence, 'programs',
   );
 
   const diffs: ProgramDiff[] = [];
 
   // Added programs
   for (const prog of added) {
-    const localTagDiffs = diffProgramLocalTags([], prog.localTags ?? []);
-    const parameterDiffs = diffProgramParameters([], prog.parameters ?? []);
+    const localTagDiffs = diffProgramLocalTags([], prog.localTags ?? [], correspondence, { kind: 'program', name: prog.name });
+    const parameterDiffs = diffProgramParameters([], prog.parameters ?? [], correspondence, { kind: 'program', name: prog.name });
     diffs.push({
       name: prog.name,
       kind: 'added',
       newProgram: prog,
-      routineDiffs: prog.routines.map((r) => ({
-        name: r.name,
-        kind: 'added' as const,
-        routineType: r.type,
-        newRoutine: r,
-        fbdDiff: r.fbd ? diffFBD(undefined, r.fbd) : undefined,
-        summary: r.type === 'RLL' ? { rungsAdded: r.rungs.length, rungsRemoved: 0, rungsModified: 0 } : undefined,
-      })),
-      tagDiffs: prog.tags.map((t) => ({
-        name: t.name,
-        kind: 'added' as const,
-        newTag: t,
-      })),
+      routineDiffs: diffRoutines([], prog.routines, correspondence, { kind: 'program', name: prog.name }),
+      tagDiffs: diffTags([], prog.tags, correspondence, { kind: 'program', name: prog.name }),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
       ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
     });
@@ -195,25 +212,14 @@ function diffPrograms(
 
   // Removed programs
   for (const prog of removed) {
-    const localTagDiffs = diffProgramLocalTags(prog.localTags ?? [], []);
-    const parameterDiffs = diffProgramParameters(prog.parameters ?? [], []);
+    const localTagDiffs = diffProgramLocalTags(prog.localTags ?? [], [], correspondence, { kind: 'program', name: prog.name });
+    const parameterDiffs = diffProgramParameters(prog.parameters ?? [], [], correspondence, { kind: 'program', name: prog.name });
     diffs.push({
       name: prog.name,
       kind: 'removed',
       oldProgram: prog,
-      routineDiffs: prog.routines.map((r) => ({
-        name: r.name,
-        kind: 'removed' as const,
-        routineType: r.type,
-        oldRoutine: r,
-        fbdDiff: r.fbd ? diffFBD(r.fbd, undefined) : undefined,
-        summary: r.type === 'RLL' ? { rungsAdded: 0, rungsRemoved: r.rungs.length, rungsModified: 0 } : undefined,
-      })),
-      tagDiffs: prog.tags.map((t) => ({
-        name: t.name,
-        kind: 'removed' as const,
-        oldTag: t,
-      })),
+      routineDiffs: diffRoutines(prog.routines, [], correspondence, { kind: 'program', name: prog.name }),
+      tagDiffs: diffTags(prog.tags, [], correspondence, { kind: 'program', name: prog.name }),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
       ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
     });
@@ -221,10 +227,11 @@ function diffPrograms(
 
   // Matched programs — diff routines and tags within them
   for (const { oldItem, newItem } of matched) {
-    const routineDiffs = diffRoutines(oldItem.routines, newItem.routines);
-    const tagDiffs = diffTags(oldItem.tags, newItem.tags);
-    const localTagDiffs = diffProgramLocalTags(oldItem.localTags ?? [], newItem.localTags ?? []);
-    const parameterDiffs = diffProgramParameters(oldItem.parameters ?? [], newItem.parameters ?? []);
+    const owner = { kind: 'program' as const, name: oldItem.name };
+    const routineDiffs = diffRoutines(oldItem.routines, newItem.routines, correspondence, owner);
+    const tagDiffs = diffTags(oldItem.tags, newItem.tags, correspondence, owner);
+    const localTagDiffs = diffProgramLocalTags(oldItem.localTags ?? [], newItem.localTags ?? [], correspondence, owner);
+    const parameterDiffs = diffProgramParameters(oldItem.parameters ?? [], newItem.parameters ?? [], correspondence, owner);
     const propertyNames = taskOwnsProgramDeclaration(oldItem, oldPrograms, oldTasks) &&
       taskOwnsProgramDeclaration(newItem, newPrograms, newTasks)
       ? PROGRAM_PROPS.filter((property) => property !== 'executingTaskName')
@@ -263,8 +270,10 @@ function diffPrograms(
 function diffProgramParameters(
   oldParameters: NormalizedProgramParameter[],
   newParameters: NormalizedProgramParameter[],
+  correspondence: CorrespondenceIssue[],
+  owner: NonNullable<CorrespondenceIssue['owner']>,
 ): ParameterDiff[] {
-  const { added, removed, matched } = matchByKey(oldParameters, newParameters, (item) => item.name);
+  const { added, removed, matched } = matchEntities(oldParameters, newParameters, (item) => item.name, correspondence, 'parameters', owner);
   const diffs: ParameterDiff[] = [
     ...added.map((parameter) => ({ name: parameter.name, kind: 'added' as const, newParameter: parameter })),
     ...removed.map((parameter) => ({ name: parameter.name, kind: 'removed' as const, oldParameter: parameter })),
@@ -289,14 +298,16 @@ function diffProgramParameters(
 
 const ROUTINE_PROPS = ['description', 'type'];
 
-function diffRoutines(
+export function diffRoutines(
   oldRoutines: NormalizedRoutine[],
   newRoutines: NormalizedRoutine[],
+  correspondence: CorrespondenceIssue[],
+  owner: NonNullable<CorrespondenceIssue['owner']>,
 ): RoutineDiff[] {
-  const { added, removed, matched } = matchByKey(
+  const { added, removed, matched } = matchEntities(
     oldRoutines,
     newRoutines,
-    (r) => r.name,
+    (r) => r.name, correspondence, 'routines', owner,
   );
 
   const diffs: RoutineDiff[] = [];
@@ -308,9 +319,6 @@ function diffRoutines(
       routineType: routine.type,
       newRoutine: routine,
       fbdDiff: routine.fbd ? diffFBD(undefined, routine.fbd) : undefined,
-      summary: routine.type === 'RLL'
-        ? { rungsAdded: routine.rungs.length, rungsRemoved: 0, rungsModified: 0 }
-        : undefined,
     });
   }
 
@@ -321,9 +329,6 @@ function diffRoutines(
       routineType: routine.type,
       oldRoutine: routine,
       fbdDiff: routine.fbd ? diffFBD(routine.fbd, undefined) : undefined,
-      summary: routine.type === 'RLL'
-        ? { rungsAdded: 0, rungsRemoved: routine.rungs.length, rungsModified: 0 }
-        : undefined,
     });
   }
 
@@ -337,16 +342,10 @@ function diffRoutines(
     let rungDiffs: RungDiff[] | undefined;
     let rungAlignment: RoutineDiff['rungAlignment'];
     let stDiff: STDiff | undefined;
-    let summary: RoutineDiff['summary'] | undefined;
 
     if (newItem.type === 'RLL' || oldItem.type === 'RLL') {
       rungAlignment = alignRungs(oldItem.rungs, newItem.rungs);
       rungDiffs = diffRungs(rungAlignment);
-      summary = {
-        rungsAdded: rungDiffs.filter((r) => r.kind === 'added').length,
-        rungsRemoved: rungDiffs.filter((r) => r.kind === 'removed').length,
-        rungsModified: rungDiffs.filter((r) => r.kind === 'modified').length,
-      };
     }
 
     if (newItem.type === 'ST' || oldItem.type === 'ST') {
@@ -370,7 +369,6 @@ function diffRoutines(
         propertyChanges: propertyChanges.length > 0 ? propertyChanges : undefined,
         oldRoutine: oldItem,
         newRoutine: newItem,
-        summary,
       });
     }
   }
@@ -383,100 +381,6 @@ function diffRoutines(
 // ============================================================================
 
 const RUNG_PROPS = ['comment', 'type'];
-
-interface RungSequencePair { oldIndex?: number; newIndex?: number }
-
-/** Hirschberg alignment keeps score rows, rather than a table for the entire routine. */
-function alignRungSequence(
-  oldStart: number, oldEnd: number, newStart: number, newEnd: number,
-  cost: (oldIndex: number, newIndex: number) => number,
-): RungSequencePair[] {
-  const prefix: RungSequencePair[] = [];
-  while (oldStart < oldEnd && newStart < newEnd && cost(oldStart, newStart) === 0) {
-    prefix.push({ oldIndex: oldStart++, newIndex: newStart++ });
-  }
-  if (oldStart === oldEnd) return prefix.concat(Array.from({ length: newEnd - newStart },
-    (_, index) => ({ newIndex: newStart + index })));
-  if (newStart === newEnd) return prefix.concat(Array.from({ length: oldEnd - oldStart },
-    (_, index) => ({ oldIndex: oldStart + index })));
-  if (oldEnd - oldStart === 1) {
-    let match: number | undefined, best = 2;
-    for (let index = newStart; index < newEnd; index++) {
-      const value = cost(oldStart, index);
-      if (value < best) { best = value; match = index; }
-    }
-    if (match === undefined) prefix.push({ oldIndex: oldStart });
-    for (let index = newStart; index < newEnd; index++) {
-      prefix.push({ newIndex: index, oldIndex: index === match ? oldStart : undefined });
-    }
-    return prefix;
-  }
-  const middle = (oldStart + oldEnd) >>> 1;
-  const scoreRow = (start: number, end: number, reverse: boolean) => {
-    const row = Float64Array.from({ length: newEnd - newStart + 1 }, (_, index) => index);
-    for (let i = 0; i < end - start; i++) {
-      let diagonal = row[0];
-      row[0] = i + 1;
-      for (let j = 1; j < row.length; j++) {
-        const previous = row[j];
-        row[j] = Math.min(previous + 1, row[j - 1] + 1, diagonal + cost(
-          reverse ? end - i - 1 : start + i,
-          reverse ? newEnd - j : newStart + j - 1));
-        diagonal = previous;
-      }
-    }
-    return row;
-  };
-  let forward = scoreRow(oldStart, middle, false), backward = scoreRow(middle, oldEnd, true);
-  let split = 0, best = Infinity;
-  for (let index = 0; index < forward.length; index++) {
-    const value = forward[index] + backward[backward.length - index - 1];
-    if (value < best) { best = value; split = index; }
-  }
-  // Release the score rows before descending into either half.
-  forward = backward = new Float64Array(0);
-  return prefix.concat(
-    alignRungSequence(oldStart, middle, newStart, newStart + split, cost),
-    alignRungSequence(middle, oldEnd, newStart + split, newEnd, cost));
-}
-
-/** Myers is fast for ordinary edits; cap its trace and retain the bounded-memory fallback. */
-function exactRungAnchors(oldKeys: string[], newKeys: string[]): Array<{ oldIndex: number; newIndex: number }> {
-  const trace: Int32Array[] = [];
-  for (let depth = 0; depth <= oldKeys.length + newKeys.length; depth++) {
-    if ((depth + 1) ** 2 > 1_000_000) break;
-    const frontier = new Int32Array(2 * depth + 1).fill(-1);
-    const previous = trace[depth - 1];
-    for (let diagonal = -depth; diagonal <= depth; diagonal += 2) {
-      const left = previous?.[diagonal + depth - 2] ?? -1;
-      const right = previous?.[diagonal + depth] ?? -1;
-      let x = depth === 0 ? 0 : diagonal === -depth || (diagonal !== depth && left < right)
-        ? right : left + 1;
-      let y = x - diagonal;
-      while (x < oldKeys.length && y < newKeys.length && oldKeys[x] === newKeys[y]) { x++; y++; }
-      frontier[diagonal + depth] = x;
-      if (x < oldKeys.length || y < newKeys.length) continue;
-      trace.push(frontier);
-      const anchors: Array<{ oldIndex: number; newIndex: number }> = [];
-      x = oldKeys.length; y = newKeys.length;
-      for (let step = depth; step > 0; step--) {
-        const k = x - y, row = trace[step - 1];
-        const priorK = k === -step || (k !== step && (row[k + step - 2] ?? -1) < (row[k + step] ?? -1))
-          ? k + 1 : k - 1;
-        const priorX = row[priorK + step - 1], priorY = priorX - priorK;
-        while (x > priorX && y > priorY) anchors.push({ oldIndex: --x, newIndex: --y });
-        x = priorX; y = priorY;
-      }
-      while (x > 0 && y > 0) anchors.push({ oldIndex: --x, newIndex: --y });
-      return anchors.reverse();
-    }
-    trace.push(frontier);
-  }
-  return alignRungSequence(0, oldKeys.length, 0, newKeys.length,
-    (i, j) => oldKeys[i] === newKeys[j] ? 0 : Infinity).flatMap(pair =>
-    pair.oldIndex === undefined || pair.newIndex === undefined ? []
-      : [{ oldIndex: pair.oldIndex, newIndex: pair.newIndex }]);
-}
 
 /** Exported numbers change on insertion. Reserve unchanged sequence anchors first. */
 function alignRungs(
@@ -592,11 +496,13 @@ const TAG_PROPS = [
 function diffTags(
   oldTags: NormalizedTag[],
   newTags: NormalizedTag[],
+  correspondence: CorrespondenceIssue[],
+  owner?: CorrespondenceIssue['owner'],
 ): TagDiff[] {
-  const { added, removed, matched } = matchByKey(
+  const { added, removed, matched } = matchEntities(
     oldTags,
     newTags,
-    (t) => t.name,
+    (t) => t.name, correspondence, 'tags', owner,
   );
 
   const diffs: TagDiff[] = [];
@@ -642,8 +548,10 @@ const PROGRAM_LOCAL_TAG_PROPS = [
 function diffProgramLocalTags(
   oldTags: NormalizedProgramLocalTag[],
   newTags: NormalizedProgramLocalTag[],
+  correspondence: CorrespondenceIssue[],
+  owner: NonNullable<CorrespondenceIssue['owner']>,
 ): ProgramLocalTagDiff[] {
-  const { added, removed, matched } = matchByKey(oldTags, newTags, (tag) => tag.name);
+  const { added, removed, matched } = matchEntities(oldTags, newTags, (tag) => tag.name, correspondence, 'localTags', owner);
   const diffs: ProgramLocalTagDiff[] = [
     ...added.map((tag) => ({ name: tag.name, kind: 'added' as const, newTag: tag })),
     ...removed.map((tag) => ({ name: tag.name, kind: 'removed' as const, oldTag: tag })),
@@ -687,11 +595,12 @@ const MEMBER_PROPS = [
 function diffDataTypes(
   oldTypes: NormalizedDataType[],
   newTypes: NormalizedDataType[],
+  correspondence: CorrespondenceIssue[],
 ): DataTypeDiff[] {
-  const { added, removed, matched } = matchByKey(
+  const { added, removed, matched } = matchEntities(
     oldTypes,
     newTypes,
-    (dt) => dt.name,
+    (dt) => dt.name, correspondence, 'dataTypes',
   );
 
   const diffs: DataTypeDiff[] = [];
@@ -700,7 +609,7 @@ function diffDataTypes(
     diffs.push({
       name: dt.name,
       kind: 'added',
-      memberDiffs: [],
+      memberDiffs: diffDataTypeMembers([], dt.members, correspondence, { kind: 'dataType', name: dt.name }),
       newDataType: dt,
     });
   }
@@ -709,7 +618,7 @@ function diffDataTypes(
     diffs.push({
       name: dt.name,
       kind: 'removed',
-      memberDiffs: [],
+      memberDiffs: diffDataTypeMembers(dt.members, [], correspondence, { kind: 'dataType', name: dt.name }),
       oldDataType: dt,
     });
   }
@@ -720,7 +629,8 @@ function diffDataTypes(
       newItem as unknown as Record<string, unknown>,
       DATATYPE_PROPS,
     );
-    const memberDiffs = diffDataTypeMembers(oldItem.members, newItem.members);
+    propertyChanges.push(...declarationOrder(oldItem.members, newItem.members, 'memberOrder'));
+    const memberDiffs = diffDataTypeMembers(oldItem.members, newItem.members, correspondence, { kind: 'dataType', name: oldItem.name });
 
     if (propertyChanges.length > 0 || memberDiffs.length > 0) {
       diffs.push({
@@ -740,11 +650,13 @@ function diffDataTypes(
 function diffDataTypeMembers(
   oldMembers: NormalizedDataTypeMember[],
   newMembers: NormalizedDataTypeMember[],
+  correspondence: CorrespondenceIssue[],
+  owner: NonNullable<CorrespondenceIssue['owner']>,
 ): DataTypeMemberDiff[] {
-  const { added, removed, matched } = matchByKey(
+  const { added, removed, matched } = matchEntities(
     oldMembers,
     newMembers,
-    (m) => m.name,
+    (m) => m.name, correspondence, 'members', owner,
   );
 
   const diffs: DataTypeMemberDiff[] = [];
@@ -797,79 +709,86 @@ const AOI_LOCAL_TAG_PROPS = [
   'defaultValue', 'defaultData',
 ];
 
+function diffAOIParameters(oldParameters: AOIParameter[], newParameters: AOIParameter[],
+  correspondence: CorrespondenceIssue[], owner: NonNullable<CorrespondenceIssue['owner']>): AOIParameterDiff[] {
+  const { added, removed, matched } = matchEntities(oldParameters, newParameters,
+    parameter => parameter.name, correspondence, 'parameters', owner);
+  const diffs: AOIParameterDiff[] = [
+    ...added.map(parameter => ({ name: parameter.name, kind: 'added' as const, newParameter: parameter })),
+    ...removed.map(parameter => ({ name: parameter.name, kind: 'removed' as const, oldParameter: parameter })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(oldItem as unknown as Record<string, unknown>,
+      newItem as unknown as Record<string, unknown>, AOI_PARAMETER_PROPS);
+    if (propertyChanges.length) diffs.push({ name: oldItem.name, kind: 'modified', propertyChanges,
+      oldParameter: oldItem, newParameter: newItem });
+  }
+  return diffs;
+}
+
+function diffAOILocalTags(oldTags: AOILocalTag[], newTags: AOILocalTag[],
+  correspondence: CorrespondenceIssue[], owner: NonNullable<CorrespondenceIssue['owner']>): AOILocalTagDiff[] {
+  const { added, removed, matched } = matchEntities(oldTags, newTags,
+    tag => tag.name, correspondence, 'localTags', owner);
+  const diffs: AOILocalTagDiff[] = [
+    ...added.map(tag => ({ name: tag.name, kind: 'added' as const, newTag: tag })),
+    ...removed.map(tag => ({ name: tag.name, kind: 'removed' as const, oldTag: tag })),
+  ];
+  for (const { oldItem, newItem } of matched) {
+    const propertyChanges = diffProperties(oldItem as unknown as Record<string, unknown>,
+      newItem as unknown as Record<string, unknown>, AOI_LOCAL_TAG_PROPS);
+    if (propertyChanges.length) diffs.push({ name: oldItem.name, kind: 'modified', propertyChanges,
+      oldTag: oldItem, newTag: newItem });
+  }
+  return diffs;
+}
+
 function diffAOIs(
   oldAOIs: NormalizedAOI[],
   newAOIs: NormalizedAOI[],
+  correspondence: CorrespondenceIssue[],
 ): AOIDiff[] {
-  const { added, removed, matched } = matchByKey(
+  const { added, removed, matched } = matchEntities(
     oldAOIs,
     newAOIs,
-    (a) => a.name,
+    (a) => a.name, correspondence, 'aois',
   );
 
   const diffs: AOIDiff[] = [];
 
   for (const aoi of added) {
-    diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi, routineDiffs: diffRoutines([], aoi.routines) });
+    const owner = { kind: 'aoi' as const, name: aoi.name };
+    diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi,
+      parameterDiffs: diffAOIParameters([], aoi.parameters, correspondence, owner),
+      localTagDiffs: diffAOILocalTags([], aoi.localTags, correspondence, owner),
+      routineDiffs: diffRoutines([], aoi.routines, correspondence, owner) });
   }
 
   for (const aoi of removed) {
-    diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi, routineDiffs: diffRoutines(aoi.routines, []) });
+    const owner = { kind: 'aoi' as const, name: aoi.name };
+    diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi,
+      parameterDiffs: diffAOIParameters(aoi.parameters, [], correspondence, owner),
+      localTagDiffs: diffAOILocalTags(aoi.localTags, [], correspondence, owner),
+      routineDiffs: diffRoutines(aoi.routines, [], correspondence, owner) });
   }
 
   for (const { oldItem, newItem } of matched) {
+    const owner = { kind: 'aoi' as const, name: oldItem.name };
     const propertyChanges = diffProperties(
       oldItem as unknown as Record<string, unknown>,
       newItem as unknown as Record<string, unknown>,
       AOI_PROPS,
     );
+    propertyChanges.push(...declarationOrder(oldItem.parameters, newItem.parameters, 'parameterOrder'));
 
-    // Compute parameter summary
-    const paramMatch = matchByKey(oldItem.parameters, newItem.parameters, (p) => p.name);
-    let paramModified = 0;
-    for (const { oldItem: oldP, newItem: newP } of paramMatch.matched) {
-      const pChanges = diffProperties(
-        oldP as unknown as Record<string, unknown>,
-        newP as unknown as Record<string, unknown>,
-        AOI_PARAMETER_PROPS,
-      );
-      if (pChanges.length > 0) paramModified++;
-    }
-
-    const localMatch = matchByKey(oldItem.localTags, newItem.localTags, (tag) => tag.name);
-    let localModified = 0;
-    for (const { oldItem: oldTag, newItem: newTag } of localMatch.matched) {
-      const localChanges = diffProperties(
-        oldTag as unknown as Record<string, unknown>,
-        newTag as unknown as Record<string, unknown>,
-        AOI_LOCAL_TAG_PROPS,
-      );
-      if (localChanges.length > 0) localModified++;
-    }
+    const parameterDiffs = diffAOIParameters(oldItem.parameters, newItem.parameters, correspondence, owner);
+    const localTagDiffs = diffAOILocalTags(oldItem.localTags, newItem.localTags, correspondence, owner);
 
     // Check routines within the AOI
-    const routineDiffs = diffRoutines(oldItem.routines, newItem.routines);
+    const routineDiffs = diffRoutines(oldItem.routines, newItem.routines, correspondence, owner);
 
-    const paramSummary = {
-      added: paramMatch.added.length,
-      removed: paramMatch.removed.length,
-      modified: paramModified,
-    };
-    const localTagSummary = {
-      added: localMatch.added.length,
-      removed: localMatch.removed.length,
-      modified: localModified,
-    };
-
-    const hasChanges =
-      propertyChanges.length > 0 ||
-      paramSummary.added > 0 ||
-      paramSummary.removed > 0 ||
-      paramSummary.modified > 0 ||
-      localTagSummary.added > 0 ||
-      localTagSummary.removed > 0 ||
-      localTagSummary.modified > 0 ||
-      routineDiffs.length > 0;
+    const hasChanges = propertyChanges.length > 0 || parameterDiffs.length > 0
+      || localTagDiffs.length > 0 || routineDiffs.length > 0;
 
     if (hasChanges) {
       diffs.push({
@@ -879,8 +798,8 @@ function diffAOIs(
         oldAOI: oldItem,
         newAOI: newItem,
         routineDiffs,
-        parameterSummary: paramSummary,
-        localTagSummary,
+        parameterDiffs,
+        localTagDiffs,
       });
     }
   }
@@ -902,12 +821,13 @@ const MODULE_PROPS = [
 function diffModules(
   oldModules: NormalizedModule[],
   newModules: NormalizedModule[],
+  correspondence: CorrespondenceIssue[],
 ): ModuleDiff[] {
-  // Match by name (with id as a string fallback key for unnamed modules)
-  const { added, removed, matched } = matchByKey(
+  // Generated module positions do not establish a missing source identity.
+  const { added, removed, matched } = matchEntities(
     oldModules,
     newModules,
-    (m) => m.name || `__module_id_${m.id}`,
+    (m) => m.name, correspondence, 'modules',
   );
 
   const diffs: ModuleDiff[] = [];
@@ -952,68 +872,4 @@ function diffModules(
   }
 
   return diffs;
-}
-
-// ============================================================================
-// Summary Computation
-// ============================================================================
-
-function countChanges(items: Array<{ kind: string }>): { added: number; removed: number; modified: number } {
-  let added = 0, removed = 0, modified = 0;
-  for (const item of items) {
-    if (item.kind === 'added') added++;
-    else if (item.kind === 'removed') removed++;
-    else if (item.kind === 'modified') modified++;
-  }
-  return { added, removed, modified };
-}
-
-/** Derive counts from returned details. Parent and child groups remain separate. */
-export function summarizeDiff({ programs, tags, dataTypes, aois, modules, tasks }:
-  Pick<L5XDiff, 'programs' | 'tags' | 'dataTypes' | 'aois' | 'modules' | 'tasks'>,
-): L5XDiffSummary {
-  const programCounts = countChanges(programs);
-  const parameterCounts = countChanges(programs.flatMap((program) => program.parameterDiffs ?? []));
-  const taskCounts = countChanges(tasks);
-  const tagCounts = countChanges(tags);
-  const dataTypeCounts = countChanges(dataTypes);
-  const aoiCounts = countChanges(aois);
-  const moduleCounts = countChanges(modules);
-
-  // Aggregate routine and rung counts from within programs
-  const allRoutineDiffs = programs.flatMap((p) => p.routineDiffs);
-  const routineCounts = countChanges(allRoutineDiffs);
-
-  const allRungDiffs = allRoutineDiffs.flatMap((r) => r.rungDiffs ?? []);
-  const rungCounts = countChanges(allRungDiffs);
-
-  // Also count program-scoped tags
-  const programTagDiffs = programs.flatMap((p) => [...p.tagDiffs, ...(p.localTagDiffs ?? [])]);
-  tagCounts.added += programTagDiffs.filter((t) => t.kind === 'added').length;
-  tagCounts.removed += programTagDiffs.filter((t) => t.kind === 'removed').length;
-  tagCounts.modified += programTagDiffs.filter((t) => t.kind === 'modified').length;
-
-  const totalChanges =
-    programCounts.added + programCounts.removed + programCounts.modified +
-    routineCounts.added + routineCounts.removed + routineCounts.modified +
-    rungCounts.added + rungCounts.removed + rungCounts.modified +
-    tagCounts.added + tagCounts.removed + tagCounts.modified +
-    parameterCounts.added + parameterCounts.removed + parameterCounts.modified +
-    taskCounts.added + taskCounts.removed + taskCounts.modified +
-    dataTypeCounts.added + dataTypeCounts.removed + dataTypeCounts.modified +
-    aoiCounts.added + aoiCounts.removed + aoiCounts.modified +
-    moduleCounts.added + moduleCounts.removed + moduleCounts.modified;
-
-  return {
-    totalChanges,
-    programs: programCounts,
-    parameters: parameterCounts,
-    tasks: taskCounts,
-    routines: routineCounts,
-    rungs: rungCounts,
-    tags: tagCounts,
-    dataTypes: dataTypeCounts,
-    aois: aoiCounts,
-    modules: moduleCounts,
-  };
 }

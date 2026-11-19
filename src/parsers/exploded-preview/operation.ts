@@ -20,6 +20,13 @@ export class PreviewOperationError extends Error {
   constructor(readonly issue: ParseError) { super(issue.message); this.name = 'PreviewOperationError'; }
 }
 
+/** A file's remaining allowance is not the configured limit for the whole operation. */
+export function previewNodeLimitMessage(limit: number, remaining?: number): string {
+  return `The preview exceeds the shared limit of ${limit.toLocaleString('en-US')} XML elements and generated lines.`
+    + (remaining === undefined ? '' : ` The remaining allowance for this file was ${Math.max(0, remaining).toLocaleString('en-US')}.`)
+    + ' Use Raw to inspect the original file.';
+}
+
 /** One revision's work budget. Its owner disposes it after capture, verification and assembly. */
 export class PreviewOperation {
   readonly limits: Readonly<PreviewResourceLimits>;
@@ -144,7 +151,7 @@ export class PreviewOperation {
     this.count(count, path);
     this.counts.xmlNodes += count;
     if (this.counts.xmlNodes > this.limits.maxXmlNodes) {
-      this.stop(createParseError(`Preview XML and generated lines exceed the ${this.limits.maxXmlNodes} element limit.`, {
+      this.stop(createParseError(previewNodeLimitMessage(this.limits.maxXmlNodes), {
         code: ParseErrorCodes.XML_NODE_LIMIT_EXCEEDED,
       }), path);
       this.check(path);
@@ -156,12 +163,17 @@ export class PreviewOperation {
       this.check(path);
       const result = readXml(input, { ...this.options, resourceLimits: {
         ...this.limits, maxXmlNodes: this.limits.maxXmlNodes - this.counts.xmlNodes,
-      } });
+      } }, nodes => this.chargeNodes(nodes, path));
       if (!result.success || !result.data) {
-        this.stop(result.errors?.[0] ?? createParseError('Could not decode preview XML.', { code: ParseErrorCodes.INVALID_XML }), path);
+        const issue = result.errors?.[0] ?? createParseError('Could not decode preview XML.', { code: ParseErrorCodes.INVALID_XML });
+        // Malformed content belongs to its physical file. Safety, resource and
+        // execution failures still terminate this revision's shared operation.
+        if (issue.code === ParseErrorCodes.INVALID_XML) return result;
+        this.stop(issue.code === ParseErrorCodes.XML_NODE_LIMIT_EXCEEDED ? {
+          ...issue, message: previewNodeLimitMessage(this.limits.maxXmlNodes, this.limits.maxXmlNodes - this.counts.xmlNodes), cause: issue,
+        } : issue, path);
         return createFailureResult([this.firstFailure!]);
       }
-      this.chargeNodes(result.data.sourceElements.length, path);
       return result;
     } catch (error) {
       if (error instanceof PreviewOperationError) return createFailureResult([error.issue]);

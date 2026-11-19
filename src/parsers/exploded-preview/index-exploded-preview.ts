@@ -27,6 +27,8 @@ export interface ExplodedPreviewPropertyEntry {
 /** Adapter over one immutable, already verified v2 preview revision. */
 export interface VerifiedExplodedPreviewSource {
   readonly entries: readonly PreviewSourceEntry[];
+  /** Rebind cancellation only; retain the same immutable files and projections. */
+  withSignal?(signal: AbortSignal): VerifiedExplodedPreviewSource;
   /** Return exactly the requested bytes from this revision, or reject the read. */
   readBytes(path: string, range: ExplodedPreviewByteRange): Promise<Uint8Array>;
   /** Optionally return the exact UTF-8 XML prefix through the first opening tag, at most maxBytes. */
