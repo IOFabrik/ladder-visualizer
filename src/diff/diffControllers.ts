@@ -175,6 +175,13 @@ export function taskOwnsProgramDeclaration(
   if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
     return false;
   }
+  const programIdentity = program.name.toLowerCase(), taskIdentity = program.executingTaskName.toLowerCase();
+  if (programs.filter(item => item.name.toLowerCase() === programIdentity).length !== 1
+    || tasks.filter(task => task.name.toLowerCase() === taskIdentity).length !== 1
+    || tasks.reduce((count, task) => count + task.scheduledProgramNames
+      .filter(name => name.toLowerCase() === programIdentity).length, 0) !== 1) {
+    return false;
+  }
   const references = tasks.flatMap((task) => task.scheduledProgramNames
     .filter((name) => name === program.name).map(() => task));
   return references.length === 1 && references[0].name === program.executingTaskName &&
