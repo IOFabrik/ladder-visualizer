@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { diffControllers, parseString } from '../../src';
+import { diffControllers, diffDocuments, parseString } from '../../src';
 import type {
   NormalizedController, NormalizedProgram, NormalizedProgramParameter, NormalizedTask,
 } from '../../src';
@@ -199,13 +199,59 @@ describe('program properties and task assignment ownership', () => {
     ['no task context', []],
     ['contradictory context', [task('Other', ['Main'])]],
     ['duplicate scheduled references', [task('A', ['Main', 'Main'])]],
+    ['case-variant scheduled references', [task('A', ['Main', 'main'])]],
+    ['case-variant schedule without exact agreement', [task('A', ['main'])]],
     ['duplicate task names', [task('A', ['Main']), task('A', [])]],
+    ['case-variant task names', [task('A', ['Main']), task('a', [])]],
+    ['case-variant task without exact agreement', [task('a', ['Main'])]],
   ])('compares the declaration locally with %s', (_case, oldTasks) => {
     const before = controller([program({ executingTaskName: 'A' })], oldTasks);
     const after = controller([program({ executingTaskName: 'B' })], [task('B', ['Main'])]);
     const diff = diffControllers(before, after);
     expect(diff.programs[0].propertyChanges).toEqual([
       { property: 'executingTaskName', oldValue: 'A', newValue: 'B' },
+    ]);
+  });
+
+  it.each(['previous', 'current'] as const)('retains task declaration edits with a case-variant %s program identity', side => {
+    const before = controller([program({ executingTaskName: 'A' }), ...(side === 'previous' ? [program({ name: 'main' })] : [])], [task('A', ['Main'])]);
+    const after = controller([program({ executingTaskName: 'B' }), ...(side === 'current' ? [program({ name: 'main' })] : [])], [task('B', ['Main'])]);
+    const diff = diffControllers(before, after);
+    expect(diff.programs.find(item => item.name === 'Main')?.propertyChanges).toEqual([
+      { property: 'executingTaskName', oldValue: 'A', newValue: 'B' },
+    ]);
+    expect(diff.programs.find(item => item.name === 'main')?.kind).toBe(side === 'previous' ? 'removed' : 'added');
+    expect(diff.correspondence).toBeUndefined();
+  });
+
+  it.each(['previous', 'current'] as const)('retains exported assignment and schedule values with case-variant %s references in L5X', side => {
+    const document = (assignment: string, namesA: string[], namesB: string[]) => {
+      const exportedTask = (name: string, names: string[]) => `<Task Name="${name}" Type="CONTINUOUS"><ScheduledPrograms>${names.map(name => `<ScheduledProgram Name="${name}"/>`).join('')}</ScheduledPrograms></Task>`;
+      return `<RSLogix5000Content SoftwareRevision="34.01" TargetName="C" TargetType="Controller"><Controller Name="C"><Programs><Program Name="P" ExecutingTaskName="${assignment}"><Tags/><Routines/></Program></Programs><Tasks>${exportedTask('A', namesA)}${exportedTask('B', namesB)}</Tasks></Controller></RSLogix5000Content>`;
+    };
+    const oldNames = side === 'previous' ? ['P', 'p'] : ['P'];
+    const newNames = side === 'current' ? ['P', 'p'] : ['P'];
+    const beforeSource = document('A', oldNames, []), afterSource = document('B', [], newNames);
+    const before = parseString(beforeSource, 'l5x'), after = parseString(afterSource, 'l5x');
+    expect(before.success).toBe(true);
+    expect(after.success).toBe(true);
+    expect(before.data?.programs[0].executingTaskName).toBe('A');
+    expect(after.data?.programs[0].executingTaskName).toBe('B');
+    expect(before.data?.tasks.map(item => item.scheduledProgramNames)).toEqual([oldNames, []]);
+    expect(after.data?.tasks.map(item => item.scheduledProgramNames)).toEqual([[], newNames]);
+    const normalized = diffControllers(before.data!, after.data!);
+    const result = diffDocuments({ state: 'present', source: beforeSource }, { state: 'present', source: afterSource });
+    expect(result.coverage.typed).toBe('available');
+    expect(result.oldRevision).toMatchObject({ state: 'present', source: beforeSource, parseResult: { success: true } });
+    expect(result.newRevision).toMatchObject({ state: 'present', source: afterSource, parseResult: { success: true } });
+    expect(result.typed?.programs).toEqual(normalized.programs);
+    expect(result.typed?.programs).toMatchObject([{ name: 'P', kind: 'modified',
+      oldProgram: { name: 'P', executingTaskName: 'A' }, newProgram: { name: 'P', executingTaskName: 'B' },
+      propertyChanges: [{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }],
+    }]);
+    expect(result.typed?.tasks.map(item => ({ name: item.name, changes: item.propertyChanges }))).toEqual([
+      { name: 'A', changes: [{ property: 'scheduledProgramNames', oldValue: oldNames, newValue: [] }] },
+      { name: 'B', changes: [{ property: 'scheduledProgramNames', oldValue: [], newValue: newNames }] },
     ]);
   });
 

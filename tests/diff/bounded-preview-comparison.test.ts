@@ -312,10 +312,11 @@ describe('bounded immutable preview comparison', () => {
     const assignedPath = side === 'previous' ? taskA : taskB, otherPath = side === 'previous' ? taskB : taskA;
     const assignedName = side === 'previous' ? 'A' : 'B', otherName = side === 'previous' ? 'B' : 'A';
     const controls = [
-      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true },
-      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true },
-      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true },
-      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false },
+      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true, diagnostics: true },
+      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true, diagnostics: true },
+      { name: 'case-variant scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + '<ScheduledProgram Name="p"/>') }, available: true, diagnostics: false },
+      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true, diagnostics: true },
+      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false, diagnostics: true },
     ];
     for (const control of controls) {
       const old = source({ ...oldFiles, ...(side === 'previous' ? control.files : {}) });
@@ -323,12 +324,21 @@ describe('bounded immutable preview comparison', () => {
       const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
       const selected = review.current.items.find(item => item.kind === 'program')!;
       const detail = await review.resolve(selected.id);
+      for (const [revision, assignment] of [['previous', 'A'], ['current', 'B']] as const) {
+        const properties = detail.entries[0][revision]?.properties;
+        expect(properties?.model, control.name).toMatchObject({ kind: 'program', value: { name: 'P', executingTaskName: assignment } });
+        expect(properties?.assignmentContext?.available, control.name).toBe(revision === side ? control.available : true);
+        expect(properties?.sourceElements?.find(element => element.sourcePath === properties.sourceElementPath)?.attributes.ExecutingTaskName, control.name).toBe(assignment);
+      }
+      if (!control.diagnostics) {
+        expect(detail.entries[0][side]?.properties?.assignmentContext?.tasks, control.name).toEqual(side === 'previous'
+          ? [{ name: 'A', scheduledProgramNames: ['P', 'p'] }, { name: 'B', scheduledProgramNames: [] }]
+          : [{ name: 'A', scheduledProgramNames: [] }, { name: 'B', scheduledProgramNames: ['P', 'p'] }]);
+        expect(detail.diagnostics, control.name).toEqual([]);
+      } else expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
+      expect(review.subjects[0].state, control.name).toBe('changed');
       expect(detail.state, control.name).toBe('changed');
       expect(detail.entries[0].changes, control.name).toEqual([{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }]);
-      expect(detail.entries[0][side]?.properties?.assignmentContext?.available, control.name).toBe(control.available);
-      expect(detail.entries[0].previous?.properties?.model, control.name).toMatchObject({ kind: 'program', value: { executingTaskName: 'A' } });
-      expect(detail.entries[0].current?.properties?.model, control.name).toMatchObject({ kind: 'program', value: { executingTaskName: 'B' } });
-      expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
       review.dispose();
     }
   });
