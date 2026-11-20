@@ -52,8 +52,8 @@ export interface BoundedPreviewSubject {
   readonly source: 'identical' | 'different' | 'unavailable';
   readonly previousIds: readonly string[];
   readonly currentIds: readonly string[];
-  /** Semantic changes only; physical ownership alone does not make an item changed. */
-  readonly itemChanges: readonly { readonly id: string; readonly kind: ChangeKind }[];
+  /** Verified semantic pairs only; their containing subject retains the physical source. */
+  readonly itemChanges: readonly { readonly previousId?: string; readonly currentId?: string; readonly kind: ChangeKind }[];
   readonly diagnostics: readonly BoundedPreviewDiagnostic[];
 }
 export interface BoundedPreviewValue {
@@ -508,8 +508,10 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       const source = valid ? await serial(() => sourceStatus(previous, current, oldPath, file.path, signal)) : 'unavailable';
       subjects.set(id, { file, source, before, after, valid });
       const prepared = await serial(() => detail(id));
-      const itemChanges = prepared.entries.flatMap(entry => entry.changeKind ? [entry.previous, entry.current]
-        .flatMap(value => value ? [Object.freeze({ id: value.item.id, kind: entry.changeKind! })] : []) : []);
+      const itemChanges = prepared.entries.flatMap(entry => entry.changeKind ? [Object.freeze({
+        ...(entry.previous ? { previousId: entry.previous.item.id } : {}),
+        ...(entry.current ? { currentId: entry.current.item.id } : {}), kind: entry.changeKind,
+      })] : []);
       summaries.push(Object.freeze({ id, file, source, state: prepared.state === 'context' ? 'unchanged' : prepared.state, previousIds: Object.freeze(before.map(item => item.id)), currentIds: Object.freeze(after.map(item => item.id)), itemChanges: Object.freeze(itemChanges), diagnostics: prepared.diagnostics.slice(0, 8) }));
       // Preparing every Git subject must not retain their full normalized values.
       cached = undefined;

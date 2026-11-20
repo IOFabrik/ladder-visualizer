@@ -74,7 +74,11 @@ subject. Jobs run serially. Their full models are released between subjects,
 leaving compact summaries and indexed navigation. A large unrelated value body
 does not need to become a normalized object graph.
 
-Use a subject's `itemChanges` to decorate changed navigation entries. Its
+Use a subject's `itemChanges` to decorate changed navigation entries and build
+changed declaration rows. Each record retains the verified `previousId` and
+`currentId` pair with its `kind`. An addition has only `currentId`; a removal has
+only `previousId`. Keep the containing subject to identify the physical source.
+Do not infer another pair from declaration names. The subject's
 `previousIds` and `currentIds` describe physical ownership, which can include
 unchanged inline declarations and their owner. File ownership alone does not
 establish a change to each contained entry.
