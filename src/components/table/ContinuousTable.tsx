@@ -43,18 +43,24 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
   renderRows?: (row: Row, index: number) => ReactNode; estimateSize?: number; keepMountedIndex?: number; scrollResetKey?: string; className?: string;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
+  const [focusedKey, setFocusedKey] = useState<string>();
+  const indexKey = getIndexKey ?? ((index: number) => getKey(rowAt(index)));
+  let focusedIndex = -1;
+  if (focusedKey !== undefined) for (let index = 0; index < count; index += 1) {
+    if (indexKey(index) === focusedKey) { focusedIndex = index; break; }
+  }
   const virtual = useVirtualizer({ count, getScrollElement: () => viewport.current,
-    estimateSize: () => estimateSize, overscan: 6, getItemKey: getIndexKey ?? (index => getKey(rowAt(index))),
+    estimateSize: () => estimateSize, overscan: 6, getItemKey: indexKey,
     initialRect: { width: 800, height: 360 }, rangeExtractor: range => {
       const indices = defaultRangeExtractor(range);
-      return keepMountedIndex === undefined || keepMountedIndex < 0 || indices.includes(keepMountedIndex)
-        ? indices : [...indices, keepMountedIndex].sort((left, right) => left - right);
+      for (const index of [keepMountedIndex, focusedIndex]) if (index !== undefined && index >= 0 && index < count && !indices.includes(index)) indices.push(index);
+      return indices.sort((left, right) => left - right);
     } });
   const items = virtual.getVirtualItems();
   useEffect(() => {
     if (!viewport.current || scrollResetKey === undefined) return;
     viewport.current.scrollTop = 0;
-    viewport.current.dispatchEvent(new Event('scroll'));
+    queueMicrotask(() => viewport.current?.dispatchEvent(new Event('scroll')));
   }, [scrollResetKey]);
   const last = items[items.length - 1];
   return <section aria-label={label} className={`continuous-table-container ${className}`} style={{ ...tableStyles.wrapper, minWidth: 0 }}>
@@ -76,7 +82,8 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
         {items.map((item, position) => {
           const row = rowAt(item.index);
           const gap = Math.max(0, item.start - (items[position - 1]?.end ?? 0));
-          return <TableGroup key={getKey(row)} gap={gap} columns={columns.length} index={item.index} measure={virtual.measureElement}>
+          return <TableGroup key={getKey(row)} gap={gap} columns={columns.length} index={item.index} measure={virtual.measureElement}
+            onFocus={() => setFocusedKey(indexKey(item.index))} onBlur={() => setFocusedKey(undefined)}>
             {renderRows ? renderRows(row, item.index) : <tr>{columns.map(column => <td key={column.key} style={{ ...tableStyles.cell, overflowWrap: 'anywhere' }}>
               {column.render ? column.render(row) : String(column.value?.(row) ?? '-')}
             </td>)}</tr>}
@@ -89,11 +96,14 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
   </section>;
 }
 
-function TableGroup({ gap, columns, index, measure, children }: {
-  gap: number; columns: number; index: number; measure: (element: HTMLTableSectionElement | null) => void; children: ReactNode;
+function TableGroup({ gap, columns, index, measure, onFocus, onBlur, children }: {
+  gap: number; columns: number; index: number; measure: (element: HTMLTableSectionElement | null) => void;
+  onFocus: () => void; onBlur: () => void; children: ReactNode;
 }) {
   return <>{gap > 0 && <tbody aria-hidden="true"><tr><td colSpan={columns} style={{ height: gap, padding: 0, border: 0 }} /></tr></tbody>}
-    <tbody data-index={index} ref={measure}>{children}</tbody></>;
+    <tbody data-index={index} ref={measure} onFocusCapture={onFocus} onBlurCapture={event => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) onBlur();
+    }}>{children}</tbody></>;
 }
 
 export function MetadataSearch({ query, onChange, label, count, total }: {

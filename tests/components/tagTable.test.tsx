@@ -432,6 +432,22 @@ describe('TagTable', () => {
     await act(async () => root.unmount());
   });
 
+  it('keeps a focused member control mounted while its row leaves the visible range', async () => {
+    const tag: NormalizedTag = { name: 'Events', tagType: 'Base', dataType: 'Event', dimensions: [600], scope: 'Controller' };
+    const { container, root } = await renderInteractive([tag], undefined, [{ name: 'Event', class: 'User',
+      members: [{ name: 'Count', dataType: 'DINT', dimension: 0 }] }]);
+    document.body.append(container);
+    await clickExpansion(container, 'Events');
+    const focused = container.querySelector<HTMLButtonElement>('[aria-label="Expand Events[0]"]')!;
+    await act(async () => focused.focus());
+    const viewport = container.querySelector<HTMLDivElement>('[data-continuous-viewport]')!;
+    await act(async () => { viewport.scrollTop = 500 * 34; viewport.dispatchEvent(new Event('scroll')); });
+    expect(document.activeElement).toBe(focused);
+    expect(focused.isConnected).toBe(true);
+    expect(visiblePaths(container).length).toBeLessThan(40);
+    await act(async () => root.unmount()); container.remove();
+  });
+
   it('sorts metadata extra columns through accessible column buttons', async () => {
     const alpha: NormalizedTag = { name: 'Alpha', tagType: 'Base', dataType: 'DINT', scope: 'Controller', externalAccess: 'Read/Write' };
     const beta: NormalizedTag = { name: 'Beta', tagType: 'Base', dataType: 'DINT', scope: 'Controller', externalAccess: 'None' };
