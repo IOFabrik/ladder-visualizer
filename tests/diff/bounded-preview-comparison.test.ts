@@ -583,3 +583,89 @@ describe('bounded immutable preview comparison', () => {
     }
   });
 });
+
+describe('bounded selected datatype member comparison', () => {
+  const path = `${root}/DataTypes/Recipe.xml`;
+  const member = (name: string, description: string) => `<Member Name="${name}" DataType="DINT" Dimension="0"><Description>${description}</Description></Member>`;
+  const definition = (members: string) => `<DataType Name="Recipe" Family="NoFamily" Class="User"><Members>${members}</Members></DataType>`;
+  const envelope = (xml: string) => `<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01"><Controller Name="C"><DataTypes>${xml}</DataTypes></Controller></RSLogix5000Content>`;
+  const unchanged = member('Sibling', 'Unchanged sibling');
+  const compare = (previous: string, current: string) => prepare(present(source({ [path]: previous }).input),
+    present(source({ [path]: current }).input), [file(path)]);
+
+  it('reports only Recipe.Count beside its unchanged sibling through the existing L5X comparator', async () => {
+    const before = definition(member('Count', 'Previous Count') + unchanged);
+    const after = definition(member('Count', 'Current Count') + unchanged);
+    const review = await compare(before, after);
+    try {
+      expect(review.subjects[0].state).toBe('changed');
+      const entry = (await review.resolve(review.subjects[0].id)).entries[0];
+      expect(entry.changeKind).toBe('modified');
+      expect(entry.changes).toEqual([]);
+      expect(entry.dataTypeDiff?.memberDiffs).toMatchObject([{ name: 'Count', kind: 'modified',
+        propertyChanges: [{ property: 'description', oldValue: 'Previous Count', newValue: 'Current Count' }] }]);
+      expect(entry.dataTypeDiff?.memberDiffs).toHaveLength(1);
+      const l5x = api.diffDocuments({ state: 'present', source: envelope(before) }, { state: 'present', source: envelope(after) });
+      expect(l5x.coverage.typed).toBe('available');
+      expect(l5x.typed?.dataTypes).toHaveLength(1);
+      const memberChanges = (diff: typeof entry.dataTypeDiff) => diff?.memberDiffs.map(({ name, kind, propertyChanges }) => ({ name, kind, propertyChanges }));
+      expect(memberChanges(entry.dataTypeDiff)).toEqual(memberChanges(l5x.typed?.dataTypes[0]));
+      expect(entry.changes).toEqual(l5x.typed?.dataTypes[0].propertyChanges ?? []);
+      expect(entry.dataTypeDiff?.oldDataType).toBe(entry.previous?.declaration?.model?.value);
+      expect(entry.dataTypeDiff?.newDataType).toBe(entry.current?.declaration?.model?.value);
+      expect(entry.dataTypeDiff?.oldDataType?.members).toHaveLength(2);
+      expect(entry.dataTypeDiff?.newDataType?.members).toHaveLength(2);
+      expect(JSON.stringify(review.subjects)).not.toMatch(/memberDiffs|dataTypeDiff|Previous Count|Current Count/);
+    } finally { review.dispose(); }
+  });
+
+  it('reports only memberOrder for a verified order-only edit', async () => {
+    const count = member('Count', 'Unchanged Count');
+    const before = definition(count + unchanged), after = definition(unchanged + count);
+    const review = await compare(before, after);
+    try {
+      const detail = await review.resolve(review.subjects[0].id), entry = detail.entries[0];
+      expect(detail.state).toBe('changed');
+      expect(entry.changeKind).toBe('modified');
+      expect(entry.changes).toEqual([{ property: 'memberOrder', oldValue: ['Count', 'Sibling'], newValue: ['Sibling', 'Count'] }]);
+      expect(entry.dataTypeDiff?.memberDiffs).toEqual([]);
+      const l5x = api.diffDocuments({ state: 'present', source: envelope(before) }, { state: 'present', source: envelope(after) });
+      expect(l5x.coverage.typed).toBe('available');
+      expect(entry.changes).toEqual(l5x.typed?.dataTypes[0].propertyChanges);
+      expect(entry.dataTypeDiff?.memberDiffs).toEqual(l5x.typed?.dataTypes[0].memberDiffs);
+    } finally { review.dispose(); }
+  });
+
+  it.each(['added', 'removed'] as const)('retains only the applicable member revision for an %s Count', async kind => {
+    const count = member('Count', 'Count declaration');
+    const review = await compare(definition((kind === 'removed' ? count : '') + unchanged),
+      definition((kind === 'added' ? count : '') + unchanged));
+    try {
+      const entry = (await review.resolve(review.subjects[0].id)).entries[0];
+      expect(entry.changeKind).toBe('modified');
+      expect(entry.changes).toEqual([]);
+      expect(entry.dataTypeDiff?.memberDiffs).toHaveLength(1);
+      const change = entry.dataTypeDiff!.memberDiffs[0];
+      expect(change).toMatchObject({ name: 'Count', kind });
+      expect(change[kind === 'added' ? 'oldMember' : 'newMember']).toBeUndefined();
+      expect(change[kind === 'added' ? 'newMember' : 'oldMember']).toMatchObject({ name: 'Count', description: 'Count declaration' });
+      expect(entry.dataTypeDiff?.propertyChanges).toBeUndefined();
+    } finally { review.dispose(); }
+  });
+
+  it('keeps ambiguous same-named members unavailable without inventing value or order edits', async () => {
+    const review = await compare(definition(member('Count', 'Old one') + member('Count', 'Old two') + unchanged),
+      definition(member('Count', 'New one') + member('Count', 'New two') + unchanged));
+    try {
+      const detail = await review.resolve(review.subjects[0].id), entry = detail.entries[0];
+      expect(detail.state).toBe('unavailable');
+      expect(entry.changeKind).toBeUndefined();
+      expect(entry.changes).toEqual([]);
+      expect(entry.dataTypeDiff).toBeUndefined();
+      expect(entry.previous?.declaration?.model).toMatchObject({ kind: 'dataType', value: { members: [
+        { name: 'Count', description: 'Old one' }, { name: 'Count', description: 'Old two' }, { name: 'Sibling' },
+      ] } });
+      expect(detail.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_COMPARISON' }));
+    } finally { review.dispose(); }
+  });
+});

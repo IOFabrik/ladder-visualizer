@@ -10,8 +10,9 @@ import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage 
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
+import { diffDataTypes } from './diffControllers';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
-import type { ChangeKind, PropertyChange, RoutineDiff } from './types';
+import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, PropertyChange, RoutineDiff } from './types';
 
 /** Inputs belong to one immutable, verified capture. Projections never replace originals. */
 export type BoundedPreviewRevisionInput =
@@ -66,6 +67,7 @@ export interface BoundedPreviewDetailEntry {
   readonly current?: BoundedPreviewValue;
   readonly changes: readonly PropertyChange[];
   readonly routineDiff?: RoutineDiff;
+  readonly dataTypeDiff?: DataTypeDiff;
   readonly changeKind?: ChangeKind;
 }
 export interface BoundedPreviewDetail {
@@ -337,6 +339,15 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
     }
     return { entry: { previous, current, changes: routineDiff?.propertyChanges ?? [], routineDiff,
       ...(routineDiff ? { changeKind: routineDiff.kind } : {}) }, ...(!compared.available ? { unavailable: compared.reason } : {}) };
+  }
+  const oldDeclaration = previous?.declaration?.model, newDeclaration = current?.declaration?.model;
+  if (oldDeclaration?.kind === 'dataType' || newDeclaration?.kind === 'dataType') {
+    const correspondence: CorrespondenceIssue[] = [];
+    const dataTypeDiff = diffDataTypes(oldDeclaration?.kind === 'dataType' ? [oldDeclaration.value] : [],
+      newDeclaration?.kind === 'dataType' ? [newDeclaration.value] : [], correspondence)[0];
+    return { entry: { previous, current, changes: dataTypeDiff?.propertyChanges ?? [], dataTypeDiff,
+      ...(dataTypeDiff ? { changeKind: dataTypeDiff.kind } : {}) }, ...(correspondence.length
+      ? { unavailable: 'These captured data type members do not establish unique available counterparts.' } : {}) };
   }
   const before = valueModel(previous) as Record<string, unknown> | undefined, after = valueModel(current) as Record<string, unknown> | undefined;
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key));
