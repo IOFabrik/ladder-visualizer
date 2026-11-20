@@ -61,13 +61,16 @@ function extraMetadata(tag: NormalizedTag, column: ColumnDefinition<NormalizedTa
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
     || field === 'dimensions' && Array.isArray(value) ? value : undefined;
 }
-interface RowSequence { length: number; at(index: number): TagTableRow }
+interface RowSequence { length: number; at(index: number): TagTableRow; keyAt(index: number): string }
 type TagRows = readonly TagTableRow[] | RowSequence;
-const lazyRows = <T,>(items: readonly T[], build: (item: T, index: number) => TagTableRow): RowSequence =>
-  ({ length: items.length, at: index => build(items[index], index) });
+const lazyRows = <T,>(items: readonly T[], build: (item: T, index: number) => TagTableRow,
+  key: (item: T, index: number) => string): RowSequence =>
+  ({ length: items.length, at: index => build(items[index], index), keyAt: index => key(items[index], index) });
 function childRows(row: TagTableRow): RowSequence {
   const rows = typeof row.children === 'function' ? row.children() : row.children;
-  return { length: rows.length, at: index => ({ ...(Array.isArray(rows) ? rows[index] : (rows as RowSequence).at(index)),
+  return { length: rows.length,
+    keyAt: index => Array.isArray(rows) ? rows[index].id : (rows as RowSequence).keyAt(index),
+    at: index => ({ ...(Array.isArray(rows) ? rows[index] : (rows as RowSequence).at(index)),
     parentId: row.id, siblingIndex: index }) };
 }
 const owners = new WeakMap<NormalizedTag, number>();
@@ -84,6 +87,13 @@ function memberPath(parentPath: string, memberName: string | undefined): string 
 
 function indexPath(parentPath: string, index: number[]): string {
   return `${parentPath}[${index.join(',')}]`;
+}
+
+/** Virtual keys use source identity without building rows or reading their payloads. */
+function valueKey(value: NormalizedDecoratedTagValue, tag: NormalizedTag, parentPath: string, occurrence: number): string {
+  const name = value.kind === 'configuration' ? value.elementName : value.kind === 'alarm' ? value.alarmType : value.name;
+  const id = rowId(tag, memberPath(parentPath, name));
+  return value.kind === 'configuration' ? `${id}:configuration:${occurrence}` : id;
 }
 
 function formatDataType(dataType: string | undefined, dimensions: number[] = []): string | undefined {
@@ -126,7 +136,8 @@ function structureChildren(
   path: string,
   depth: number
 ): RowSequence {
-  return lazyRows(structure.members, (member, index) => valueRow(member, tag, path, depth, index));
+  return lazyRows(structure.members, (member, index) => valueRow(member, tag, path, depth, index),
+    (member, index) => valueKey(member, tag, path, index));
 }
 
 function arrayChildren(
@@ -139,7 +150,8 @@ function arrayChildren(
     const elementPath = indexPath(path, element.index);
     const structures = element.structures;
     const members = structures.flatMap(structure => structure.members);
-    const children = lazyRows(members, (member, index) => valueRow(member, tag, elementPath, depth + 1, index));
+    const children = lazyRows(members, (member, index) => valueRow(member, tag, elementPath, depth + 1, index),
+      (member, index) => valueKey(member, tag, elementPath, index));
     return {
       id: rowId(tag, elementPath),
       tag,
@@ -153,7 +165,7 @@ function arrayChildren(
       topLevel: false,
       children,
     };
-  });
+  }, element => rowId(tag, indexPath(path, element.index)));
 }
 
 function valueRow(
@@ -205,7 +217,7 @@ function valueRow(
         children: () => lazyRows(Object.entries(value.attributes), ([name, attribute]) => ({
           id: `${id}.@${name}`, tag, name: `${path}.@${name}`, depth: depth + 1,
           value: attribute === '' ? '""' : attribute, topLevel: false, children: [],
-        })),
+        }), ([name]) => `${id}.@${name}`),
       };
     }
     case 'alarm':
@@ -264,7 +276,7 @@ function declaredMemberRows(
       member.description,
       member.radix,
       member.storageTarget ? 'BOOL' : undefined
-    ));
+    ), member => rowId(tag, memberPath(path, member.name)));
 }
 
 function declaredValueRow(
@@ -296,7 +308,8 @@ function declaredValueRow(
       dataType: formatDataType(displayDataType ?? declaredDataType, arrayDimensions),
       description: firstCommentText(tag, path) ?? description,
       topLevel: false,
-      children: () => ({ length: arrayDimensions.reduce((length, dimension) => length * dimension, 1), at: ordinal => {
+      children: () => ({ length: arrayDimensions.reduce((length, dimension) => length * dimension, 1),
+        keyAt: ordinal => rowId(tag, indexPath(path, arrayIndex(arrayDimensions, ordinal))), at: ordinal => {
         const index = arrayIndex(arrayDimensions, ordinal);
         const elementPath = indexPath(path, index);
         return {
@@ -364,7 +377,8 @@ function buildTagRow(
     children = () => arrayChildren(primary, tag, tag.name, 1);
   } else if (values.length) {
     value = COMPOSITE_VALUE;
-    children = () => lazyRows(values, (item, index) => valueRow(item, tag, tag.name, 1, index));
+    children = () => lazyRows(values, (item, index) => valueRow(item, tag, tag.name, 1, index),
+      (item, index) => valueKey(item, tag, tag.name, index));
   } else if (tag.dataType && definition && !hasStringValue) {
     const declared = declaredValueRow(
       undefined,
@@ -403,17 +417,19 @@ function visibleChildren(parent: TagTableRow, expanded: ReadonlyMap<string, TagT
   const branches = [...expanded.values()].filter(row => row.parentId === parent.id)
     .sort((left, right) => left.siblingIndex! - right.siblingIndex!)
     .map(row => ({ index: row.siblingIndex!, rows: visibleChildren(row, expanded) }));
+  const locate = (index: number): { rows: RowSequence; index: number } => {
+    let removed = 0;
+    for (const branch of branches) {
+      const start = branch.index + 1 + removed;
+      if (index < start) break;
+      if (index < start + branch.rows.length) return { rows: branch.rows, index: index - start };
+      removed += branch.rows.length;
+    }
+    return { rows: children, index: index - removed };
+  };
   return { length: children.length + branches.reduce((count, branch) => count + branch.rows.length, 0),
-    at(index) {
-      let removed = 0;
-      for (const branch of branches) {
-        const start = branch.index + 1 + removed;
-        if (index < start) break;
-        if (index < start + branch.rows.length) return branch.rows.at(index - start);
-        removed += branch.rows.length;
-      }
-      return children.at(index - removed);
-    } };
+    at(index) { const child = locate(index); return child.rows.at(child.index); },
+    keyAt(index) { const child = locate(index); return child.rows.keyAt(child.index); } };
 }
 
 function extraCell(tag: NormalizedTag, column: ColumnDefinition<NormalizedTag>): ReactNode {
@@ -468,7 +484,7 @@ export function TagTable({
   };
   const indexKey = (index: number) => {
     if (activeIndex >= 0 && descendants && index > activeIndex && index <= activeIndex + descendants.length)
-      return `${active!.id}:member:${index - activeIndex - 1}`;
+      return descendants.keyAt(index - activeIndex - 1);
     const rootIndex = activeIndex >= 0 && descendants && index > activeIndex ? index - descendants.length : index;
     return tagKey(filtered[rootIndex]);
   };

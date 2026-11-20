@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ContinuousTable } from '../../src/components/table/ContinuousTable';
+import { TagTable } from '../../src/components/TagTable';
+import type { NormalizedTag } from '../../src/types';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -93,4 +95,49 @@ it.each(['viewport', 'row'] as const)('defers %s resize-driven table changes unt
   await nextAnimationFrame();
   expect(targetKind === 'viewport' ? mountedRows() > before : mountedRows() < before).toBe(true);
   expect(mountedRows()).toBeLessThan(40);
+});
+
+it('keeps descendant observation, measured height and focus attached to source rows when earlier branches expand', async () => {
+  const reads = new Set<string>();
+  const atomic = (name: string) => ({ kind: 'atomic' as const, name, dataType: 'DINT',
+    get value() { reads.add(name); return '1'; } });
+  const structure = (name: string) => ({ kind: 'structure' as const, name,
+    members: [atomic('Child1'), atomic('Child2')] });
+  const tag: NormalizedTag = { name: 'Root', scope: 'Controller', tagType: 'Base', dataType: 'UDT',
+    data: [{ format: 'Decorated', values: [{ kind: 'structure', members: [structure('A'), structure('B'), atomic('C'),
+      ...Array.from({ length: 600 }, (_, index) => atomic(`D${index}`))] }] }] };
+  await act(async () => root.render(<TagTable tags={[tag]} />));
+  const click = async (path: string) => {
+    const button = container.querySelector<HTMLButtonElement>(`[aria-label="Expand ${path}"]`)!;
+    expect(button).not.toBeNull();
+    await act(async () => button.click());
+  };
+  const body = (path: string) => container.querySelector(`tr[data-tag-path="${path}"]`)?.closest('tbody');
+  const observed = (target: Element) => observers.some(observer => observer.targets.has(target));
+  await click('Root');
+  const tall = body('Root.C')!;
+  expect(observed(tall)).toBe(true);
+  rowHeights.set(tall, 2809);
+  await act(async () => deliverResize(tall, 2809));
+  await nextAnimationFrame();
+  await click('Root.B');
+  expect(body('Root.C')).toBe(tall);
+  expect(observed(tall)).toBe(true);
+  const focused = container.querySelector<HTMLButtonElement>('[aria-label="Collapse Root.B"]')!;
+  await act(async () => focused.focus());
+  await click('Root.A');
+  for (const path of ['Root.B', 'Root.B.Child1', 'Root.C']) {
+    expect(observed(body(path)!)).toBe(true);
+  }
+  expect(reads.size).toBeLessThan(40);
+  const viewport = container.querySelector<HTMLDivElement>('[data-continuous-viewport]')!;
+  await act(async () => { viewport.scrollTop = 600; viewport.dispatchEvent(new Event('scroll')); });
+  expect(body('Root.C')).toBe(tall);
+  expect(document.activeElement).toBe(focused);
+
+  await act(async () => { viewport.scrollTop = 10_000; viewport.dispatchEvent(new Event('scroll')); });
+  expect(document.activeElement).toBe(focused);
+  expect(focused.isConnected).toBe(true);
+  expect(focused.getAttribute('aria-expanded')).toBe('true');
+  expect(container.querySelectorAll('tbody[data-index]').length).toBeLessThan(40);
 });
