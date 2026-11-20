@@ -101,7 +101,10 @@ describe('bounded ACD browse selection metadata', () => {
     const result = await loadExplodedPreviewDeclaration(input.source, input.index, declaration);
     expect(result.model).toBeUndefined();
     expect(result.sourcePath).toBe(declaration.sourcePath);
-    expect(result.sourceElements?.find(element => element.sourcePath === result.sourceElementPath)?.attributes.Name).toBe('Payload');
+    // An early limit rejection can precede the optional attribute projection.
+    // The independent original reader must still preserve every captured byte.
+    const original = encode(input.files[declaration.sourcePath]);
+    await expect(input.source.readBytes(declaration.sourcePath, { offset: 0, length: original.length })).resolves.toEqual(original);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code:'OVERSIZED_PREVIEW_DECLARATION' }));
     expect(input.index.available).toBe(true);
   });

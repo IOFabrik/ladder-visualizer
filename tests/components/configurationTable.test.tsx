@@ -3,12 +3,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act } from 'react';
+import { installTableLayout } from '../table-layout';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AttributeTable, ConfigurationTable, ControllerInfo, ModuleInfoTable, ProgramNavigator, SourceAttributeInspector, TagTable } from '../../src/components';
 import { parseString, parseDocumentString } from '../../src/parsers';
 
-beforeAll(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  installTableLayout();
+});
 const controller = parseString(readFileSync(join(__dirname, '../fixtures/l5x/configuration/motion-message-v34.L5X'), 'utf8'), 'l5x').data!;
 let root: ReturnType<typeof createRoot>;
 function render(node: React.ReactNode) {
@@ -89,6 +93,13 @@ describe('configuration attribute inspection', () => {
     const expand = (label: string) => act(() => (container.querySelector(`button[aria-label="Expand ${label}"]`) as HTMLButtonElement).click());
     expand('Rx');
     expand('Rx.AxisParameters');
+    const configuration = controller.tags[0].data!.flatMap(data => data.values).find(value => value.kind === 'configuration')!;
+    if (configuration.kind !== 'configuration') throw new Error('Expected exported configuration');
+    const viewport = container.querySelector<HTMLDivElement>('[data-continuous-viewport]')!;
+    act(() => {
+      viewport.scrollTop = (Object.keys(configuration.attributes).indexOf('AxisUpdateSchedule') + 2) * 34;
+      viewport.dispatchEvent(new Event('scroll'));
+    });
     expect(container.textContent).toContain('Rx.AxisParameters.@AxisUpdateSchedule');
     expect(container.textContent).toContain('Base');
   });
