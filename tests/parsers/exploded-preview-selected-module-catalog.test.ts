@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { installTableLayout } from '../table-layout';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -64,7 +65,7 @@ async function indexedModule(extra: Record<string, string> = {}) {
   return { ...input, index, selected, schemas };
 }
 
-beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; installTableLayout(); });
 
 describe('required selected module-defined member catalog', () => {
   const goodType = 'AB:Good:I:0', badType = 'AB:Bad:I:0';
