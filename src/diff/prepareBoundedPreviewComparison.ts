@@ -5,6 +5,7 @@ import { canonicalPreviewPath, type PreviewDiagnostic } from '../parsers/explode
 import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult } from '../parsers/exploded-preview/load-exploded-preview-declaration';
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
+import { completeAOIParameters } from '../parsers/exploded-preview/selected-owner-scope';
 import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources } from '../parsers/resource-guards';
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
@@ -315,9 +316,8 @@ function boundedGraph(value: unknown): boolean {
 function aoiParameterHeaders(value: BoundedPreviewValue | undefined, index: ExplodedPreviewIndex | undefined) {
   if (value?.properties?.model?.kind !== 'aoi' || !index) return undefined;
   const owner = index.aois.find(owner => owner.sourcePath === value.item.path);
-  if (!owner?.declarationCollections || owner.nameAvailable === false
-    || index.diagnostics.some(issue => issue.path === owner.sourcePath && issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY')) return undefined;
-  return index.declarations.filter(entry => entry.scope === 'aoi' && entry.ownerPath === owner.sourcePath && entry.kind === 'parameter');
+  if (!owner?.declarationCollections) return undefined;
+  return completeAOIParameters(index, owner);
 }
 
 function compare(previous: BoundedPreviewValue | undefined, current: BoundedPreviewValue | undefined,

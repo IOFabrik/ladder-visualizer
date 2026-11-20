@@ -49,7 +49,10 @@ function source(extra: Record<string, string> = {}, version = '34.01') {
       const collection = kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags';
       const xml = files[path], opening = xml.match(/^<[^>]+>/)![0], owner = opening.match(/^<([^\s>]+)/)![1];
       const starts = [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))];
-      const selected = starts.find(match => match[0].includes(`Name="${name}"`))!;
+      // The Go projection bridge requires one case-insensitive declaration match.
+      const matching = starts.filter(match => /\bName="([^"]*)"/.exec(match[0])?.[1].toUpperCase() === name.toUpperCase());
+      if (matching.length !== 1) throw new Error('Declaration name is unavailable or ambiguous');
+      const selected = matching[0];
       const body = selected[0].endsWith('/>') ? selected[0] : xml.slice(selected.index!, xml.indexOf(`</${tag}>`, selected.index) + tag.length + 3);
       return encode(`${opening}<${collection}>${body}</${collection}></${owner}>`);
     },
@@ -818,11 +821,14 @@ describe('bounded immutable preview comparison', () => {
     review.dispose();
   });
 
-  it('does not establish parameter order from equal duplicate-name sets in both revisions', async () => {
+  it.each([
+    { label: 'equal duplicate-name', previousNames: ['Zulu', 'Alpha', 'Zulu'], currentNames: ['Alpha', 'Zulu', 'Zulu'] },
+    { label: 'case-variant duplicate-name', previousNames: ['Command', 'command'], currentNames: ['command', 'Command'] },
+  ])('does not establish parameter order from $label sets in both revisions', async ({ previousNames, currentNames }) => {
     const owner = (names: string[]) => `<AddOnInstructionDefinition Name="A"><Parameters>${names
       .map(name => `<Parameter Name="${name}" DataType="DINT" Usage="Input"/>`).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
-    const old = source({ [aoiPath]: owner(['Zulu', 'Alpha', 'Zulu']) });
-    const current = source({ [aoiPath]: owner(['Alpha', 'Zulu', 'Zulu']) });
+    const old = source({ [aoiPath]: owner(previousNames) });
+    const current = source({ [aoiPath]: owner(currentNames) });
     const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
     const selected = review.current.items.find(item => item.kind === 'aoi')!;
     const detail = await review.resolve(selected.id);
