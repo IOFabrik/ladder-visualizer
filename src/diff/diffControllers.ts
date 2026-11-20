@@ -20,6 +20,7 @@
 
 import type {
   NormalizedController,
+  NormalizedControllerProperties,
   NormalizedProgram,
   NormalizedProgramParameter,
   NormalizedTask,
@@ -134,13 +135,13 @@ const CONTROLLER_PROPS = [
   'createdDate', 'modifiedDate', 'vendor', 'sourceFormat',
 ];
 
-function diffControllerInfo(
-  oldCtrl: NormalizedController,
-  newCtrl: NormalizedController,
+export function diffControllerInfo(
+  oldCtrl: NormalizedControllerProperties | undefined,
+  newCtrl: NormalizedControllerProperties | undefined,
 ): ControllerInfoDiff {
   const changes = diffProperties(
-    oldCtrl as unknown as Record<string, unknown>,
-    newCtrl as unknown as Record<string, unknown>,
+    (oldCtrl ?? {}) as Record<string, unknown>,
+    (newCtrl ?? {}) as Record<string, unknown>,
     CONTROLLER_PROPS,
   );
   return { changes };

@@ -63,6 +63,70 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
+    const path = `${root}/${root}.xml`;
+    const original = source().files[path];
+    const controller = (name: string) => original.replace('Name="C"', `Name="${name}"`)
+      .replace('<RSLogix5000Content ', `<RSLogix5000Content TargetType="Controller" TargetName="${name}" `);
+    const previousXml = controller('Previous_Controller');
+    const currentXml = controller('Current_Controller');
+    const previous = source({ [path]: previousXml }), next = source({ [path]: currentXml });
+    const review = await prepare(present(previous.input), present(next.input), [file(path)]);
+    try {
+      expect(review.subjects).toHaveLength(1);
+      expect(review.subjects[0].state).toBe('changed');
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries).toHaveLength(1);
+      const entry = detail.entries[0];
+      expect(entry.changeKind).toBe('modified');
+      expect(entry.previous?.item).toMatchObject({ kind: 'controller', name: 'Previous_Controller', path });
+      expect(entry.current?.item).toMatchObject({ kind: 'controller', name: 'Current_Controller', path });
+      const l5x = api.diffDocuments({ state: 'present', source: previousXml }, { state: 'present', source: currentXml });
+      expect(entry.changes).toEqual(l5x.typed?.controllerInfo.changes);
+      expect(entry.changes).toEqual([{ property: 'name', oldValue: 'Previous_Controller', newValue: 'Current_Controller' }]);
+      expect(entry.previous?.properties?.model?.value).toMatchObject({ vendorMetadata: { controllerName: 'Previous_Controller' } });
+      expect(entry.current?.properties?.model?.value).toMatchObject({ vendorMetadata: { controllerName: 'Current_Controller' } });
+      for (const side of ['previous', 'current'] as const) {
+        const item = review[side].items.find(item => item.kind === 'controller')!;
+        expect((await review.resolve(item.id)).entries).toHaveLength(1);
+        expect((await review.resolve(item.id)).entries[0].changeKind).toBe('modified');
+      }
+    } finally { review.dispose(); }
+  });
+
+  it.each(['previous', 'current'] as const)('retains an unavailable %s revision across a controller name edit', async missing => {
+    const path = `${root}/${root}.xml`;
+    const old = source(), current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
+    const review = await api.prepareBoundedPreviewComparison({ identity: `unavailable-controller-${missing}`,
+      previous: missing === 'previous' ? { state: 'unavailable', diagnostics: [] } : present(old.input),
+      current: missing === 'current' ? { state: 'unavailable', diagnostics: [] } : present(current.input), files: [file(path)] });
+    try {
+      expect(review[missing].state).toBe('unavailable');
+      expect(review.subjects[0].state).toBe('unavailable');
+      expect(review.subjects[0].itemChanges).toEqual([]);
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.state).toBe('unavailable');
+      expect(detail.entries.every(entry => entry.changeKind === undefined && entry.changes.length === 0)).toBe(true);
+    } finally { review.dispose(); }
+  });
+
+  it.each(['missing name', 'duplicate roots'] as const)('does not infer controller changes from %s', async problem => {
+    const path = `${root}/${root}.xml`;
+    const old = source();
+    const previousXml = problem === 'missing name' ? old.files[path].replace(' Name="C"', '')
+      : old.files[path].replace('</RSLogix5000Content>', '<Controller Name="Other"/></RSLogix5000Content>');
+    const previous = source({ [path]: previousXml });
+    const current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
+    const review = await prepare(present(previous.input), present(current.input), [file(path)]);
+    try {
+      expect(review.subjects[0].state).toBe('unavailable');
+      expect(review.subjects[0].itemChanges).toEqual([]);
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries.every(entry => entry.changeKind === undefined && entry.changes.length === 0)).toBe(true);
+      expect(detail.diagnostics.length).toBeGreaterThan(0);
+    } finally { review.dispose(); }
+  });
+
   it('releases the selected model cache when the expanded owner closes', async () => {
     const old = source(), current = source({ [timerPath]: timer(200) });
     const review = await prepare(present(old.input), present(current.input));
@@ -132,6 +196,7 @@ describe('bounded immutable preview comparison', () => {
     const current = source({ [timerPath]: timer(200) });
     const unavailable = await prepare({ state: 'unavailable', diagnostics: [] }, present(current.input), [file(timerPath, 'added')]);
     expect(unavailable.subjects[0].state).toBe('unavailable');
+    expect(unavailable.subjects[0].itemChanges).toEqual([]);
     expect((await unavailable.resolve(unavailable.subjects[0].id)).entries.some(entry => entry.changeKind === 'added')).toBe(false);
     const absent = await prepare({ state: 'absent' }, present(current.input), [file(timerPath, 'added')]);
     expect(absent.subjects[0].state).toBe('changed');
@@ -157,6 +222,7 @@ describe('bounded immutable preview comparison', () => {
     const review = await prepare(present(old.input), present(current.input));
     expect(review.subjects[0].state).toBe('unavailable');
     expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_CORRESPONDENCE' }));
+    expect(review.subjects[0].itemChanges).toEqual([]);
   });
 
   it('does not invent inline parameter additions when historical declaration scope is unavailable', async () => {
@@ -171,7 +237,9 @@ describe('bounded immutable preview comparison', () => {
   it('keeps formatting-only changes source-only and isolates malformed changed XML', async () => {
     const old = source();
     const formatting = source({ [timerPath]: timer(500).replace(/></g, '>\n<') });
-    expect((await prepare(present(old.input), present(formatting.input))).subjects[0].state).toBe('source-only');
+    const formatted = await prepare(present(old.input), present(formatting.input));
+    expect(formatted.subjects[0].state).toBe('source-only');
+    expect(formatted.subjects[0].itemChanges).toEqual([]);
     const invalid = source({ [timerPath]: '<Tag Name="TIMER_Heartbeat" DataType="TIMER"><Data></Tag>' });
     const review = await prepare(present(old.input), present(invalid.input));
     expect(review.subjects[0].state).toBe('unavailable');
@@ -339,12 +407,53 @@ describe('bounded immutable preview comparison', () => {
     const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
     const detail = await review.resolve(review.subjects[0].id);
     expect(detail.entries.filter(entry => entry.changeKind).map(entry => entry.current?.item.name)).toEqual(['A']);
-    const changedIds = [...review.previous.items, ...review.current.items].filter(item => item.path === programPath
-      && item.selection.type === 'declaration' && item.name === 'A').map(item => item.id);
-    expect(review.subjects[0].itemChanges).toEqual(changedIds.map(id => ({ id, kind: 'modified' })));
+    const before = review.previous.items.find(item => item.path === programPath && item.kind === 'parameter' && item.name === 'A')!;
+    const after = review.current.items.find(item => item.path === programPath && item.kind === 'parameter' && item.name === 'A')!;
+    expect(review.subjects[0].itemChanges).toEqual([{ previousId: before.id, currentId: after.id, kind: 'modified' }]);
+    expect(review.subjects[0].file.path).toBe(programPath);
     expect(review.subjects[0].previousIds).toHaveLength(3);
     expect(review.subjects[0].currentIds).toHaveLength(3);
     expect(JSON.stringify(review.subjects[0].itemChanges)).not.toContain('oldValue');
+    review.dispose();
+  });
+
+  it.each(['added', 'removed'] as const)('retains only the applicable revision for a verified %s declaration', async kind => {
+    const owner = (extra: boolean) => `<Program Name="P"><Parameters><Parameter Name="Unchanged" DataType="DINT" Usage="Input"/>${extra
+      ? '<Parameter Name="Delta" DataType="DINT" Usage="Input"/>' : ''}</Parameters><Routines/></Program>`;
+    const old = source({ [programPath]: owner(kind === 'removed') });
+    const current = source({ [programPath]: owner(kind === 'added') });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
+    const side = kind === 'added' ? 'current' : 'previous';
+    const item = review[side].items.find(item => item.name === 'Delta')!;
+    expect(review.subjects[0]).toMatchObject({ state: 'changed', file: { path: programPath } });
+    expect(review.subjects[0].itemChanges).toEqual([{ [`${side}Id`]: item.id, kind }]);
+    const detail = await review.resolve(item.id);
+    expect(detail.entries).toHaveLength(1);
+    expect(detail.entries[0].changeKind).toBe(kind);
+    expect(detail.entries[0][kind === 'added' ? 'previous' : 'current']).toBeUndefined();
+    review.dispose();
+  });
+
+  it('retains distinct verified pairs for equal names across owners and declaration kinds', async () => {
+    const otherProgramPath = `${root}/Programs/Q/Q.xml`;
+    const owner = (name: string, usage: string) => `<Program Name="${name}"><Parameters><Parameter Name="Same" DataType="DINT" Usage="${usage}"/></Parameters><LocalTags><LocalTag Name="Same" DataType="DINT"><Description>${usage}</Description></LocalTag></LocalTags><Routines/></Program>`;
+    const old = source({ [programPath]: owner('P', 'Input'), [otherProgramPath]: owner('Q', 'Input') });
+    const current = source({ [programPath]: owner('P', 'Output'), [otherProgramPath]: owner('Q', 'Output') });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath), file(otherProgramPath)]);
+    for (const subject of review.subjects) {
+      expect(subject.itemChanges).toHaveLength(2);
+      for (const pair of subject.itemChanges) {
+        const before = review.previous.items.find(item => item.id === pair.previousId)!;
+        const after = review.current.items.find(item => item.id === pair.currentId)!;
+        expect(before).toMatchObject({ path: subject.file.path, name: 'Same', kind: after.kind });
+        expect(after).toMatchObject({ path: subject.file.path, name: 'Same' });
+        expect(pair.kind).toBe('modified');
+      }
+    }
+    const pairs = review.subjects.flatMap(subject => subject.itemChanges);
+    expect(new Set(pairs.map(pair => pair.previousId)).size).toBe(4);
+    expect(new Set(pairs.map(pair => pair.currentId)).size).toBe(4);
+    expect(JSON.stringify(review.subjects)).not.toMatch(/oldValue|newValue|model|sourceElements/);
     review.dispose();
   });
 
