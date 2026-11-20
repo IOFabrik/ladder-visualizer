@@ -49,7 +49,10 @@ function source(extra: Record<string, string> = {}, version = '34.01') {
       const collection = kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags';
       const xml = files[path], opening = xml.match(/^<[^>]+>/)![0], owner = opening.match(/^<([^\s>]+)/)![1];
       const starts = [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))];
-      const selected = starts.find(match => match[0].includes(`Name="${name}"`))!;
+      // The Go projection bridge requires one case-insensitive declaration match.
+      const matching = starts.filter(match => /\bName="([^"]*)"/.exec(match[0])?.[1].toUpperCase() === name.toUpperCase());
+      if (matching.length !== 1) throw new Error('Declaration name is unavailable or ambiguous');
+      const selected = matching[0];
       const body = selected[0].endsWith('/>') ? selected[0] : xml.slice(selected.index!, xml.indexOf(`</${tag}>`, selected.index) + tag.length + 3);
       return encode(`${opening}<${collection}>${body}</${collection}></${owner}>`);
     },
@@ -312,10 +315,11 @@ describe('bounded immutable preview comparison', () => {
     const assignedPath = side === 'previous' ? taskA : taskB, otherPath = side === 'previous' ? taskB : taskA;
     const assignedName = side === 'previous' ? 'A' : 'B', otherName = side === 'previous' ? 'B' : 'A';
     const controls = [
-      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true },
-      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true },
-      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true },
-      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false },
+      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true, diagnostics: true },
+      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true, diagnostics: true },
+      { name: 'case-variant scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + '<ScheduledProgram Name="p"/>') }, available: true, diagnostics: false },
+      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true, diagnostics: true },
+      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false, diagnostics: true },
     ];
     for (const control of controls) {
       const old = source({ ...oldFiles, ...(side === 'previous' ? control.files : {}) });
@@ -323,12 +327,21 @@ describe('bounded immutable preview comparison', () => {
       const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
       const selected = review.current.items.find(item => item.kind === 'program')!;
       const detail = await review.resolve(selected.id);
+      for (const [revision, assignment] of [['previous', 'A'], ['current', 'B']] as const) {
+        const properties = detail.entries[0][revision]?.properties;
+        expect(properties?.model, control.name).toMatchObject({ kind: 'program', value: { name: 'P', executingTaskName: assignment } });
+        expect(properties?.assignmentContext?.available, control.name).toBe(revision === side ? control.available : true);
+        expect(properties?.sourceElements?.find(element => element.sourcePath === properties.sourceElementPath)?.attributes.ExecutingTaskName, control.name).toBe(assignment);
+      }
+      if (!control.diagnostics) {
+        expect(detail.entries[0][side]?.properties?.assignmentContext?.tasks, control.name).toEqual(side === 'previous'
+          ? [{ name: 'A', scheduledProgramNames: ['P', 'p'] }, { name: 'B', scheduledProgramNames: [] }]
+          : [{ name: 'A', scheduledProgramNames: [] }, { name: 'B', scheduledProgramNames: ['P', 'p'] }]);
+        expect(detail.diagnostics, control.name).toEqual([]);
+      } else expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
+      expect(review.subjects[0].state, control.name).toBe('changed');
       expect(detail.state, control.name).toBe('changed');
       expect(detail.entries[0].changes, control.name).toEqual([{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }]);
-      expect(detail.entries[0][side]?.properties?.assignmentContext?.available, control.name).toBe(control.available);
-      expect(detail.entries[0].previous?.properties?.model, control.name).toMatchObject({ kind: 'program', value: { executingTaskName: 'A' } });
-      expect(detail.entries[0].current?.properties?.model, control.name).toMatchObject({ kind: 'program', value: { executingTaskName: 'B' } });
-      expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
       review.dispose();
     }
   });
@@ -818,11 +831,14 @@ describe('bounded immutable preview comparison', () => {
     review.dispose();
   });
 
-  it('does not establish parameter order from equal duplicate-name sets in both revisions', async () => {
+  it.each([
+    { label: 'equal duplicate-name', previousNames: ['Zulu', 'Alpha', 'Zulu'], currentNames: ['Alpha', 'Zulu', 'Zulu'] },
+    { label: 'case-variant duplicate-name', previousNames: ['Command', 'command'], currentNames: ['command', 'Command'] },
+  ])('does not establish parameter order from $label sets in both revisions', async ({ previousNames, currentNames }) => {
     const owner = (names: string[]) => `<AddOnInstructionDefinition Name="A"><Parameters>${names
       .map(name => `<Parameter Name="${name}" DataType="DINT" Usage="Input"/>`).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
-    const old = source({ [aoiPath]: owner(['Zulu', 'Alpha', 'Zulu']) });
-    const current = source({ [aoiPath]: owner(['Alpha', 'Zulu', 'Zulu']) });
+    const old = source({ [aoiPath]: owner(previousNames) });
+    const current = source({ [aoiPath]: owner(currentNames) });
     const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
     const selected = review.current.items.find(item => item.kind === 'aoi')!;
     const detail = await review.resolve(selected.id);

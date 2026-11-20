@@ -75,12 +75,13 @@ function matchEntities<T extends CorrespondenceItem>(
   return result;
 }
 
-/** Order is meaningful only for the same uniquely named declarations. */
+/** Order requires the same raw name set and unique case-insensitive identities. */
 export function declarationOrder(oldItems: readonly { name: string }[], newItems: readonly { name: string }[], property: string) {
   const oldNames = oldItems.map(item => item.name), newNames = newItems.map(item => item.name);
-  const oldKeys = new Set(oldNames), newKeys = new Set(newNames);
+  const newKeys = new Set(newNames);
   if (oldNames.length !== newNames.length || oldNames.some(name => !name) || newNames.some(name => !name)
-    || oldKeys.size !== oldNames.length || newKeys.size !== newNames.length
+    || new Set(oldNames.map(name => name.toUpperCase())).size !== oldNames.length
+    || new Set(newNames.map(name => name.toUpperCase())).size !== newNames.length
     || oldNames.some(name => !newKeys.has(name)) || valuesEqual(oldNames, newNames)) return [];
   return [{ property, oldValue: oldNames, newValue: newNames }];
 }
@@ -173,6 +174,13 @@ export function taskOwnsProgramDeclaration(
   tasks: readonly { readonly name: string; readonly scheduledProgramNames: readonly string[] }[],
 ): boolean {
   if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
+    return false;
+  }
+  const programIdentity = program.name.toLowerCase(), taskIdentity = program.executingTaskName.toLowerCase();
+  if (programs.filter(item => item.name.toLowerCase() === programIdentity).length !== 1
+    || tasks.filter(task => task.name.toLowerCase() === taskIdentity).length !== 1
+    || tasks.reduce((count, task) => count + task.scheduledProgramNames
+      .filter(name => name.toLowerCase() === programIdentity).length, 0) !== 1) {
     return false;
   }
   const references = tasks.flatMap((task) => task.scheduledProgramNames

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
 import { tableStyles } from './tableStyles';
 
 export interface ContinuousColumn<Row> {
@@ -14,6 +14,15 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 export const compareMetadata = (left: unknown, right: unknown) =>
   typeof left === 'number' && typeof right === 'number' ? left - right
     : collator.compare(String(left ?? ''), String(right ?? ''));
+
+// The upstream scroll-reset debounce can outlive its observer subscription.
+const observeElementOffsetUntilCleanup: typeof observeElementOffset = (instance, callback) => {
+  let active = true;
+  const unsubscribe = observeElementOffset(instance, (offset, isScrolling) => {
+    if (active) callback(offset, isScrolling);
+  });
+  return () => { active = false; unsubscribe?.(); };
+};
 
 /** Search only collection metadata. Never discover search fields by inspecting loaded values. */
 export function useMetadataRows<Row>({ rows, getKey, searchValues, columns }: {
@@ -51,6 +60,7 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
   }
   const virtual = useVirtualizer({ count, getScrollElement: () => viewport.current,
     estimateSize: () => estimateSize, overscan: 6, getItemKey: indexKey,
+    observeElementOffset: observeElementOffsetUntilCleanup,
     // Keep measurement-driven table layout outside ResizeObserver delivery.
     useAnimationFrameWithResizeObserver: true,
     initialRect: { width: 800, height: 360 }, rangeExtractor: range => {
