@@ -86,7 +86,7 @@ const AOI_PARAMETER_COLUMNS: ColumnDefinition<AOIParameter>[] = [
 ];
 
 /** Fields to include in filter search */
-const FILTER_FIELDS: (keyof AOIParameter)[] = ['name', 'dataType', 'usage'];
+const METADATA_FIELDS: (keyof AOIParameter)[] = ['name', 'tagType', 'dataType', 'usage', 'radix', 'dimensions', 'required', 'visible', 'constant', 'externalAccess', 'description'];
 
 /**
  * React component that renders a sortable, filterable table of AOI parameters.
@@ -103,10 +103,11 @@ export function AOIParameterTable({
       columns={AOI_PARAMETER_COLUMNS.map(column => ({ key: column.key, label: column.header,
         value: column.sortable === false ? undefined : value => {
           const field = value[column.key as keyof AOIParameter];
-          return typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' ? field : undefined;
+          return Array.isArray(field) ? field.join(',')
+            : typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' ? field : undefined;
         }, render: column.render,
       } satisfies ContinuousColumn<AOIParameter>))}
-      searchValues={value => [...FILTER_FIELDS.map(field => value[field]), value.description]}
+      searchValues={value => METADATA_FIELDS.map(field => value[field])}
       label="Parameters"
       onSelect={onParameterSelect}
       className={className}

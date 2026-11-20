@@ -48,7 +48,7 @@ const AOI_LOCAL_TAG_COLUMNS: ColumnDefinition<AOILocalTag>[] = [
 ];
 
 /** Fields to include in filter search */
-const FILTER_FIELDS: (keyof AOILocalTag)[] = ['name', 'dataType'];
+const METADATA_FIELDS: (keyof AOILocalTag)[] = ['name', 'dataType', 'dimensions', 'radix', 'externalAccess', 'description'];
 
 /**
  * React component that renders a sortable, filterable table of AOI local tags.
@@ -65,10 +65,11 @@ export function AOILocalTagTable({
       columns={AOI_LOCAL_TAG_COLUMNS.map(column => ({ key: column.key, label: column.header,
         value: column.sortable === false ? undefined : value => {
           const field = value[column.key as keyof AOILocalTag];
-          return typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' ? field : undefined;
+          return Array.isArray(field) ? field.join(',')
+            : typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' ? field : undefined;
         }, render: column.render,
       } satisfies ContinuousColumn<AOILocalTag>))}
-      searchValues={value => [...FILTER_FIELDS.map(field => value[field]), value.description]}
+      searchValues={value => METADATA_FIELDS.map(field => value[field])}
       label="Local tags"
       onSelect={onTagSelect}
       className={className}

@@ -46,13 +46,21 @@ interface TagTableRow {
   children: TagRows | (() => TagRows);
   parentId?: string;
   siblingIndex?: number;
-  /** Whether filtering may materialize children that have not been expanded yet. */
-  filterUnmaterializedChildren?: boolean;
 }
 
 const COMPOSITE_VALUE = '{...}';
 const EMPTY_VALUE = '-';
 const EMPTY_DATA_TYPES: readonly NormalizedDataType[] = [];
+const payloadFields = new Set(['data', 'value', 'forcedata', 'forcevalue', 'forcemask', 'defaultdata', 'defaultvalue', 'comments', 'members', 'values']);
+const headerFields: readonly (keyof NormalizedTag)[] = ['name', 'tagType', 'dataType', 'radix', 'dimensions', 'constant',
+  'canForce', 'externalAccess', 'scope', 'programName', 'description', 'aliasFor'];
+function extraMetadata(tag: NormalizedTag, column: ColumnDefinition<NormalizedTag>) {
+  const field = String(column.sortKey ?? column.key);
+  if (payloadFields.has(field.split('.')[0].toLowerCase())) return undefined;
+  const value = (tag as unknown as Record<string, unknown>)[field];
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    || field === 'dimensions' && Array.isArray(value) ? value : undefined;
+}
 interface RowSequence { length: number; at(index: number): TagTableRow }
 type TagRows = readonly TagTableRow[] | RowSequence;
 const lazyRows = <T,>(items: readonly T[], build: (item: T, index: number) => TagTableRow): RowSequence =>
@@ -288,7 +296,6 @@ function declaredValueRow(
       dataType: formatDataType(displayDataType ?? declaredDataType, arrayDimensions),
       description: firstCommentText(tag, path) ?? description,
       topLevel: false,
-      filterUnmaterializedChildren: false,
       children: () => ({ length: arrayDimensions.reduce((length, dimension) => length * dimension, 1), at: ordinal => {
         const index = arrayIndex(arrayDimensions, ordinal);
         const elementPath = indexPath(path, index);
@@ -300,7 +307,6 @@ function declaredValueRow(
           dataType: displayDataType ?? declaredDataType,
           description: firstCommentText(tag, elementPath),
           topLevel: false,
-          filterUnmaterializedChildren: false,
           children: canExpandStructure
             ? () => declaredMemberRows(
                 dataType!.members, tag, elementPath, depth + 2, dataTypeMap, nextAncestors
@@ -319,7 +325,6 @@ function declaredValueRow(
     dataType: displayDataType ?? declaredDataType,
     description: firstCommentText(tag, path) ?? description,
     topLevel: false,
-    filterUnmaterializedChildren: false,
     children: canExpandStructure
       ? () => declaredMemberRows(dataType!.members, tag, path, depth + 1, dataTypeMap, nextAncestors)
       : [],
@@ -337,7 +342,6 @@ function buildTagRow(
   let forceMask = tag.forceData?.[0]?.value;
   let style = tag.radix;
   let dataType = formatDataType(tag.dataType, tag.dimensions);
-  let filterUnmaterializedChildren: boolean | undefined;
   const definition = tag.dataType ? dataTypeMap.get(tag.dataType) : undefined;
   const hasStringValue = value !== undefined && !tag.dimensions?.length
     && (definition?.family === 'StringFamily' || definition?.category === 'String');
@@ -375,7 +379,6 @@ function buildTagRow(
     value = declared.value ?? value;
     forceMask = declared.forceMask ?? forceMask;
     children = declared.children;
-    filterUnmaterializedChildren = declared.filterUnmaterializedChildren;
   }
 
   return {
@@ -391,7 +394,6 @@ function buildTagRow(
     constant: tag.constant,
     topLevel: true,
     children,
-    filterUnmaterializedChildren,
   };
 }
 
@@ -441,15 +443,15 @@ export function TagTable({
     { key: 'description', label: 'Description', value: tag => tag.description },
     { key: 'constant', label: 'Constant', value: tag => tag.constant },
     ...extraColumns.map(column => ({ key: `extra:${column.key}`, label: column.header,
-      value: column.sortable === false || ['value', 'data', 'forceData', 'defaultData', 'defaultValue'].includes(String(column.sortKey ?? column.key))
+      value: column.sortable === false || payloadFields.has(String(column.sortKey ?? column.key).split('.')[0].toLowerCase())
         ? undefined : (tag: NormalizedTag) => {
-        const field = String(column.sortKey ?? column.key);
-        const value = (tag as unknown as Record<string, unknown>)[field];
-        return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
+        const value = extraMetadata(tag, column);
+        return Array.isArray(value) ? value.join(',')
+          : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
       }, style: column.headerStyle })),
   ], [extraColumns]);
-  const metadata = useMemo(() => (tag: NormalizedTag) => [tag.name, tag.dataType, tag.description, tag.radix,
-    tag.scope, tag.programName, tag.externalAccess, tag.tagType, tag.constant], []);
+  const metadata = useMemo(() => (tag: NormalizedTag) => [...headerFields.map(field => tag[field]),
+    ...extraColumns.map(column => extraMetadata(tag, column))], [extraColumns]);
   const { filtered, query, setQuery, sort, setSort } = useMetadataRows({ rows: tags, getKey: tagKey, searchValues: metadata, columns });
   const active = [...expanded.values()].find(row => row.topLevel);
   const activeIndex = active ? filtered.indexOf(active.tag) : -1;

@@ -391,6 +391,28 @@ describe('TagTable', () => {
     await act(async () => root.unmount());
   });
 
+  it('finds unvisited alias, dimensions and extra Usage metadata without searching payload columns', async () => {
+    const visited = new Set<number>();
+    const tags = Array.from({ length: 600 }, (_, index): NormalizedTag & { usage?: string } => ({
+      name: `Tag${index}`, tagType: 'Alias', dataType: 'DINT', scope: 'Controller',
+      ...(index === 599 ? { aliasFor: 'RemoteTarget', dimensions: [317, 19], usage: 'VendorUsage' } : {}),
+      get value() { visited.add(index); return 100000 + index; },
+    }));
+    const { container, root } = await renderInteractive(tags, [{ key: 'usage', header: 'Usage' }, { key: 'value', header: 'Payload' }]);
+    expect(visited.has(599)).toBe(false);
+    for (const query of ['RemoteTarget', '317,19', 'VendorUsage']) {
+      await setFilter(container, query);
+      expect(visiblePaths(container)).toEqual(['Tag599']);
+      expect(visited.has(500)).toBe(false);
+    }
+    visited.clear();
+    await setFilter(container, '100599');
+    expect(visiblePaths(container)).toEqual([]);
+    expect(visited.size).toBe(0);
+    expect(container.querySelector('[aria-label="Sort by Payload"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
   it('reaches later rows by scrolling and preserves full result indices for custom styles', async () => {
     const tags: NormalizedTag[] = Array.from({ length: 600 }, (_, index) => ({
       name: `Tag${index}`, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
