@@ -10,6 +10,7 @@ import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage 
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
+import { taskOwnsProgramDeclaration } from './diffControllers';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
 import type { ChangeKind, PropertyChange, RoutineDiff } from './types';
 
@@ -339,7 +340,13 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
       ...(routineDiff ? { changeKind: routineDiff.kind } : {}) }, ...(!compared.available ? { unavailable: compared.reason } : {}) };
   }
   const before = valueModel(previous) as Record<string, unknown> | undefined, after = valueModel(current) as Record<string, unknown> | undefined;
-  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key));
+  const verifiedTaskAssignments = [previous, current].every(value => {
+    const model = value?.properties?.model, context = value?.properties?.assignmentContext;
+    return model?.kind === 'program' && context?.available
+      && taskOwnsProgramDeclaration(model.value, context.programs, context.tasks);
+  });
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key)
+    && !(verifiedTaskAssignments && key === 'executingTaskName'));
   const changes = diffProperties(before ?? {}, after ?? {}, keys);
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };
 }

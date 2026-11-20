@@ -166,10 +166,10 @@ const PROGRAM_PARAMETER_PROPS = [
 ];
 
 /** Only an unambiguous, matching declaration is context for its task schedule. */
-function taskOwnsProgramDeclaration(
-  program: NormalizedProgram,
-  programs: NormalizedProgram[],
-  tasks: NormalizedTask[],
+export function taskOwnsProgramDeclaration(
+  program: Pick<NormalizedProgram, 'name' | 'executingTaskName'>,
+  programs: readonly Pick<NormalizedProgram, 'name'>[],
+  tasks: readonly { readonly name: string; readonly scheduledProgramNames: readonly string[] }[],
 ): boolean {
   if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
     return false;
