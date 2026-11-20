@@ -10,7 +10,7 @@ import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage 
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
-import { diffDataTypes } from './diffControllers';
+import { declarationOrder, diffControllerInfo, diffDataTypes, taskOwnsProgramDeclaration } from './diffControllers';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
 import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, PropertyChange, RoutineDiff } from './types';
 
@@ -52,8 +52,8 @@ export interface BoundedPreviewSubject {
   readonly source: 'identical' | 'different' | 'unavailable';
   readonly previousIds: readonly string[];
   readonly currentIds: readonly string[];
-  /** Semantic changes only; physical ownership alone does not make an item changed. */
-  readonly itemChanges: readonly { readonly id: string; readonly kind: ChangeKind }[];
+  /** Verified semantic pairs only; their containing subject retains the physical source. */
+  readonly itemChanges: readonly { readonly previousId?: string; readonly currentId?: string; readonly kind: ChangeKind }[];
   readonly diagnostics: readonly BoundedPreviewDiagnostic[];
 }
 export interface BoundedPreviewValue {
@@ -207,6 +207,8 @@ async function revision(input: BoundedPreviewRevisionInput, side: string, signal
 }
 
 function identity(item: BoundedPreviewItem, revision: Revision): string | undefined {
+  // The controller root is the project subject. Loading verifies its properties.
+  if (item.kind === 'controller' && item.selection.type === 'properties') return JSON.stringify(['controller']);
   if (!item.name || item.selection.type === 'file') return undefined;
   if (item.selection.type === 'properties' && !item.selection.entry.attributes.Name) return undefined;
   if (item.selection.type === 'routine' && item.selection.owner.nameAvailable === false) return undefined;
@@ -311,8 +313,16 @@ function boundedGraph(value: unknown): boolean {
   return true;
 }
 
+function aoiParameterHeaders(value: BoundedPreviewValue | undefined, index: ExplodedPreviewIndex | undefined) {
+  if (value?.properties?.model?.kind !== 'aoi' || !index) return undefined;
+  const owner = index.aois.find(owner => owner.sourcePath === value.item.path);
+  if (!owner?.declarationCollections || owner.nameAvailable === false
+    || index.diagnostics.some(issue => issue.path === owner.sourcePath && issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY')) return undefined;
+  return index.declarations.filter(entry => entry.scope === 'aoi' && entry.ownerPath === owner.sourcePath && entry.kind === 'parameter');
+}
+
 function compare(previous: BoundedPreviewValue | undefined, current: BoundedPreviewValue | undefined,
-  physicalPaths: ReadonlySet<string>): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
+  physicalPaths: ReadonlySet<string>, previousIndex?: ExplodedPreviewIndex, currentIndex?: ExplodedPreviewIndex): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
   if ([previous, current].some(value => value && !available(value))) return { entry: { previous, current, changes: [] }, unavailable: 'This entry cannot supply a supported comparison model.' };
   if (previous?.item.kind === 'protected' || current?.item.kind === 'protected') return { entry: { previous, current, changes: [] } };
   const changeKind: ChangeKind = previous ? current ? 'modified' : 'removed' : 'added';
@@ -350,8 +360,20 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
       ? { unavailable: 'These captured data type members do not establish unique available counterparts.' } : {}) };
   }
   const before = valueModel(previous) as Record<string, unknown> | undefined, after = valueModel(current) as Record<string, unknown> | undefined;
-  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key));
-  const changes = diffProperties(before ?? {}, after ?? {}, keys);
+  const verifiedTaskAssignments = [previous, current].every(value => {
+    const model = value?.properties?.model, context = value?.properties?.assignmentContext;
+    return model?.kind === 'program' && context?.available
+      && taskOwnsProgramDeclaration(model.value, context.programs, context.tasks);
+  });
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key)
+    && !(verifiedTaskAssignments && key === 'executingTaskName'));
+  const oldProperties = previous?.properties?.model, newProperties = current?.properties?.model;
+  const changes = oldProperties?.kind === 'controller' || newProperties?.kind === 'controller'
+    ? diffControllerInfo(oldProperties?.kind === 'controller' ? oldProperties.value : undefined,
+      newProperties?.kind === 'controller' ? newProperties.value : undefined).changes
+    : diffProperties(before ?? {}, after ?? {}, keys);
+  const oldParameters = aoiParameterHeaders(previous, previousIndex), newParameters = aoiParameterHeaders(current, currentIndex);
+  if (oldParameters && newParameters) changes.push(...declarationOrder(oldParameters, newParameters, 'parameterOrder'));
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };
 }
 
@@ -466,7 +488,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
           entries.push({ previous: beforeValue, current: afterValue, changes: [] });
           continue;
         }
-        const compared = compare(beforeValue, afterValue, physicalPaths);
+        const compared = compare(beforeValue, afterValue, physicalPaths, previous.index, current.index);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
         if (!boundedGraph(entries)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
@@ -512,8 +534,10 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       const source = valid ? await serial(() => sourceStatus(previous, current, oldPath, file.path, signal)) : 'unavailable';
       subjects.set(id, { file, source, before, after, valid });
       const prepared = await serial(() => detail(id));
-      const itemChanges = prepared.entries.flatMap(entry => entry.changeKind ? [entry.previous, entry.current]
-        .flatMap(value => value ? [Object.freeze({ id: value.item.id, kind: entry.changeKind! })] : []) : []);
+      const itemChanges = prepared.entries.flatMap(entry => entry.changeKind ? [Object.freeze({
+        ...(entry.previous ? { previousId: entry.previous.item.id } : {}),
+        ...(entry.current ? { currentId: entry.current.item.id } : {}), kind: entry.changeKind,
+      })] : []);
       summaries.push(Object.freeze({ id, file, source, state: prepared.state === 'context' ? 'unchanged' : prepared.state, previousIds: Object.freeze(before.map(item => item.id)), currentIds: Object.freeze(after.map(item => item.id)), itemChanges: Object.freeze(itemChanges), diagnostics: prepared.diagnostics.slice(0, 8) }));
       // Preparing every Git subject must not retain their full normalized values.
       cached = undefined;

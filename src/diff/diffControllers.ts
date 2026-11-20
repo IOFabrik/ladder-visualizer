@@ -20,6 +20,7 @@
 
 import type {
   NormalizedController,
+  NormalizedControllerProperties,
   NormalizedProgram,
   NormalizedProgramParameter,
   NormalizedTask,
@@ -75,7 +76,7 @@ function matchEntities<T extends CorrespondenceItem>(
 }
 
 /** Order is meaningful only for the same uniquely named declarations. */
-function declarationOrder(oldItems: Array<{ name: string }>, newItems: Array<{ name: string }>, property: string) {
+export function declarationOrder(oldItems: readonly { name: string }[], newItems: readonly { name: string }[], property: string) {
   const oldNames = oldItems.map(item => item.name), newNames = newItems.map(item => item.name);
   const oldKeys = new Set(oldNames), newKeys = new Set(newNames);
   if (oldNames.length !== newNames.length || oldNames.some(name => !name) || newNames.some(name => !name)
@@ -134,13 +135,13 @@ const CONTROLLER_PROPS = [
   'createdDate', 'modifiedDate', 'vendor', 'sourceFormat',
 ];
 
-function diffControllerInfo(
-  oldCtrl: NormalizedController,
-  newCtrl: NormalizedController,
+export function diffControllerInfo(
+  oldCtrl: NormalizedControllerProperties | undefined,
+  newCtrl: NormalizedControllerProperties | undefined,
 ): ControllerInfoDiff {
   const changes = diffProperties(
-    oldCtrl as unknown as Record<string, unknown>,
-    newCtrl as unknown as Record<string, unknown>,
+    (oldCtrl ?? {}) as Record<string, unknown>,
+    (newCtrl ?? {}) as Record<string, unknown>,
     CONTROLLER_PROPS,
   );
   return { changes };
@@ -166,10 +167,10 @@ const PROGRAM_PARAMETER_PROPS = [
 ];
 
 /** Only an unambiguous, matching declaration is context for its task schedule. */
-function taskOwnsProgramDeclaration(
-  program: NormalizedProgram,
-  programs: NormalizedProgram[],
-  tasks: NormalizedTask[],
+export function taskOwnsProgramDeclaration(
+  program: Pick<NormalizedProgram, 'name' | 'executingTaskName'>,
+  programs: readonly Pick<NormalizedProgram, 'name'>[],
+  tasks: readonly { readonly name: string; readonly scheduledProgramNames: readonly string[] }[],
 ): boolean {
   if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
     return false;

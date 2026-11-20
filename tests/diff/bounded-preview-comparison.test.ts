@@ -63,6 +63,70 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
+    const path = `${root}/${root}.xml`;
+    const original = source().files[path];
+    const controller = (name: string) => original.replace('Name="C"', `Name="${name}"`)
+      .replace('<RSLogix5000Content ', `<RSLogix5000Content TargetType="Controller" TargetName="${name}" `);
+    const previousXml = controller('Previous_Controller');
+    const currentXml = controller('Current_Controller');
+    const previous = source({ [path]: previousXml }), next = source({ [path]: currentXml });
+    const review = await prepare(present(previous.input), present(next.input), [file(path)]);
+    try {
+      expect(review.subjects).toHaveLength(1);
+      expect(review.subjects[0].state).toBe('changed');
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries).toHaveLength(1);
+      const entry = detail.entries[0];
+      expect(entry.changeKind).toBe('modified');
+      expect(entry.previous?.item).toMatchObject({ kind: 'controller', name: 'Previous_Controller', path });
+      expect(entry.current?.item).toMatchObject({ kind: 'controller', name: 'Current_Controller', path });
+      const l5x = api.diffDocuments({ state: 'present', source: previousXml }, { state: 'present', source: currentXml });
+      expect(entry.changes).toEqual(l5x.typed?.controllerInfo.changes);
+      expect(entry.changes).toEqual([{ property: 'name', oldValue: 'Previous_Controller', newValue: 'Current_Controller' }]);
+      expect(entry.previous?.properties?.model?.value).toMatchObject({ vendorMetadata: { controllerName: 'Previous_Controller' } });
+      expect(entry.current?.properties?.model?.value).toMatchObject({ vendorMetadata: { controllerName: 'Current_Controller' } });
+      for (const side of ['previous', 'current'] as const) {
+        const item = review[side].items.find(item => item.kind === 'controller')!;
+        expect((await review.resolve(item.id)).entries).toHaveLength(1);
+        expect((await review.resolve(item.id)).entries[0].changeKind).toBe('modified');
+      }
+    } finally { review.dispose(); }
+  });
+
+  it.each(['previous', 'current'] as const)('retains an unavailable %s revision across a controller name edit', async missing => {
+    const path = `${root}/${root}.xml`;
+    const old = source(), current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
+    const review = await api.prepareBoundedPreviewComparison({ identity: `unavailable-controller-${missing}`,
+      previous: missing === 'previous' ? { state: 'unavailable', diagnostics: [] } : present(old.input),
+      current: missing === 'current' ? { state: 'unavailable', diagnostics: [] } : present(current.input), files: [file(path)] });
+    try {
+      expect(review[missing].state).toBe('unavailable');
+      expect(review.subjects[0].state).toBe('unavailable');
+      expect(review.subjects[0].itemChanges).toEqual([]);
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.state).toBe('unavailable');
+      expect(detail.entries.every(entry => entry.changeKind === undefined && entry.changes.length === 0)).toBe(true);
+    } finally { review.dispose(); }
+  });
+
+  it.each(['missing name', 'duplicate roots'] as const)('does not infer controller changes from %s', async problem => {
+    const path = `${root}/${root}.xml`;
+    const old = source();
+    const previousXml = problem === 'missing name' ? old.files[path].replace(' Name="C"', '')
+      : old.files[path].replace('</RSLogix5000Content>', '<Controller Name="Other"/></RSLogix5000Content>');
+    const previous = source({ [path]: previousXml });
+    const current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
+    const review = await prepare(present(previous.input), present(current.input), [file(path)]);
+    try {
+      expect(review.subjects[0].state).toBe('unavailable');
+      expect(review.subjects[0].itemChanges).toEqual([]);
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries.every(entry => entry.changeKind === undefined && entry.changes.length === 0)).toBe(true);
+      expect(detail.diagnostics.length).toBeGreaterThan(0);
+    } finally { review.dispose(); }
+  });
+
   it('releases the selected model cache when the expanded owner closes', async () => {
     const old = source(), current = source({ [timerPath]: timer(200) });
     const review = await prepare(present(old.input), present(current.input));
@@ -132,6 +196,7 @@ describe('bounded immutable preview comparison', () => {
     const current = source({ [timerPath]: timer(200) });
     const unavailable = await prepare({ state: 'unavailable', diagnostics: [] }, present(current.input), [file(timerPath, 'added')]);
     expect(unavailable.subjects[0].state).toBe('unavailable');
+    expect(unavailable.subjects[0].itemChanges).toEqual([]);
     expect((await unavailable.resolve(unavailable.subjects[0].id)).entries.some(entry => entry.changeKind === 'added')).toBe(false);
     const absent = await prepare({ state: 'absent' }, present(current.input), [file(timerPath, 'added')]);
     expect(absent.subjects[0].state).toBe('changed');
@@ -157,6 +222,7 @@ describe('bounded immutable preview comparison', () => {
     const review = await prepare(present(old.input), present(current.input));
     expect(review.subjects[0].state).toBe('unavailable');
     expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'AMBIGUOUS_PREVIEW_CORRESPONDENCE' }));
+    expect(review.subjects[0].itemChanges).toEqual([]);
   });
 
   it('does not invent inline parameter additions when historical declaration scope is unavailable', async () => {
@@ -171,7 +237,9 @@ describe('bounded immutable preview comparison', () => {
   it('keeps formatting-only changes source-only and isolates malformed changed XML', async () => {
     const old = source();
     const formatting = source({ [timerPath]: timer(500).replace(/></g, '>\n<') });
-    expect((await prepare(present(old.input), present(formatting.input))).subjects[0].state).toBe('source-only');
+    const formatted = await prepare(present(old.input), present(formatting.input));
+    expect(formatted.subjects[0].state).toBe('source-only');
+    expect(formatted.subjects[0].itemChanges).toEqual([]);
     const invalid = source({ [timerPath]: '<Tag Name="TIMER_Heartbeat" DataType="TIMER"><Data></Tag>' });
     const review = await prepare(present(old.input), present(invalid.input));
     expect(review.subjects[0].state).toBe('unavailable');
@@ -205,6 +273,64 @@ describe('bounded immutable preview comparison', () => {
     const detail = await review.resolve(review.subjects[0].id);
     expect(detail.entries[0].current?.properties?.assignmentContext).toMatchObject({ available: true, programs: [{ name: 'P', executingTaskName: 'Main' }] });
     expect(detail.entries[0].changes).toContainEqual(expect.objectContaining({ property: 'type', oldValue: 'Continuous', newValue: 'Periodic' }));
+  });
+
+  it('reports a verified program move through task schedules while preserving both declared assignments', async () => {
+    const taskA = `${root}/Tasks/A.xml`, taskB = `${root}/Tasks/B.xml`;
+    const program = (task: string) => `<Program Name="P" ExecutingTaskName="${task}"><Tags/><Routines/></Program>`;
+    const task = (name: string, scheduled: boolean) => `<Task Name="${name}" Type="CONTINUOUS"><ScheduledPrograms>${scheduled
+      ? '<ScheduledProgram Name="P"/>' : ''}</ScheduledPrograms></Task>`;
+    const old = source({ [programPath]: program('A'), [taskA]: task('A', true), [taskB]: task('B', false) });
+    const current = source({ [programPath]: program('B'), [taskA]: task('A', false), [taskB]: task('B', true) });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath), file(taskA), file(taskB)]);
+    expect(review.subjects.map(subject => subject.state)).toEqual(['source-only', 'changed', 'changed']);
+    const selected = review.current.items.find(item => item.kind === 'program')!;
+    const detail = await review.resolve(selected.id);
+    expect(detail.entries).toHaveLength(1);
+    expect(detail.entries[0].changes).toEqual([]);
+    expect(detail.entries[0].changeKind).toBeUndefined();
+    for (const [side, assignment] of [['previous', 'A'], ['current', 'B']] as const) {
+      const properties = detail.entries[0][side]?.properties;
+      expect(properties?.model).toMatchObject({ kind: 'program', value: { name: 'P', executingTaskName: assignment } });
+      expect(properties?.assignmentContext?.available).toBe(true);
+      expect(properties?.sourceElements?.find(element => element.sourcePath === properties.sourceElementPath)?.attributes.ExecutingTaskName).toBe(assignment);
+    }
+    for (const [position, before, after] of [[1, ['P'], []], [2, [], ['P']]] as const) {
+      const taskDetail = await review.resolve(review.subjects[position].id);
+      expect(taskDetail.entries[0].changes).toEqual([{ property: 'scheduledProgramNames', oldValue: before, newValue: after }]);
+    }
+    review.dispose();
+  });
+
+  it.each(['previous', 'current'] as const)('keeps declared assignment changes when %s task evidence is conflicting, ambiguous, or unavailable', async side => {
+    const taskA = `${root}/Tasks/A.xml`, taskB = `${root}/Tasks/B.xml`;
+    const program = (task: string) => `<Program Name="P" ExecutingTaskName="${task}"><Tags/><Routines/></Program>`;
+    const task = (name: string, scheduled: string) => `<Task Name="${name}" Type="CONTINUOUS"><ScheduledPrograms>${scheduled}</ScheduledPrograms></Task>`;
+    const scheduled = '<ScheduledProgram Name="P"/>';
+    const oldFiles = { [programPath]: program('A'), [taskA]: task('A', scheduled), [taskB]: task('B', '') };
+    const newFiles = { [programPath]: program('B'), [taskA]: task('A', ''), [taskB]: task('B', scheduled) };
+    const assignedPath = side === 'previous' ? taskA : taskB, otherPath = side === 'previous' ? taskB : taskA;
+    const assignedName = side === 'previous' ? 'A' : 'B', otherName = side === 'previous' ? 'B' : 'A';
+    const controls = [
+      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true },
+      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true },
+      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true },
+      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false },
+    ];
+    for (const control of controls) {
+      const old = source({ ...oldFiles, ...(side === 'previous' ? control.files : {}) });
+      const current = source({ ...newFiles, ...(side === 'current' ? control.files : {}) });
+      const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
+      const selected = review.current.items.find(item => item.kind === 'program')!;
+      const detail = await review.resolve(selected.id);
+      expect(detail.state, control.name).toBe('changed');
+      expect(detail.entries[0].changes, control.name).toEqual([{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }]);
+      expect(detail.entries[0][side]?.properties?.assignmentContext?.available, control.name).toBe(control.available);
+      expect(detail.entries[0].previous?.properties?.model, control.name).toMatchObject({ kind: 'program', value: { executingTaskName: 'A' } });
+      expect(detail.entries[0].current?.properties?.model, control.name).toMatchObject({ kind: 'program', value: { executingTaskName: 'B' } });
+      expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
+      review.dispose();
+    }
   });
 
   it('does not attribute dependency-derived FBD port changes to a whitespace-only caller', async () => {
@@ -281,12 +407,53 @@ describe('bounded immutable preview comparison', () => {
     const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
     const detail = await review.resolve(review.subjects[0].id);
     expect(detail.entries.filter(entry => entry.changeKind).map(entry => entry.current?.item.name)).toEqual(['A']);
-    const changedIds = [...review.previous.items, ...review.current.items].filter(item => item.path === programPath
-      && item.selection.type === 'declaration' && item.name === 'A').map(item => item.id);
-    expect(review.subjects[0].itemChanges).toEqual(changedIds.map(id => ({ id, kind: 'modified' })));
+    const before = review.previous.items.find(item => item.path === programPath && item.kind === 'parameter' && item.name === 'A')!;
+    const after = review.current.items.find(item => item.path === programPath && item.kind === 'parameter' && item.name === 'A')!;
+    expect(review.subjects[0].itemChanges).toEqual([{ previousId: before.id, currentId: after.id, kind: 'modified' }]);
+    expect(review.subjects[0].file.path).toBe(programPath);
     expect(review.subjects[0].previousIds).toHaveLength(3);
     expect(review.subjects[0].currentIds).toHaveLength(3);
     expect(JSON.stringify(review.subjects[0].itemChanges)).not.toContain('oldValue');
+    review.dispose();
+  });
+
+  it.each(['added', 'removed'] as const)('retains only the applicable revision for a verified %s declaration', async kind => {
+    const owner = (extra: boolean) => `<Program Name="P"><Parameters><Parameter Name="Unchanged" DataType="DINT" Usage="Input"/>${extra
+      ? '<Parameter Name="Delta" DataType="DINT" Usage="Input"/>' : ''}</Parameters><Routines/></Program>`;
+    const old = source({ [programPath]: owner(kind === 'removed') });
+    const current = source({ [programPath]: owner(kind === 'added') });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
+    const side = kind === 'added' ? 'current' : 'previous';
+    const item = review[side].items.find(item => item.name === 'Delta')!;
+    expect(review.subjects[0]).toMatchObject({ state: 'changed', file: { path: programPath } });
+    expect(review.subjects[0].itemChanges).toEqual([{ [`${side}Id`]: item.id, kind }]);
+    const detail = await review.resolve(item.id);
+    expect(detail.entries).toHaveLength(1);
+    expect(detail.entries[0].changeKind).toBe(kind);
+    expect(detail.entries[0][kind === 'added' ? 'previous' : 'current']).toBeUndefined();
+    review.dispose();
+  });
+
+  it('retains distinct verified pairs for equal names across owners and declaration kinds', async () => {
+    const otherProgramPath = `${root}/Programs/Q/Q.xml`;
+    const owner = (name: string, usage: string) => `<Program Name="${name}"><Parameters><Parameter Name="Same" DataType="DINT" Usage="${usage}"/></Parameters><LocalTags><LocalTag Name="Same" DataType="DINT"><Description>${usage}</Description></LocalTag></LocalTags><Routines/></Program>`;
+    const old = source({ [programPath]: owner('P', 'Input'), [otherProgramPath]: owner('Q', 'Input') });
+    const current = source({ [programPath]: owner('P', 'Output'), [otherProgramPath]: owner('Q', 'Output') });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath), file(otherProgramPath)]);
+    for (const subject of review.subjects) {
+      expect(subject.itemChanges).toHaveLength(2);
+      for (const pair of subject.itemChanges) {
+        const before = review.previous.items.find(item => item.id === pair.previousId)!;
+        const after = review.current.items.find(item => item.id === pair.currentId)!;
+        expect(before).toMatchObject({ path: subject.file.path, name: 'Same', kind: after.kind });
+        expect(after).toMatchObject({ path: subject.file.path, name: 'Same' });
+        expect(pair.kind).toBe('modified');
+      }
+    }
+    const pairs = review.subjects.flatMap(subject => subject.itemChanges);
+    expect(new Set(pairs.map(pair => pair.previousId)).size).toBe(4);
+    expect(new Set(pairs.map(pair => pair.currentId)).size).toBe(4);
+    expect(JSON.stringify(review.subjects)).not.toMatch(/oldValue|newValue|model|sourceElements/);
     review.dispose();
   });
 
@@ -581,6 +748,88 @@ describe('bounded immutable preview comparison', () => {
       expect(value?.declaration?.model).toMatchObject({ kind: 'tag', value: { dataType: 'UnavailableUDT' } });
       expect(value?.declaration?.diagnostics).toContainEqual(expect.objectContaining({ code: 'PREVIEW_MISSING_TYPE_DEFINITION', path: timerPath, message: expect.stringContaining('UnavailableUDT') }));
     }
+  });
+
+  it('marks only the selected AOI definition for a verified parameter-order edit without loading other values', async () => {
+    const parameter = (name: string) => `<Parameter Name="${name}" DataType="DINT" Usage="Input"><DefaultData Format="L5K"><![CDATA[42]]></DefaultData></Parameter>`;
+    const owner = (names: string[]) => `<AddOnInstructionDefinition Name="A"><Parameters>${names.map(parameter).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const unrelatedPath = `${root}/Tags/Unrelated.xml`;
+    const old = source({ [aoiPath]: owner(['Zulu', 'Alpha']), [unrelatedPath]: '<Tag Name="Unrelated" DataType="DINT"><Data>unrelated payload</Data></Tag>' });
+    const current = source({ [aoiPath]: owner(['Alpha', 'Zulu']), [unrelatedPath]: old.files[unrelatedPath] });
+    old.heavy.add(unrelatedPath); current.heavy.add(unrelatedPath);
+    const reads: string[] = [];
+    for (const input of [old.input, current.input]) {
+      const read = input.readXmlDeclaration!;
+      input.readXmlDeclaration = async (...args) => { reads.push(args[2]); return read(...args); };
+    }
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+    expect(review.subjects[0].state).toBe('changed');
+    const selected = review.current.items.find(item => item.kind === 'aoi')!;
+    reads.length = 0;
+    const detail = await review.resolve(selected.id);
+    expect(detail.state).toBe('changed');
+    expect(detail.entries).toHaveLength(1);
+    expect(detail.entries[0].changes).toEqual([{ property: 'parameterOrder', oldValue: ['Zulu', 'Alpha'], newValue: ['Alpha', 'Zulu'] }]);
+    expect(detail.entries[0].changeKind).toBe('modified');
+    expect(reads).toEqual([]);
+    for (const item of review.current.items.filter(item => item.kind === 'parameter')) {
+      const parameterDetail = await review.resolve(item.id);
+      expect(parameterDetail.entries).toHaveLength(1);
+      expect(parameterDetail.entries[0].changes).toEqual([]);
+      expect(parameterDetail.entries[0].changeKind).toBeUndefined();
+    }
+    expect(old.reads).not.toContain(unrelatedPath); expect(current.reads).not.toContain(unrelatedPath);
+    review.dispose();
+  });
+
+  it.each(['previous', 'current'] as const)('does not infer AOI parameter order from incomplete or ambiguous %s headers', async side => {
+    const parameter = (name?: string) => `<Parameter${name === undefined ? '' : ` Name="${name}"`} DataType="DINT" Usage="Input"/>`;
+    const owner = (parameters: string) => `<AddOnInstructionDefinition Name="A"><Parameters>${parameters}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const before = parameter('Zulu') + parameter('Alpha'), after = parameter('Alpha') + parameter('Zulu');
+    const controls = [
+      { name: 'duplicate name', parameters: (side === 'previous' ? before : after) + parameter('Zulu') },
+      { name: 'missing name', parameters: (side === 'previous' ? before : after) + parameter() },
+      { name: 'unavailable headers', parameters: '<EncodedData/>' },
+      { name: 'different named set', parameters: parameter('Alpha') + parameter('Other') },
+    ];
+    for (const control of controls) {
+      const old = source({ [aoiPath]: owner(side === 'previous' ? control.parameters : before) });
+      const current = source({ [aoiPath]: owner(side === 'current' ? control.parameters : after) });
+      const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+      const selected = review.current.items.find(item => item.kind === 'aoi')!;
+      const detail = await review.resolve(selected.id);
+      expect(detail.entries, control.name).toHaveLength(1);
+      expect(detail.entries[0].changes, control.name).toEqual([]);
+      expect(detail.entries[0].changeKind, control.name).toBeUndefined();
+      review.dispose();
+    }
+  });
+
+  it('keeps AOI parameter-order evidence within the exact indexed owner', async () => {
+    const otherPath = `${root}/AddOnInstructionDefinitions/B/B.xml`;
+    const owner = (name: string, names: string[]) => `<AddOnInstructionDefinition Name="${name}"><Parameters>${names
+      .map(name => `<Parameter Name="${name}" DataType="DINT" Usage="Input"/>`).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const old = source({ [aoiPath]: owner('A', ['Alpha', 'Zulu']), [otherPath]: owner('B', ['Zulu', 'Alpha']) });
+    const current = source({ [aoiPath]: old.files[aoiPath], [otherPath]: owner('B', ['Alpha', 'Zulu']) });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath), file(otherPath)]);
+    expect(review.subjects.map(subject => subject.state)).toEqual(['unchanged', 'changed']);
+    const selected = review.current.items.find(item => item.kind === 'aoi' && item.path === aoiPath)!;
+    expect((await review.resolve(selected.id)).entries[0].changes).toEqual([]);
+    review.dispose();
+  });
+
+  it('does not establish parameter order from equal duplicate-name sets in both revisions', async () => {
+    const owner = (names: string[]) => `<AddOnInstructionDefinition Name="A"><Parameters>${names
+      .map(name => `<Parameter Name="${name}" DataType="DINT" Usage="Input"/>`).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const old = source({ [aoiPath]: owner(['Zulu', 'Alpha', 'Zulu']) });
+    const current = source({ [aoiPath]: owner(['Alpha', 'Zulu', 'Zulu']) });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+    const selected = review.current.items.find(item => item.kind === 'aoi')!;
+    const detail = await review.resolve(selected.id);
+    expect(detail.entries[0].changes).toEqual([]);
+    expect(detail.entries[0].changeKind).toBeUndefined();
+    expect(review.subjects[0].state).toBe('unavailable');
+    review.dispose();
   });
 });
 

@@ -74,7 +74,11 @@ subject. Jobs run serially. Their full models are released between subjects,
 leaving compact summaries and indexed navigation. A large unrelated value body
 does not need to become a normalized object graph.
 
-Use a subject's `itemChanges` to decorate changed navigation entries. Its
+Use a subject's `itemChanges` to decorate changed navigation entries and build
+changed declaration rows. Each record retains the verified `previousId` and
+`currentId` pair with its `kind`. An addition has only `currentId`; a removal has
+only `previousId`. Keep the containing subject to identify the physical source.
+Do not infer another pair from declaration names. The subject's
 `previousIds` and `currentIds` describe physical ownership, which can include
 unchanged inline declarations and their owner. File ownership alone does not
 establish a change to each contained entry.
@@ -99,6 +103,11 @@ do not establish an empty implementation or an addition or removal.
 When a detail fails after establishing a reliable counterpart, its entries
 retain the per-side item references needed to inspect both originals. These
 references do not imply that a partial parsed model is available.
+
+Two uniquely verified controller roots are the same comparison subject even
+when their exported names differ. Their selected properties use the supported
+L5X controller field comparison. Preserved vendor metadata does not repeat
+those fields as an object-level change.
 
 The comparison caches one active detail pair. Superseded requests can be aborted,
 and `dispose()` cancels pending work and releases the cache. Resolving another
