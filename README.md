@@ -444,6 +444,19 @@ it does not establish supported Studio export shapes or application integration.
 
 Development and CI use Node.js 24.
 
+`TagTable`, `AOIParameterTable`, and `AOILocalTagTable` show continuous virtualized
+rows. Search covers collection metadata without traversing unloaded member values.
+Sortable metadata headings use natural, case-insensitive ordering and default to
+Name ascending. A tag table keeps one expanded top-level owner, including its
+nested expansion state, across scrolling and sorting. Filtering that owner out
+closes its detail.
+
+`ContinuousTable` provides the shared viewport, fixed controls, sticky headings,
+and logical row groups. `MetadataTable` adds metadata search, sorting, and one
+expanded detail. Indexed callers retain their own metadata and selected-model
+loaders. `getIndexKey` lets lazy row providers supply virtual keys without
+constructing every row. Both components require a parent with a bounded height.
+
 `PlcDocument.sourceElements` captures every XML element's exported attributes before
 normalization. `SourceAttributeInspector` browses controllers, tasks, programs,
 routines, modules, AOIs, tags, data types and unknown nested elements through one

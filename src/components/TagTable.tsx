@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type {
   NormalizedArrayTagValue,
   NormalizedDataType,
@@ -13,6 +13,8 @@ import {
   getRowStyle as getDefaultRowStyle,
   tableStyles,
 } from './table/tableStyles';
+import { ContinuousTable, MetadataSearch, useMetadataRows, type ContinuousColumn } from './table/ContinuousTable';
+import { DEFAULT_PARSER_RESOURCE_LIMITS } from '../parsers/resource-guards';
 
 export interface TagTableProps {
   /** Array of tags to display */
@@ -41,25 +43,43 @@ interface TagTableRow {
   description?: string;
   constant?: boolean;
   topLevel: boolean;
-  children: TagTableRow[] | (() => TagTableRow[]);
-  /** Whether filtering may materialize children that have not been expanded yet. */
-  filterUnmaterializedChildren?: boolean;
+  children: TagRows | (() => TagRows);
+  parentId?: string;
+  siblingIndex?: number;
 }
 
 const COMPOSITE_VALUE = '{...}';
 const EMPTY_VALUE = '-';
 const EMPTY_DATA_TYPES: readonly NormalizedDataType[] = [];
-const SEARCH_PAGE_SIZE = 250;
-const pageButtonStyle: CSSProperties = { ...tableStyles.filterInput, width: 'auto' };
-
-function childRows(row: TagTableRow): TagTableRow[] {
-  if (typeof row.children === 'function') row.children = row.children();
-  return row.children;
+const payloadFields = new Set(['data', 'value', 'forcedata', 'forcevalue', 'forcemask', 'defaultdata', 'defaultvalue', 'comments', 'members', 'values']);
+const headerFields: readonly (keyof NormalizedTag)[] = ['name', 'tagType', 'dataType', 'radix', 'dimensions', 'constant',
+  'canForce', 'externalAccess', 'scope', 'programName', 'description', 'aliasFor'];
+function extraMetadata(tag: NormalizedTag, column: ColumnDefinition<NormalizedTag>) {
+  const field = String(column.sortKey ?? column.key);
+  if (payloadFields.has(field.split('.')[0].toLowerCase())) return undefined;
+  const value = (tag as unknown as Record<string, unknown>)[field];
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    || field === 'dimensions' && Array.isArray(value) ? value : undefined;
 }
-
+interface RowSequence { length: number; at(index: number): TagTableRow; keyAt(index: number): string }
+type TagRows = readonly TagTableRow[] | RowSequence;
+const lazyRows = <T,>(items: readonly T[], build: (item: T, index: number) => TagTableRow,
+  key: (item: T, index: number) => string): RowSequence =>
+  ({ length: items.length, at: index => build(items[index], index), keyAt: index => key(items[index], index) });
+function childRows(row: TagTableRow): RowSequence {
+  const rows = typeof row.children === 'function' ? row.children() : row.children;
+  return { length: rows.length,
+    keyAt: index => Array.isArray(rows) ? rows[index].id : (rows as RowSequence).keyAt(index),
+    at: index => ({ ...(Array.isArray(rows) ? rows[index] : (rows as RowSequence).at(index)),
+    parentId: row.id, siblingIndex: index }) };
+}
+const owners = new WeakMap<NormalizedTag, number>();
+let nextOwner = 0;
 function rowId(tag: NormalizedTag, path: string): string {
-  return `${tag.scope}:${tag.programName ?? ''}:${path}`;
+  if (!owners.has(tag)) owners.set(tag, nextOwner++);
+  return `${tag.scope}:${tag.programName ?? ''}:${owners.get(tag)}:${path}`;
 }
+const tagKey = (tag: NormalizedTag) => rowId(tag, tag.name);
 
 function memberPath(parentPath: string, memberName: string | undefined): string {
   return memberName ? `${parentPath}.${memberName}` : parentPath;
@@ -67,6 +87,13 @@ function memberPath(parentPath: string, memberName: string | undefined): string 
 
 function indexPath(parentPath: string, index: number[]): string {
   return `${parentPath}[${index.join(',')}]`;
+}
+
+/** Virtual keys use source identity without building rows or reading their payloads. */
+function valueKey(value: NormalizedDecoratedTagValue, tag: NormalizedTag, parentPath: string, occurrence: number): string {
+  const name = value.kind === 'configuration' ? value.elementName : value.kind === 'alarm' ? value.alarmType : value.name;
+  const id = rowId(tag, memberPath(parentPath, name));
+  return value.kind === 'configuration' ? `${id}:configuration:${occurrence}` : id;
 }
 
 function formatDataType(dataType: string | undefined, dimensions: number[] = []): string | undefined {
@@ -108,8 +135,9 @@ function structureChildren(
   tag: NormalizedTag,
   path: string,
   depth: number
-): TagTableRow[] {
-  return structure.members.map((member, index) => valueRow(member, tag, path, depth, index));
+): RowSequence {
+  return lazyRows(structure.members, (member, index) => valueRow(member, tag, path, depth, index),
+    (member, index) => valueKey(member, tag, path, index));
 }
 
 function arrayChildren(
@@ -117,13 +145,13 @@ function arrayChildren(
   tag: NormalizedTag,
   path: string,
   depth: number
-): TagTableRow[] {
-  return array.elements.map((element) => {
+): RowSequence {
+  return lazyRows(array.elements, (element) => {
     const elementPath = indexPath(path, element.index);
     const structures = element.structures;
-    const children = structures.flatMap((structure) =>
-      structureChildren(structure, tag, elementPath, depth + 1)
-    );
+    const members = structures.flatMap(structure => structure.members);
+    const children = lazyRows(members, (member, index) => valueRow(member, tag, elementPath, depth + 1, index),
+      (member, index) => valueKey(member, tag, elementPath, index));
     return {
       id: rowId(tag, elementPath),
       tag,
@@ -137,7 +165,7 @@ function arrayChildren(
       topLevel: false,
       children,
     };
-  });
+  }, element => rowId(tag, indexPath(path, element.index)));
 }
 
 function valueRow(
@@ -186,10 +214,10 @@ function valueRow(
       const id = `${rowId(tag, path)}:configuration:${occurrence}`;
       return {
         id, tag, name: path, depth, value: COMPOSITE_VALUE, topLevel: false,
-        children: () => Object.entries(value.attributes).map(([name, attribute]) => ({
+        children: () => lazyRows(Object.entries(value.attributes), ([name, attribute]) => ({
           id: `${id}.@${name}`, tag, name: `${path}.@${name}`, depth: depth + 1,
           value: attribute === '' ? '""' : attribute, topLevel: false, children: [],
-        })),
+        }), ([name]) => `${id}.@${name}`),
       };
     }
     case 'alarm':
@@ -219,15 +247,11 @@ function scalarFallback(tag: NormalizedTag): string | undefined {
   return value === undefined ? undefined : String(value);
 }
 
-function arrayIndices(dimensions: number[]): number[][] {
-  if (!dimensions.length) return [];
-  let indices: number[][] = [[]];
-  for (const dimension of dimensions) {
-    const next: number[][] = [];
-    for (const prefix of indices) {
-      for (let index = 0; index < dimension; index += 1) next.push([...prefix, index]);
-    }
-    indices = next;
+function arrayIndex(dimensions: readonly number[], ordinal: number): number[] {
+  const indices = Array<number>(dimensions.length);
+  for (let dimension = dimensions.length - 1; dimension >= 0; dimension -= 1) {
+    indices[dimension] = ordinal % dimensions[dimension];
+    ordinal = Math.floor(ordinal / dimensions[dimension]);
   }
   return indices;
 }
@@ -239,10 +263,8 @@ function declaredMemberRows(
   depth: number,
   dataTypeMap: ReadonlyMap<string, NormalizedDataType>,
   ancestors: ReadonlySet<string>
-): TagTableRow[] {
-  return members
-    .filter((member) => !member.hidden)
-    .map((member) => declaredValueRow(
+): RowSequence {
+  return lazyRows(members.filter(member => !member.hidden), (member) => declaredValueRow(
       member.name,
       member.dataType,
       member.dimensions ?? (member.dimension > 0 ? [member.dimension] : []),
@@ -254,7 +276,7 @@ function declaredMemberRows(
       member.description,
       member.radix,
       member.storageTarget ? 'BOOL' : undefined
-    ));
+    ), member => rowId(tag, memberPath(path, member.name)));
 }
 
 function declaredValueRow(
@@ -286,8 +308,9 @@ function declaredValueRow(
       dataType: formatDataType(displayDataType ?? declaredDataType, arrayDimensions),
       description: firstCommentText(tag, path) ?? description,
       topLevel: false,
-      filterUnmaterializedChildren: false,
-      children: () => arrayIndices(arrayDimensions).map((index) => {
+      children: () => ({ length: arrayDimensions.reduce((length, dimension) => length * dimension, 1),
+        keyAt: ordinal => rowId(tag, indexPath(path, arrayIndex(arrayDimensions, ordinal))), at: ordinal => {
+        const index = arrayIndex(arrayDimensions, ordinal);
         const elementPath = indexPath(path, index);
         return {
           id: rowId(tag, elementPath), tag, name: elementPath, depth: depth + 1,
@@ -297,14 +320,13 @@ function declaredValueRow(
           dataType: displayDataType ?? declaredDataType,
           description: firstCommentText(tag, elementPath),
           topLevel: false,
-          filterUnmaterializedChildren: false,
           children: canExpandStructure
             ? () => declaredMemberRows(
                 dataType!.members, tag, elementPath, depth + 2, dataTypeMap, nextAncestors
               )
             : [],
         };
-      }),
+      } }),
     };
   }
 
@@ -316,16 +338,10 @@ function declaredValueRow(
     dataType: displayDataType ?? declaredDataType,
     description: firstCommentText(tag, path) ?? description,
     topLevel: false,
-    filterUnmaterializedChildren: false,
     children: canExpandStructure
       ? () => declaredMemberRows(dataType!.members, tag, path, depth + 1, dataTypeMap, nextAncestors)
       : [],
   };
-}
-
-function compareValues(left: unknown, right: unknown): number {
-  if (typeof left === 'number' && typeof right === 'number') return left - right;
-  return String(left ?? '').localeCompare(String(right ?? ''));
 }
 
 function buildTagRow(
@@ -334,12 +350,11 @@ function buildTagRow(
 ): TagTableRow {
   const values = decoratedValues(tag);
   const primary = values.length === 1 ? values[0] : undefined;
-  let children: TagTableRow[] | (() => TagTableRow[]) = [];
+  let children: TagRows | (() => TagRows) = [];
   let value = scalarFallback(tag);
   let forceMask = tag.forceData?.[0]?.value;
   let style = tag.radix;
   let dataType = formatDataType(tag.dataType, tag.dimensions);
-  let filterUnmaterializedChildren: boolean | undefined;
   const definition = tag.dataType ? dataTypeMap.get(tag.dataType) : undefined;
   const hasStringValue = value !== undefined && !tag.dimensions?.length
     && (definition?.family === 'StringFamily' || definition?.category === 'String');
@@ -362,7 +377,8 @@ function buildTagRow(
     children = () => arrayChildren(primary, tag, tag.name, 1);
   } else if (values.length) {
     value = COMPOSITE_VALUE;
-    children = () => values.map((item, index) => valueRow(item, tag, tag.name, 1, index));
+    children = () => lazyRows(values, (item, index) => valueRow(item, tag, tag.name, 1, index),
+      (item, index) => valueKey(item, tag, tag.name, index));
   } else if (tag.dataType && definition && !hasStringValue) {
     const declared = declaredValueRow(
       undefined,
@@ -377,7 +393,6 @@ function buildTagRow(
     value = declared.value ?? value;
     forceMask = declared.forceMask ?? forceMask;
     children = declared.children;
-    filterUnmaterializedChildren = declared.filterUnmaterializedChildren;
   }
 
   return {
@@ -393,43 +408,28 @@ function buildTagRow(
     constant: tag.constant,
     topLevel: true,
     children,
-    filterUnmaterializedChildren,
   };
 }
 
-function rowMatches(row: TagTableRow, filter: string): boolean {
-  return [row.name, row.value, row.forceMask, row.style, row.dataType, row.description]
-    .some((value) => value?.toLowerCase().includes(filter));
-}
-
-function filterTree(row: TagTableRow, filter: string): TagTableRow | undefined {
-  const canMaterializeChildren = typeof row.children !== 'function'
-    || row.filterUnmaterializedChildren !== false;
-  const sourceChildren = canMaterializeChildren ? childRows(row) : [];
-  const children = sourceChildren
-    .map((child) => filterTree(child, filter))
-    .filter((child): child is TagTableRow => child !== undefined);
-  const matches = rowMatches(row, filter);
-  if (!matches && !children.length) return undefined;
-  return { ...row, children: matches && canMaterializeChildren ? row.children : children };
-}
-
-function flattenRows(
-  rows: TagTableRow[],
-  expanded: ReadonlySet<string>,
-  searching: boolean
-): TagTableRow[] {
-  const result: TagTableRow[] = [];
-  function appendRows(branch: TagTableRow[]): void {
-    for (const row of branch) {
-      result.push(row);
-      // During search, leave unopened raw children for explicit expansion.
-      const canExpand = searching ? Array.isArray(row.children) : expanded.has(row.id);
-      if (canExpand) appendRows(childRows(row));
+/** Sparse expanded branches contribute counts; unopened siblings never allocate row wrappers. */
+function visibleChildren(parent: TagTableRow, expanded: ReadonlyMap<string, TagTableRow>): RowSequence {
+  const children = childRows(parent);
+  const branches = [...expanded.values()].filter(row => row.parentId === parent.id)
+    .sort((left, right) => left.siblingIndex! - right.siblingIndex!)
+    .map(row => ({ index: row.siblingIndex!, rows: visibleChildren(row, expanded) }));
+  const locate = (index: number): { rows: RowSequence; index: number } => {
+    let removed = 0;
+    for (const branch of branches) {
+      const start = branch.index + 1 + removed;
+      if (index < start) break;
+      if (index < start + branch.rows.length) return { rows: branch.rows, index: index - start };
+      removed += branch.rows.length;
     }
-  }
-  appendRows(rows);
-  return result;
+    return { rows: children, index: index - removed };
+  };
+  return { length: children.length + branches.reduce((count, branch) => count + branch.rows.length, 0),
+    at(index) { const child = locate(index); return child.rows.at(child.index); },
+    keyAt(index) { const child = locate(index); return child.rows.keyAt(child.index); } };
 }
 
 function extraCell(tag: NormalizedTag, column: ColumnDefinition<NormalizedTag>): ReactNode {
@@ -449,236 +449,84 @@ export function TagTable({
   extraColumns = [],
   getRowStyle,
 }: TagTableProps) {
-  const [filter, setFilter] = useState('');
-  const [sortField, setSortField] = useState('name');
-  const [sortAscending, setSortAscending] = useState(true);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [searchPage, setSearchPage] = useState(0);
-  const tableContainerRef = useRef<HTMLDivElement>(null);
-
-  const dataTypeMap = useMemo(
-    () => new Map(dataTypes.map((dataType) => [dataType.name, dataType])),
-    [dataTypes]
-  );
-  const tagTrees = useMemo(() => tags.map((tag) => buildTagRow(tag, dataTypeMap)), [dataTypeMap, tags]);
-  const normalizedFilter = filter.trim().toLowerCase();
-  const searching = normalizedFilter.length > 0;
-  const filteredTrees = useMemo(() => {
-    const matching = normalizedFilter
-      ? tagTrees
-          .map((row) => filterTree(row, normalizedFilter))
-          .filter((row): row is TagTableRow => row !== undefined)
-      : tagTrees;
-    return [...matching].sort((left, right) => {
-      const comparison = sortField === 'name'
-        ? left.name.localeCompare(right.name)
-        : compareValues(
-            (left.tag as unknown as Record<string, unknown>)[sortField],
-            (right.tag as unknown as Record<string, unknown>)[sortField]
-          );
-      return sortAscending ? comparison : -comparison;
-    });
-  }, [normalizedFilter, sortAscending, sortField, tagTrees]);
-  const flattenedRows = useMemo(
-    () => flattenRows(filteredTrees, expanded, searching),
-    [expanded, filteredTrees, searching]
-  );
-  const pageCount = Math.ceil(flattenedRows.length / SEARCH_PAGE_SIZE);
-  const page = Math.min(searchPage, Math.max(0, pageCount - 1));
-  const pageStart = page * SEARCH_PAGE_SIZE;
-  const paginated = searching && pageCount > 1;
-  const visibleRows = searching
-    ? flattenedRows.slice(pageStart, pageStart + SEARCH_PAGE_SIZE)
-    : flattenedRows;
-
-  useEffect(() => setSearchPage(0), [filteredTrees]);
-  useEffect(() => {
-    if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
-  }, [page, filteredTrees]);
-
-  const toggleExpanded = (id: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const [expanded, setExpanded] = useState<Map<string, TagTableRow>>(() => new Map());
+  const dataTypeMap = useMemo(() => new Map(dataTypes.map(type => [type.name, type])), [dataTypes]);
+  const columns = useMemo<ContinuousColumn<NormalizedTag>[]>(() => [
+    { key: 'name', label: 'Name', value: tag => tag.name },
+    { key: 'value', label: 'Value' }, { key: 'forceMask', label: 'Force Mask' },
+    { key: 'radix', label: 'Style', value: tag => tag.radix },
+    { key: 'dataType', label: 'Data Type', value: tag => tag.dataType },
+    { key: 'description', label: 'Description', value: tag => tag.description },
+    { key: 'constant', label: 'Constant', value: tag => tag.constant },
+    ...extraColumns.map(column => ({ key: `extra:${column.key}`, label: column.header,
+      value: column.sortable === false || payloadFields.has(String(column.sortKey ?? column.key).split('.')[0].toLowerCase())
+        ? undefined : (tag: NormalizedTag) => {
+        const value = extraMetadata(tag, column);
+        return Array.isArray(value) ? value.join(',')
+          : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
+      }, style: column.headerStyle })),
+  ], [extraColumns]);
+  const metadata = useMemo(() => (tag: NormalizedTag) => [...headerFields.map(field => tag[field]),
+    ...extraColumns.map(column => extraMetadata(tag, column))], [extraColumns]);
+  const { filtered, query, setQuery, sort, setSort } = useMetadataRows({ rows: tags, getKey: tagKey, searchValues: metadata, columns });
+  const active = [...expanded.values()].find(row => row.topLevel);
+  const activeIndex = active ? filtered.indexOf(active.tag) : -1;
+  useEffect(() => { if (active && activeIndex < 0) setExpanded(new Map()); }, [active, activeIndex]);
+  const expandedRows = useMemo(() => active && activeIndex >= 0 ? visibleChildren(active, expanded) : undefined,
+    [active, activeIndex, expanded]);
+  const limited = expandedRows && expandedRows.length > DEFAULT_PARSER_RESOURCE_LIMITS.maxXmlNodes;
+  const descendants = limited ? undefined : expandedRows;
+  const rowAt = (index: number) => {
+    if (activeIndex >= 0 && descendants && index > activeIndex && index <= activeIndex + descendants.length)
+      return descendants.at(index - activeIndex - 1);
+    const rootIndex = activeIndex >= 0 && descendants && index > activeIndex ? index - descendants.length : index;
+    return buildTagRow(filtered[rootIndex], dataTypeMap);
   };
-
-  const handleSort = (field: string) => {
-    if (sortField === field) setSortAscending((current) => !current);
+  const indexKey = (index: number) => {
+    if (activeIndex >= 0 && descendants && index > activeIndex && index <= activeIndex + descendants.length)
+      return descendants.keyAt(index - activeIndex - 1);
+    const rootIndex = activeIndex >= 0 && descendants && index > activeIndex ? index - descendants.length : index;
+    return tagKey(filtered[rootIndex]);
+  };
+  const toggleExpanded = (row: TagTableRow) => setExpanded(current => {
+    if (row.topLevel) return current.has(row.id) ? new Map() : new Map([[row.id, row]]);
+    const next = new Map(current);
+    if (!next.has(row.id)) next.set(row.id, row);
     else {
-      setSortField(field);
-      setSortAscending(true);
+      const removed = new Set([row.id]);
+      for (const child of next.values()) if (child.parentId && removed.has(child.parentId)) removed.add(child.id);
+      for (const id of removed) next.delete(id);
     }
-  };
-
-  return (
-    <div className={`tag-table-container ${className}`} style={tableStyles.wrapper}>
-      <div style={{ ...tableStyles.filterContainer, flexWrap: 'wrap' }}>
-        <input
-          type="text"
-          placeholder="Filter tags..."
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          style={tableStyles.filterInput}
-        />
-        <span role="status" style={tableStyles.countText}>
-          {filteredTrees.length} of {tags.length} tags
-          {paginated && ` · Rows ${pageStart + 1} to ${pageStart + visibleRows.length} of ${flattenedRows.length}`}
-        </span>
-        {paginated && (
-          <div role="group" aria-label="Tag search pages" style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" aria-label="Previous tag results" disabled={page === 0}
-              style={{ ...pageButtonStyle, opacity: page === 0 ? 0.5 : 1 }}
-              onClick={() => setSearchPage(page - 1)}>Previous</button>
-            <button type="button" aria-label="Next tag results" disabled={page === pageCount - 1}
-              style={{ ...pageButtonStyle, opacity: page === pageCount - 1 ? 0.5 : 1 }}
-              onClick={() => setSearchPage(page + 1)}>Next</button>
+    return next;
+  });
+  return <ContinuousTable<TagTableRow> className={`tag-table-container ${className}`} label="Tags" count={filtered.length + (descendants?.length ?? 0)}
+    rowAt={rowAt} getKey={row => row.id} getIndexKey={indexKey} columns={columns.map(column => ({ key: column.key, label: column.label, style: column.style,
+      value: column.value ? (row: TagTableRow) => column.value!(row.tag) : undefined }))}
+    sort={sort} onSort={setSort}
+    scrollResetKey={`${query}:${sort.key}:${sort.ascending}`}
+    toolbar={<><MetadataSearch query={query} onChange={setQuery} label="Filter tags..." count={filtered.length} total={tags.length} />
+      {limited && <span role="status">The expanded member list exceeds the display limit. Use Raw to inspect its source.</span>}</>}
+    renderRows={(row, index) => {
+      const open = expanded.has(row.id);
+      const children = typeof row.children === 'function' || row.children.length > 0;
+      return <tr data-tag-path={row.name} data-tag-depth={row.depth}
+        style={combineStyles(getDefaultRowStyle(index, !!onTagSelect), getRowStyle?.(row.tag, index))}
+        onClick={() => onTagSelect?.(row.tag)}>
+        <td style={combineStyles(tableStyles.cell, tableStyles.monoCell)}>
+          <div style={{ display: 'flex', alignItems: 'center', paddingLeft: row.depth * 20 }}>
+            {children ? <button type="button" aria-label={`${open ? 'Collapse' : 'Expand'} ${row.name}`} aria-expanded={open}
+              onClick={event => { event.stopPropagation(); toggleExpanded(row); }}
+              style={{ width: 18, flexShrink: 0, padding: 0, border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer' }}>{open ? '▾' : '▸'}</button>
+              : <span aria-hidden="true" style={{ display: 'inline-block', width: 18 }} />}
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{row.name}</span>
           </div>
-        )}
-      </div>
-
-      <div ref={tableContainerRef} style={tableStyles.tableContainer}>
-        <table style={tableStyles.table}>
-          <thead style={tableStyles.stickyThead}>
-            <tr>
-              <th
-                style={combineStyles(tableStyles.header, tableStyles.stickyHeader)}
-                onClick={() => handleSort('name')}
-              >
-                Name {sortField === 'name' ? (sortAscending ? '▲' : '▼') : ''}
-              </th>
-              {['Value', 'Force Mask', 'Style', 'Data Type', 'Description', 'Constant'].map(
-                (header) => (
-                  <th
-                    key={header}
-                    style={combineStyles(
-                      tableStyles.header,
-                      tableStyles.stickyHeader,
-                      { cursor: 'default' }
-                    )}
-                  >
-                    {header}
-                  </th>
-                )
-              )}
-              {extraColumns.map((column) => {
-                const sortable = column.sortable !== false;
-                const field = String(column.sortKey ?? column.key);
-                return (
-                  <th
-                    key={column.key}
-                    style={combineStyles(
-                      tableStyles.header,
-                      tableStyles.stickyHeader,
-                      !sortable ? { cursor: 'default' } : undefined,
-                      column.headerStyle
-                    )}
-                    onClick={sortable ? () => handleSort(field) : undefined}
-                  >
-                    {column.header}
-                    {sortField === field ? (sortAscending ? ' ▲' : ' ▼') : ''}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleRows.map((row, visibleIndex) => {
-              const index = searching ? pageStart + visibleIndex : visibleIndex;
-              const isExpanded = expanded.has(row.id);
-              const hasChildren = typeof row.children === 'function' || row.children.length > 0;
-              return (
-                <tr
-                  key={row.id}
-                  data-tag-path={row.name}
-                  data-tag-depth={row.depth}
-                  style={combineStyles(
-                    getDefaultRowStyle(index, !!onTagSelect),
-                    getRowStyle?.(row.tag, index)
-                  )}
-                  onClick={() => onTagSelect?.(row.tag)}
-                >
-                  <td style={combineStyles(tableStyles.cell, tableStyles.monoCell)}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        paddingLeft: `${row.depth * 20}px`,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {hasChildren && !searching ? (
-                        <button
-                          type="button"
-                          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${row.name}`}
-                          aria-expanded={isExpanded}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            toggleExpanded(row.id);
-                          }}
-                          style={{
-                            width: '18px',
-                            padding: 0,
-                            border: 0,
-                            background: 'transparent',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {isExpanded ? '▾' : '▸'}
-                        </button>
-                      ) : (
-                        <span aria-hidden="true" style={{ display: 'inline-block', width: '18px' }} />
-                      )}
-                      <span>{row.name}</span>
-                    </div>
-                  </td>
-                  <td style={combineStyles(tableStyles.cell, tableStyles.monoCell, { textAlign: 'right' })}>
-                    {row.value ?? EMPTY_VALUE}
-                  </td>
-                  <td style={combineStyles(tableStyles.cell, tableStyles.monoCell, { textAlign: 'right' })}>
-                    {row.forceMask ?? EMPTY_VALUE}
-                  </td>
-                  <td style={tableStyles.cell}>{row.style ?? EMPTY_VALUE}</td>
-                  <td style={combineStyles(tableStyles.cell, tableStyles.monoCell)}>
-                    {row.dataType ?? EMPTY_VALUE}
-                  </td>
-                  <td style={tableStyles.cell}>{row.description ?? EMPTY_VALUE}</td>
-                  <td style={combineStyles(tableStyles.cell, { textAlign: 'center' })}>
-                    {row.topLevel ? (
-                      <input
-                        type="checkbox"
-                        aria-label={`Constant ${row.name}`}
-                        checked={row.constant === true}
-                        readOnly
-                        disabled
-                      />
-                    ) : null}
-                  </td>
-                  {extraColumns.map((column) => (
-                    <td
-                      key={column.key}
-                      style={combineStyles(
-                        tableStyles.cell,
-                        column.mono ? tableStyles.monoCell : undefined,
-                        column.bold ? tableStyles.boldCell : undefined,
-                        column.truncate ? tableStyles.truncatedCell : undefined,
-                        column.cellStyle
-                      )}
-                    >
-                      {extraCell(row.tag, column)}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
+        </td>
+        {[row.value, row.forceMask, row.style, row.dataType, row.description].map((value, position) =>
+          <td key={position} style={tableStyles.cell}>{value ?? EMPTY_VALUE}</td>)}
+        <td style={tableStyles.cell}>{row.topLevel && <input type="checkbox" aria-label={`Constant ${row.name}`} checked={row.constant === true} readOnly disabled />}</td>
+        {extraColumns.map(column => <td key={column.key} style={combineStyles(tableStyles.cell, column.cellStyle)}>{extraCell(row.tag, column)}</td>)}
+      </tr>;
+    }} />;
 }
 
 export default TagTable;

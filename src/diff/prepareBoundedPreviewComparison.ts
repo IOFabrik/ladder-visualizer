@@ -82,6 +82,8 @@ export interface BoundedPreviewComparison {
   /** Compact records only. Normalized values and diff payloads live in one active detail pair. */
   readonly subjects: readonly BoundedPreviewSubject[];
   resolve(id: string, signal?: AbortSignal): Promise<BoundedPreviewDetail>;
+  /** Release the active selected model after its caller cancels or closes the selection. */
+  releaseDetail(): void;
   dispose(): void;
 }
 export interface PrepareBoundedPreviewComparisonInput {
@@ -357,6 +359,8 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   const oldGroups = groups(previous), newGroups = groups(current);
   const summaries: BoundedPreviewSubject[] = [];
   let cached: BoundedPreviewDetail | undefined;
+  let detailEpoch = 0;
+  let selectedJob: AbortController | undefined;
   const subjects = new Map<string, { file: GitPreviewFileChange; source: BoundedPreviewSubject['source']; before: BoundedPreviewItem[]; after: BoundedPreviewItem[]; valid: boolean }>();
 
   async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
@@ -380,9 +384,10 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     return result;
   }
 
-  async function detail(id: string, requestSignal?: AbortSignal): Promise<BoundedPreviewDetail> {
+  async function detail(id: string, requestSignal?: AbortSignal, epoch = detailEpoch): Promise<BoundedPreviewDetail> {
     const selectionSignal = requestSignal ? AbortSignal.any([signal, requestSignal]) : signal;
     check(closed, selectionSignal);
+    if (epoch !== detailEpoch) throw cancelled();
     if (cached?.id === id) return cached;
     cached = undefined;
     const subject = subjects.get(id);
@@ -395,7 +400,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     const physicalSubjects = subject ? [subject] : [...subjects.values()].filter(candidate =>
       candidate.before.some(item => item === selectedOld) || candidate.after.some(item => item === selectedNew));
     const physicalPaths = new Set(physicalSubjects.map(physical => physical.file.path));
-    const contextOnly = !subject && physicalSubjects.length === 0;
+    const contextOnly = !subject && physicalSubjects.length === 0 && previous.state !== 'absent' && current.state !== 'absent';
     const relevantPaths = new Set([...before, ...after].flatMap(item => [item.path, ...(item.ownerPath ? [item.ownerPath] : [])]));
     const diagnostics: BoundedPreviewDiagnostic[] = [previous, current].flatMap((revision, position) => revision.diagnostics.filter(issue =>
       revision.state === 'unavailable' || !issue.path || relevantPaths.has(issue.path)).map(issue => ({ ...issue,
@@ -403,6 +408,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     const entries: BoundedPreviewDetailEntry[] = [];
     const correspondences: BoundedPreviewDetailEntry[] = [];
     const budget = { bytes: 0, nodes: 0 }, job = new AbortController();
+    selectedJob = job;
     const activeSignal = AbortSignal.any([selectionSignal, job.signal]);
     let activeRevision: BoundedPreviewDiagnostic['revision'] = 'shared';
     let unavailable = previous.state === 'unavailable' || current.state === 'unavailable' || subject?.valid === false
@@ -477,6 +483,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       // A stopped loader may leave an uncooperative supplier unresolved. Retire
       // every job on exit so late bytes cannot reach inspection or normalization.
       job.abort();
+      if (selectedJob === job) selectedJob = undefined;
     }
   }
 
@@ -502,7 +509,11 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     }
     check(closed, signal);
     return Object.freeze({ identity: captureIdentity, previous, current, subjects: Object.freeze(summaries),
-      resolve: (id: string, requestSignal?: AbortSignal) => serial(() => detail(id, requestSignal)),
+      resolve: (id: string, requestSignal?: AbortSignal) => {
+        const epoch = detailEpoch;
+        return serial(() => detail(id, requestSignal, epoch));
+      },
+      releaseDetail() { detailEpoch += 1; selectedJob?.abort(); cached = undefined; },
       dispose() { closed = true; cached = undefined; previous.source = undefined; current.source = undefined; subjects.clear(); lifetime.abort(); },
     });
   } catch (error) { closed = true; lifetime.abort(); cached = undefined; throw error; }

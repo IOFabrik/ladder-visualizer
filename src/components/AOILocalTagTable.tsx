@@ -1,5 +1,6 @@
 import type { AOILocalTag } from '../types';
-import { GenericTable, type ColumnDefinition } from './table';
+import type { ColumnDefinition } from './table';
+import { MetadataTable, type ContinuousColumn } from './table/ContinuousTable';
 
 export interface AOILocalTagTableProps {
   /** Array of local tags to display */
@@ -47,7 +48,7 @@ const AOI_LOCAL_TAG_COLUMNS: ColumnDefinition<AOILocalTag>[] = [
 ];
 
 /** Fields to include in filter search */
-const FILTER_FIELDS: (keyof AOILocalTag)[] = ['name', 'dataType'];
+const METADATA_FIELDS: (keyof AOILocalTag)[] = ['name', 'dataType', 'dimensions', 'radix', 'externalAccess', 'description'];
 
 /**
  * React component that renders a sortable, filterable table of AOI local tags.
@@ -58,16 +59,20 @@ export function AOILocalTagTable({
   onTagSelect,
 }: AOILocalTagTableProps) {
   return (
-    <GenericTable<AOILocalTag>
-      data={localTags}
-      columns={AOI_LOCAL_TAG_COLUMNS}
-      getRowKey={(tag) => tag.name}
-      filterFields={FILTER_FIELDS}
-      defaultSortKey="name"
+    <MetadataTable<AOILocalTag>
+      rows={localTags}
+      getKey={value => value.name}
+      columns={AOI_LOCAL_TAG_COLUMNS.map(column => ({ key: column.key, label: column.header,
+        value: column.sortable === false ? undefined : value => {
+          const field = value[column.key as keyof AOILocalTag];
+          return Array.isArray(field) ? field.join(',')
+            : typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' ? field : undefined;
+        }, render: column.render,
+      } satisfies ContinuousColumn<AOILocalTag>))}
+      searchValues={value => METADATA_FIELDS.map(field => value[field])}
+      label="Local tags"
+      onSelect={onTagSelect}
       className={className}
-      onRowSelect={onTagSelect}
-      filterPlaceholder="Filter local tags..."
-      itemLabel="local tags"
     />
   );
 }
