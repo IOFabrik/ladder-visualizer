@@ -5,6 +5,10 @@ components. They are not copied into this repository or bundled into the
 published JavaScript output; package managers install them under their own
 licenses.
 
+- `@tanstack/react-virtual` 3.13.18, MIT License,
+  <https://github.com/TanStack/virtual>
+- `@tanstack/virtual-core` 3.13.18, MIT License,
+  <https://github.com/TanStack/virtual>
 - `@xyflow/react` 12.12.0 — MIT License —
   <https://github.com/xyflow/xyflow>
 - `fast-xml-parser` 5.11.1 — MIT License —

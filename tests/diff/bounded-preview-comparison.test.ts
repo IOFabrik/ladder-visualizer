@@ -63,6 +63,40 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('releases the selected model cache when the expanded owner closes', async () => {
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    const review = await prepare(present(old.input), present(current.input));
+    const id = review.current.items.find(item => item.name === 'TIMER_Heartbeat')!.id;
+    const first = await review.resolve(id);
+    expect(await review.resolve(id)).toBe(first);
+    review.releaseDetail();
+    expect(await review.resolve(id)).not.toBe(first);
+    review.dispose();
+  });
+
+  it('retires pending and queued detail work when the expanded owner closes', async () => {
+    const old = source(), current = source({ [timerPath]: timer(200) });
+    const read = current.input.readBytes;
+    let block = false, unblock!: () => void, started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { unblock = resolve; });
+    current.input.readBytes = async (path, range) => {
+      if (block && path === timerPath) { started(); await gate; }
+      return read(path, range);
+    };
+    const review = await prepare(present(old.input), present(current.input));
+    const id = review.current.items.find(item => item.name === 'TIMER_Heartbeat')!.id;
+    block = true;
+    const pending = review.resolve(id);
+    await entered;
+    const queued = review.resolve(id);
+    review.releaseDetail();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+    block = false; unblock();
+    expect((await review.resolve(id)).state).toBe('changed');
+    review.dispose();
+  });
   it.each(['17.00', '33.00', '34.01', '35.00'])('compares timer values without interpreting unrelated large values in v%s', async version => {
     const huge = `${root}/Tags/MBS.xml`;
     const old = source({ [huge]: '<Tag Name="MBS" DataType="DINT" Dimensions="99999"><Data>unrelated value</Data></Tag>' }, version);
@@ -102,6 +136,19 @@ describe('bounded immutable preview comparison', () => {
     const absent = await prepare({ state: 'absent' }, present(current.input), [file(timerPath, 'added')]);
     expect(absent.subjects[0].state).toBe('changed');
     expect((await absent.resolve(absent.subjects[0].id)).entries[0].changeKind).toBe('added');
+  });
+
+  it.each(['added', 'removed'] as const)('marks selected context %s when the counterpart project is proven absent', async kind => {
+    const available = source();
+    const review = await api.prepareBoundedPreviewComparison({ identity: `one-sided-${kind}`,
+      previous: kind === 'added' ? { state: 'absent' } : present(available.input),
+      current: kind === 'removed' ? { state: 'absent' } : present(available.input), files: [] });
+    const item = review[kind === 'added' ? 'current' : 'previous'].items.find(item => item.name === 'TIMER_Heartbeat')!;
+    const detail = await review.resolve(item.id);
+    expect(detail.state).toBe('changed');
+    expect(detail.entries[0].changeKind).toBe(kind);
+    expect(detail.entries[0][kind === 'added' ? 'previous' : 'current']).toBeUndefined();
+    review.dispose();
   });
 
   it('keeps duplicate logical names uncertain rather than pairing physical occurrences', async () => {
