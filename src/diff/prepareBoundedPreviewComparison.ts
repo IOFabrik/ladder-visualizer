@@ -10,6 +10,7 @@ import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage 
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
+import { declarationOrder } from './diffControllers';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
 import type { ChangeKind, PropertyChange, RoutineDiff } from './types';
 
@@ -309,8 +310,16 @@ function boundedGraph(value: unknown): boolean {
   return true;
 }
 
+function aoiParameterHeaders(value: BoundedPreviewValue | undefined, index: ExplodedPreviewIndex | undefined) {
+  if (value?.properties?.model?.kind !== 'aoi' || !index) return undefined;
+  const owner = index.aois.find(owner => owner.sourcePath === value.item.path);
+  if (!owner?.declarationCollections || owner.nameAvailable === false
+    || index.diagnostics.some(issue => issue.path === owner.sourcePath && issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY')) return undefined;
+  return index.declarations.filter(entry => entry.scope === 'aoi' && entry.ownerPath === owner.sourcePath && entry.kind === 'parameter');
+}
+
 function compare(previous: BoundedPreviewValue | undefined, current: BoundedPreviewValue | undefined,
-  physicalPaths: ReadonlySet<string>): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
+  physicalPaths: ReadonlySet<string>, previousIndex?: ExplodedPreviewIndex, currentIndex?: ExplodedPreviewIndex): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
   if ([previous, current].some(value => value && !available(value))) return { entry: { previous, current, changes: [] }, unavailable: 'This entry cannot supply a supported comparison model.' };
   if (previous?.item.kind === 'protected' || current?.item.kind === 'protected') return { entry: { previous, current, changes: [] } };
   const changeKind: ChangeKind = previous ? current ? 'modified' : 'removed' : 'added';
@@ -341,6 +350,8 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
   const before = valueModel(previous) as Record<string, unknown> | undefined, after = valueModel(current) as Record<string, unknown> | undefined;
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key));
   const changes = diffProperties(before ?? {}, after ?? {}, keys);
+  const oldParameters = aoiParameterHeaders(previous, previousIndex), newParameters = aoiParameterHeaders(current, currentIndex);
+  if (oldParameters && newParameters) changes.push(...declarationOrder(oldParameters, newParameters, 'parameterOrder'));
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };
 }
 
@@ -455,7 +466,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
           entries.push({ previous: beforeValue, current: afterValue, changes: [] });
           continue;
         }
-        const compared = compare(beforeValue, afterValue, physicalPaths);
+        const compared = compare(beforeValue, afterValue, physicalPaths, previous.index, current.index);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
         if (!boundedGraph(entries)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');

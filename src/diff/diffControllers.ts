@@ -75,7 +75,7 @@ function matchEntities<T extends CorrespondenceItem>(
 }
 
 /** Order is meaningful only for the same uniquely named declarations. */
-function declarationOrder(oldItems: Array<{ name: string }>, newItems: Array<{ name: string }>, property: string) {
+export function declarationOrder(oldItems: readonly { name: string }[], newItems: readonly { name: string }[], property: string) {
   const oldNames = oldItems.map(item => item.name), newNames = newItems.map(item => item.name);
   const oldKeys = new Set(oldNames), newKeys = new Set(newNames);
   if (oldNames.length !== newNames.length || oldNames.some(name => !name) || newNames.some(name => !name)
