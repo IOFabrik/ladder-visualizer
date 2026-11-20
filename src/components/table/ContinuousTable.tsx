@@ -51,6 +51,8 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
   }
   const virtual = useVirtualizer({ count, getScrollElement: () => viewport.current,
     estimateSize: () => estimateSize, overscan: 6, getItemKey: indexKey,
+    // Keep measurement-driven table layout outside ResizeObserver delivery.
+    useAnimationFrameWithResizeObserver: true,
     initialRect: { width: 800, height: 360 }, rangeExtractor: range => {
       const indices = defaultRangeExtractor(range);
       for (const index of [keepMountedIndex, focusedIndex]) if (index !== undefined && index >= 0 && index < count && !indices.includes(index)) indices.push(index);
