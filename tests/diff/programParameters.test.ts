@@ -255,6 +255,55 @@ describe('program properties and task assignment ownership', () => {
     ]);
   });
 
+  describe.each(['normalized', 'L5X'] as const)('%s comparison with incomplete assignment identities', comparison => {
+    const cases = (['scheduled name', 'additional scheduled name', 'program name', 'task name'] as const).flatMap(kind =>
+      (['previous', 'current'] as const).flatMap(side => [
+        { kind, side, label: 'missing', attribute: '', rawName: undefined },
+        { kind, side, label: 'empty', attribute: ' Name=""', rawName: '' },
+      ]));
+    it.each(cases)('retains the declaration with a $label $side $kind', ({ kind, side, attribute, rawName }) => {
+      const scheduled = '<ScheduledProgram Name="P"/>';
+      const invalidReference = `<ScheduledProgram${attribute}/>`;
+      const invalidSchedule = kind === 'scheduled name' ? invalidReference
+        : kind === 'additional scheduled name' ? scheduled + invalidReference : scheduled;
+      const document = (assignment: string, malformed: boolean) => {
+        const schedule = malformed ? invalidSchedule : scheduled;
+        const extraProgram = malformed && kind === 'program name' ? `<Program${attribute}><Tags/><Routines/></Program>` : '';
+        const extraTask = malformed && kind === 'task name' ? `<Task${attribute} Type="CONTINUOUS"><ScheduledPrograms/></Task>` : '';
+        return `<RSLogix5000Content SoftwareRevision="34.01" TargetName="C" TargetType="Controller"><Controller Name="C"><Programs><Program Name="P" ExecutingTaskName="${assignment}"><Tags/><Routines/></Program>${extraProgram}</Programs><Tasks><Task Name="A" Type="CONTINUOUS"><ScheduledPrograms>${assignment === 'A' ? schedule : ''}</ScheduledPrograms></Task><Task Name="B" Type="CONTINUOUS"><ScheduledPrograms>${assignment === 'B' ? schedule : ''}</ScheduledPrograms></Task>${extraTask}</Tasks></Controller></RSLogix5000Content>`;
+      };
+      const previous = document('A', side === 'previous'), current = document('B', side === 'current');
+      const before = parseString(previous, 'l5x'), after = parseString(current, 'l5x');
+      expect(before.success).toBe(true);
+      expect(after.success).toBe(true);
+      const snapshots = structuredClone([before.data, after.data]);
+      for (const [revision, parsed, assignment] of [['previous', before, 'A'], ['current', after, 'B']] as const) {
+        const malformed = revision === side;
+        const names = malformed && kind === 'scheduled name' ? [rawName]
+          : malformed && kind === 'additional scheduled name' ? ['P', rawName] : ['P'];
+        expect(parsed.data?.programs.map(item => item.name)).toEqual(malformed && kind === 'program name' ? ['P', ''] : ['P']);
+        expect(parsed.data?.programs[0].executingTaskName).toBe(assignment);
+        expect(parsed.data?.tasks.map(item => ({ name: item.name, scheduledProgramNames: item.scheduledProgramNames }))).toEqual([
+          { name: 'A', scheduledProgramNames: revision === 'previous' ? names : [] },
+          { name: 'B', scheduledProgramNames: revision === 'current' ? names : [] },
+          ...(malformed && kind === 'task name' ? [{ name: rawName, scheduledProgramNames: [] }] : []),
+        ]);
+      }
+      const result = comparison === 'normalized' ? diffControllers(before.data!, after.data!) : (() => {
+        const compared = diffDocuments({ state: 'present', source: previous }, { state: 'present', source: current });
+        expect(compared.coverage.typed).toBe('available');
+        expect(compared.oldRevision).toMatchObject({ state: 'present', source: previous, parseResult: { success: true } });
+        expect(compared.newRevision).toMatchObject({ state: 'present', source: current, parseResult: { success: true } });
+        return compared.typed!;
+      })();
+      expect(result.programs.find(item => item.name === 'P')).toMatchObject({ kind: 'modified',
+        oldProgram: { name: 'P', executingTaskName: 'A' }, newProgram: { name: 'P', executingTaskName: 'B' },
+        propertyChanges: [{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }],
+      });
+      expect([before.data, after.data]).toEqual(snapshots);
+    });
+  });
+
   it('retains ambiguous program declarations without inferring their task assignment edits', () => {
     const before = controller([program({ executingTaskName: 'A' }), program()], [task('A', ['Main'])]);
     const after = controller([program({ executingTaskName: 'B' }), program()], [task('B', ['Main'])]);

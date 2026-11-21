@@ -317,6 +317,7 @@ describe('bounded immutable preview comparison', () => {
       { name: 'case-variant scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + '<ScheduledProgram Name="p"/>') }, available: true, diagnostics: false },
       { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true, diagnostics: true },
       { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false, diagnostics: true },
+      { name: 'empty scheduled name', files: { [assignedPath]: task(assignedName, '<ScheduledProgram Name=""/>') }, available: false, diagnostics: true },
     ];
     for (const control of controls) {
       const old = source({ ...oldFiles, ...(side === 'previous' ? control.files : {}) });
