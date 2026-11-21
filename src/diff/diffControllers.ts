@@ -176,6 +176,9 @@ export function taskOwnsProgramDeclaration(
   if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
     return false;
   }
+  const identities = [program.name, program.executingTaskName, ...programs.map(item => item.name),
+    ...tasks.flatMap(task => [task.name, ...task.scheduledProgramNames])];
+  if (identities.some(name => typeof name !== 'string' || name.length === 0)) return false;
   const programIdentity = program.name.toLowerCase(), taskIdentity = program.executingTaskName.toLowerCase();
   if (programs.filter(item => item.name.toLowerCase() === programIdentity).length !== 1
     || tasks.filter(task => task.name.toLowerCase() === taskIdentity).length !== 1
