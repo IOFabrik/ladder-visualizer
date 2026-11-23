@@ -604,7 +604,7 @@ const MEMBER_PROPS = [
   'description',
 ];
 
-function diffDataTypes(
+export function diffDataTypes(
   oldTypes: NormalizedDataType[],
   newTypes: NormalizedDataType[],
   correspondence: CorrespondenceIssue[],

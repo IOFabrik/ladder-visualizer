@@ -115,6 +115,12 @@ selection can repeat bounded parsing from the same immutable capture, but it
 cannot substitute another revision's bytes. The caller must unmount inactive
 detail views and release any results it retains itself.
 
+Selected datatype entries expose `dataTypeDiff` from the existing L5X datatype
+and member comparison. `changes` contains supported datatype properties and
+verified member order, while `dataTypeDiff.memberDiffs` contains changed members.
+The selected revision models retain every member for context. Summaries do not
+retain these models or member changes.
+
 Each detail job shares the default 10 MiB read allowance and 100,000 XML-element
 allowance across both sides and their required projections. A separate
 100,000-object check bounds retained models. Projections and source validation
