@@ -275,6 +275,75 @@ describe('bounded immutable preview comparison', () => {
     expect(detail.entries[0].changes).toContainEqual(expect.objectContaining({ property: 'type', oldValue: 'Continuous', newValue: 'Periodic' }));
   });
 
+  it('reports a verified program move through task schedules while preserving both declared assignments', async () => {
+    const taskA = `${root}/Tasks/A.xml`, taskB = `${root}/Tasks/B.xml`;
+    const program = (task: string) => `<Program Name="P" ExecutingTaskName="${task}"><Tags/><Routines/></Program>`;
+    const task = (name: string, scheduled: boolean) => `<Task Name="${name}" Type="CONTINUOUS"><ScheduledPrograms>${scheduled
+      ? '<ScheduledProgram Name="P"/>' : ''}</ScheduledPrograms></Task>`;
+    const old = source({ [programPath]: program('A'), [taskA]: task('A', true), [taskB]: task('B', false) });
+    const current = source({ [programPath]: program('B'), [taskA]: task('A', false), [taskB]: task('B', true) });
+    const review = await prepare(present(old.input), present(current.input), [file(programPath), file(taskA), file(taskB)]);
+    expect(review.subjects.map(subject => subject.state)).toEqual(['source-only', 'changed', 'changed']);
+    const selected = review.current.items.find(item => item.kind === 'program')!;
+    const detail = await review.resolve(selected.id);
+    expect(detail.entries).toHaveLength(1);
+    expect(detail.entries[0].changes).toEqual([]);
+    expect(detail.entries[0].changeKind).toBeUndefined();
+    for (const [side, assignment] of [['previous', 'A'], ['current', 'B']] as const) {
+      const properties = detail.entries[0][side]?.properties;
+      expect(properties?.model).toMatchObject({ kind: 'program', value: { name: 'P', executingTaskName: assignment } });
+      expect(properties?.assignmentContext?.available).toBe(true);
+      expect(properties?.sourceElements?.find(element => element.sourcePath === properties.sourceElementPath)?.attributes.ExecutingTaskName).toBe(assignment);
+    }
+    for (const [position, before, after] of [[1, ['P'], []], [2, [], ['P']]] as const) {
+      const taskDetail = await review.resolve(review.subjects[position].id);
+      expect(taskDetail.entries[0].changes).toEqual([{ property: 'scheduledProgramNames', oldValue: before, newValue: after }]);
+    }
+    review.dispose();
+  });
+
+  it.each(['previous', 'current'] as const)('keeps declared assignment changes when %s task evidence is conflicting, ambiguous, or unavailable', async side => {
+    const taskA = `${root}/Tasks/A.xml`, taskB = `${root}/Tasks/B.xml`;
+    const program = (task: string) => `<Program Name="P" ExecutingTaskName="${task}"><Tags/><Routines/></Program>`;
+    const task = (name: string, scheduled: string) => `<Task Name="${name}" Type="CONTINUOUS"><ScheduledPrograms>${scheduled}</ScheduledPrograms></Task>`;
+    const scheduled = '<ScheduledProgram Name="P"/>';
+    const oldFiles = { [programPath]: program('A'), [taskA]: task('A', scheduled), [taskB]: task('B', '') };
+    const newFiles = { [programPath]: program('B'), [taskA]: task('A', ''), [taskB]: task('B', scheduled) };
+    const assignedPath = side === 'previous' ? taskA : taskB, otherPath = side === 'previous' ? taskB : taskA;
+    const assignedName = side === 'previous' ? 'A' : 'B', otherName = side === 'previous' ? 'B' : 'A';
+    const controls = [
+      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true, diagnostics: true },
+      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true, diagnostics: true },
+      { name: 'case-variant scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + '<ScheduledProgram Name="p"/>') }, available: true, diagnostics: false },
+      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true, diagnostics: true },
+      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false, diagnostics: true },
+      { name: 'empty scheduled name', files: { [assignedPath]: task(assignedName, '<ScheduledProgram Name=""/>') }, available: false, diagnostics: true },
+    ];
+    for (const control of controls) {
+      const old = source({ ...oldFiles, ...(side === 'previous' ? control.files : {}) });
+      const current = source({ ...newFiles, ...(side === 'current' ? control.files : {}) });
+      const review = await prepare(present(old.input), present(current.input), [file(programPath)]);
+      const selected = review.current.items.find(item => item.kind === 'program')!;
+      const detail = await review.resolve(selected.id);
+      for (const [revision, assignment] of [['previous', 'A'], ['current', 'B']] as const) {
+        const properties = detail.entries[0][revision]?.properties;
+        expect(properties?.model, control.name).toMatchObject({ kind: 'program', value: { name: 'P', executingTaskName: assignment } });
+        expect(properties?.assignmentContext?.available, control.name).toBe(revision === side ? control.available : true);
+        expect(properties?.sourceElements?.find(element => element.sourcePath === properties.sourceElementPath)?.attributes.ExecutingTaskName, control.name).toBe(assignment);
+      }
+      if (!control.diagnostics) {
+        expect(detail.entries[0][side]?.properties?.assignmentContext?.tasks, control.name).toEqual(side === 'previous'
+          ? [{ name: 'A', scheduledProgramNames: ['P', 'p'] }, { name: 'B', scheduledProgramNames: [] }]
+          : [{ name: 'A', scheduledProgramNames: [] }, { name: 'B', scheduledProgramNames: ['P', 'p'] }]);
+        expect(detail.diagnostics, control.name).toEqual([]);
+      } else expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
+      expect(review.subjects[0].state, control.name).toBe('changed');
+      expect(detail.state, control.name).toBe('changed');
+      expect(detail.entries[0].changes, control.name).toEqual([{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }]);
+      review.dispose();
+    }
+  });
+
   it('does not attribute dependency-derived FBD port changes to a whitespace-only caller', async () => {
     const owner = (usage: string) => `<AddOnInstructionDefinition Name="A"><Parameters><Parameter Name="Value" DataType="DINT" Usage="${usage}" Visible="true" Required="true"/></Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
     const caller = '<Routine Name="Logic" Type="FBD"><FBDContent><Sheet Number="1"><AddOnInstruction ID="1" X="0" Y="0" Name="A" Operand="Instance" VisiblePins="Value"/></Sheet></FBDContent></Routine>';

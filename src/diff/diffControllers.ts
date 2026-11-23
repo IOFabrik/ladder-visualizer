@@ -167,12 +167,22 @@ const PROGRAM_PARAMETER_PROPS = [
 ];
 
 /** Only an unambiguous, matching declaration is context for its task schedule. */
-function taskOwnsProgramDeclaration(
-  program: NormalizedProgram,
-  programs: NormalizedProgram[],
-  tasks: NormalizedTask[],
+export function taskOwnsProgramDeclaration(
+  program: Pick<NormalizedProgram, 'name' | 'executingTaskName'>,
+  programs: readonly Pick<NormalizedProgram, 'name'>[],
+  tasks: readonly { readonly name: string; readonly scheduledProgramNames: readonly string[] }[],
 ): boolean {
   if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
+    return false;
+  }
+  const identities = [program.name, program.executingTaskName, ...programs.map(item => item.name),
+    ...tasks.flatMap(task => [task.name, ...task.scheduledProgramNames])];
+  if (identities.some(name => typeof name !== 'string' || name.length === 0)) return false;
+  const programIdentity = program.name.toLowerCase(), taskIdentity = program.executingTaskName.toLowerCase();
+  if (programs.filter(item => item.name.toLowerCase() === programIdentity).length !== 1
+    || tasks.filter(task => task.name.toLowerCase() === taskIdentity).length !== 1
+    || tasks.reduce((count, task) => count + task.scheduledProgramNames
+      .filter(name => name.toLowerCase() === programIdentity).length, 0) !== 1) {
     return false;
   }
   const references = tasks.flatMap((task) => task.scheduledProgramNames
