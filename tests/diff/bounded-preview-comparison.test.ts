@@ -49,7 +49,10 @@ function source(extra: Record<string, string> = {}, version = '34.01') {
       const collection = kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags';
       const xml = files[path], opening = xml.match(/^<[^>]+>/)![0], owner = opening.match(/^<([^\s>]+)/)![1];
       const starts = [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))];
-      const selected = starts.find(match => match[0].includes(`Name="${name}"`))!;
+      // The Go projection bridge requires one case-insensitive declaration match.
+      const matching = starts.filter(match => /\bName="([^"]*)"/.exec(match[0])?.[1].toUpperCase() === name.toUpperCase());
+      if (matching.length !== 1) throw new Error('Declaration name is unavailable or ambiguous');
+      const selected = matching[0];
       const body = selected[0].endsWith('/>') ? selected[0] : xml.slice(selected.index!, xml.indexOf(`</${tag}>`, selected.index) + tag.length + 3);
       return encode(`${opening}<${collection}>${body}</${collection}></${owner}>`);
     },
@@ -759,5 +762,90 @@ describe('bounded immutable preview comparison', () => {
       expect(value?.declaration?.model).toMatchObject({ kind: 'tag', value: { dataType: 'UnavailableUDT' } });
       expect(value?.declaration?.diagnostics).toContainEqual(expect.objectContaining({ code: 'PREVIEW_MISSING_TYPE_DEFINITION', path: timerPath, message: expect.stringContaining('UnavailableUDT') }));
     }
+  });
+
+  it('marks only the selected AOI definition for a verified parameter-order edit without loading other values', async () => {
+    const parameter = (name: string) => `<Parameter Name="${name}" DataType="DINT" Usage="Input"><DefaultData Format="L5K"><![CDATA[42]]></DefaultData></Parameter>`;
+    const owner = (names: string[]) => `<AddOnInstructionDefinition Name="A"><Parameters>${names.map(parameter).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const unrelatedPath = `${root}/Tags/Unrelated.xml`;
+    const old = source({ [aoiPath]: owner(['Zulu', 'Alpha']), [unrelatedPath]: '<Tag Name="Unrelated" DataType="DINT"><Data>unrelated payload</Data></Tag>' });
+    const current = source({ [aoiPath]: owner(['Alpha', 'Zulu']), [unrelatedPath]: old.files[unrelatedPath] });
+    old.heavy.add(unrelatedPath); current.heavy.add(unrelatedPath);
+    const reads: string[] = [];
+    for (const input of [old.input, current.input]) {
+      const read = input.readXmlDeclaration!;
+      input.readXmlDeclaration = async (...args) => { reads.push(args[2]); return read(...args); };
+    }
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+    expect(review.subjects[0].state).toBe('changed');
+    const selected = review.current.items.find(item => item.kind === 'aoi')!;
+    reads.length = 0;
+    const detail = await review.resolve(selected.id);
+    expect(detail.state).toBe('changed');
+    expect(detail.entries).toHaveLength(1);
+    expect(detail.entries[0].changes).toEqual([{ property: 'parameterOrder', oldValue: ['Zulu', 'Alpha'], newValue: ['Alpha', 'Zulu'] }]);
+    expect(detail.entries[0].changeKind).toBe('modified');
+    expect(reads).toEqual([]);
+    for (const item of review.current.items.filter(item => item.kind === 'parameter')) {
+      const parameterDetail = await review.resolve(item.id);
+      expect(parameterDetail.entries).toHaveLength(1);
+      expect(parameterDetail.entries[0].changes).toEqual([]);
+      expect(parameterDetail.entries[0].changeKind).toBeUndefined();
+    }
+    expect(old.reads).not.toContain(unrelatedPath); expect(current.reads).not.toContain(unrelatedPath);
+    review.dispose();
+  });
+
+  it.each(['previous', 'current'] as const)('does not infer AOI parameter order from incomplete or ambiguous %s headers', async side => {
+    const parameter = (name?: string) => `<Parameter${name === undefined ? '' : ` Name="${name}"`} DataType="DINT" Usage="Input"/>`;
+    const owner = (parameters: string) => `<AddOnInstructionDefinition Name="A"><Parameters>${parameters}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const before = parameter('Zulu') + parameter('Alpha'), after = parameter('Alpha') + parameter('Zulu');
+    const controls = [
+      { name: 'duplicate name', parameters: (side === 'previous' ? before : after) + parameter('Zulu') },
+      { name: 'missing name', parameters: (side === 'previous' ? before : after) + parameter() },
+      { name: 'unavailable headers', parameters: '<EncodedData/>' },
+      { name: 'different named set', parameters: parameter('Alpha') + parameter('Other') },
+    ];
+    for (const control of controls) {
+      const old = source({ [aoiPath]: owner(side === 'previous' ? control.parameters : before) });
+      const current = source({ [aoiPath]: owner(side === 'current' ? control.parameters : after) });
+      const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+      const selected = review.current.items.find(item => item.kind === 'aoi')!;
+      const detail = await review.resolve(selected.id);
+      expect(detail.entries, control.name).toHaveLength(1);
+      expect(detail.entries[0].changes, control.name).toEqual([]);
+      expect(detail.entries[0].changeKind, control.name).toBeUndefined();
+      review.dispose();
+    }
+  });
+
+  it('keeps AOI parameter-order evidence within the exact indexed owner', async () => {
+    const otherPath = `${root}/AddOnInstructionDefinitions/B/B.xml`;
+    const owner = (name: string, names: string[]) => `<AddOnInstructionDefinition Name="${name}"><Parameters>${names
+      .map(name => `<Parameter Name="${name}" DataType="DINT" Usage="Input"/>`).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const old = source({ [aoiPath]: owner('A', ['Alpha', 'Zulu']), [otherPath]: owner('B', ['Zulu', 'Alpha']) });
+    const current = source({ [aoiPath]: old.files[aoiPath], [otherPath]: owner('B', ['Alpha', 'Zulu']) });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath), file(otherPath)]);
+    expect(review.subjects.map(subject => subject.state)).toEqual(['unchanged', 'changed']);
+    const selected = review.current.items.find(item => item.kind === 'aoi' && item.path === aoiPath)!;
+    expect((await review.resolve(selected.id)).entries[0].changes).toEqual([]);
+    review.dispose();
+  });
+
+  it.each([
+    { label: 'equal duplicate-name', previousNames: ['Zulu', 'Alpha', 'Zulu'], currentNames: ['Alpha', 'Zulu', 'Zulu'] },
+    { label: 'case-variant duplicate-name', previousNames: ['Command', 'command'], currentNames: ['command', 'Command'] },
+  ])('does not establish parameter order from $label sets in both revisions', async ({ previousNames, currentNames }) => {
+    const owner = (names: string[]) => `<AddOnInstructionDefinition Name="A"><Parameters>${names
+      .map(name => `<Parameter Name="${name}" DataType="DINT" Usage="Input"/>`).join('')}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
+    const old = source({ [aoiPath]: owner(previousNames) });
+    const current = source({ [aoiPath]: owner(currentNames) });
+    const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
+    const selected = review.current.items.find(item => item.kind === 'aoi')!;
+    const detail = await review.resolve(selected.id);
+    expect(detail.entries[0].changes).toEqual([]);
+    expect(detail.entries[0].changeKind).toBeUndefined();
+    expect(review.subjects[0].state).toBe('unavailable');
+    review.dispose();
   });
 });

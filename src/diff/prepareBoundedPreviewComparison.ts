@@ -5,12 +5,13 @@ import { canonicalPreviewPath, type PreviewDiagnostic } from '../parsers/explode
 import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult } from '../parsers/exploded-preview/load-exploded-preview-declaration';
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
+import { completeAOIParameters } from '../parsers/exploded-preview/selected-owner-scope';
 import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources } from '../parsers/resource-guards';
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
-import { diffControllerInfo, taskOwnsProgramDeclaration } from './diffControllers';
+import { declarationOrder, diffControllerInfo, taskOwnsProgramDeclaration } from './diffControllers';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
 import type { ChangeKind, PropertyChange, RoutineDiff } from './types';
 
@@ -312,8 +313,15 @@ function boundedGraph(value: unknown): boolean {
   return true;
 }
 
+function aoiParameterHeaders(value: BoundedPreviewValue | undefined, index: ExplodedPreviewIndex | undefined) {
+  if (value?.properties?.model?.kind !== 'aoi' || !index) return undefined;
+  const owner = index.aois.find(owner => owner.sourcePath === value.item.path);
+  if (!owner?.declarationCollections) return undefined;
+  return completeAOIParameters(index, owner);
+}
+
 function compare(previous: BoundedPreviewValue | undefined, current: BoundedPreviewValue | undefined,
-  physicalPaths: ReadonlySet<string>): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
+  physicalPaths: ReadonlySet<string>, previousIndex?: ExplodedPreviewIndex, currentIndex?: ExplodedPreviewIndex): { entry: BoundedPreviewDetailEntry; unavailable?: string } {
   if ([previous, current].some(value => value && !available(value))) return { entry: { previous, current, changes: [] }, unavailable: 'This entry cannot supply a supported comparison model.' };
   if (previous?.item.kind === 'protected' || current?.item.kind === 'protected') return { entry: { previous, current, changes: [] } };
   const changeKind: ChangeKind = previous ? current ? 'modified' : 'removed' : 'added';
@@ -354,6 +362,8 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
     ? diffControllerInfo(oldProperties?.kind === 'controller' ? oldProperties.value : undefined,
       newProperties?.kind === 'controller' ? newProperties.value : undefined).changes
     : diffProperties(before ?? {}, after ?? {}, keys);
+  const oldParameters = aoiParameterHeaders(previous, previousIndex), newParameters = aoiParameterHeaders(current, currentIndex);
+  if (oldParameters && newParameters) changes.push(...declarationOrder(oldParameters, newParameters, 'parameterOrder'));
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };
 }
 
@@ -468,7 +478,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
           entries.push({ previous: beforeValue, current: afterValue, changes: [] });
           continue;
         }
-        const compared = compare(beforeValue, afterValue, physicalPaths);
+        const compared = compare(beforeValue, afterValue, physicalPaths, previous.index, current.index);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
         if (!boundedGraph(entries)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');

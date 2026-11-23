@@ -251,6 +251,32 @@ describe('ordered declarations with established identities', () => {
     expect(diffControllers(older, older).aois).toEqual([]);
   });
 
+  it('does not infer AOI order from case-variant duplicate parameter identities', () => {
+    const parameters = [{ ...aoiParameter(1), name: 'Command' }, { ...aoiParameter(2), name: 'command' }];
+    const older = controller({ aois: [aoi('Ordered', { parameters })] });
+    const newer = controller({ aois: [aoi('Ordered', { parameters: [...parameters].reverse() })] });
+    const diff = diffControllers(older, newer);
+    expect(diff.aois.flatMap(item => item.propertyChanges ?? []).map(change => change.property)).not.toContain('parameterOrder');
+    expect(diff.aois.flatMap(item => item.parameterDiffs ?? [])).toEqual([]);
+  });
+
+  it('does not infer UDT order from case-variant duplicate member identities', () => {
+    const members = [{ name: 'Command', dataType: 'DINT', dimension: 0 }, { name: 'command', dataType: 'BOOL', dimension: 0 }];
+    const older = controller({ dataTypes: [dataType('Ordered', members)] });
+    const newer = controller({ dataTypes: [dataType('Ordered', [...members].reverse())] });
+    const diff = diffControllers(older, newer);
+    expect(diff.dataTypes.flatMap(item => item.propertyChanges ?? []).map(change => change.property)).not.toContain('memberOrder');
+    expect(diff.dataTypes.flatMap(item => item.memberDiffs)).toEqual([]);
+  });
+
+  it('keeps case-only spelling edits distinct from declaration reorder', () => {
+    const parameters = [{ ...aoiParameter(1), name: 'Zulu' }, { ...aoiParameter(2), name: 'Alpha' }];
+    const newer = parameters.map(parameter => ({ ...parameter, name: parameter.name.toLowerCase() }));
+    const diff = diffControllers(controller({ aois: [aoi('Ordered', { parameters })] }),
+      controller({ aois: [aoi('Ordered', { parameters: newer })] }));
+    expect(diff.aois.flatMap(item => item.propertyChanges ?? []).map(change => change.property)).not.toContain('parameterOrder');
+  });
+
   it('does not present missing-name permutations as established declaration order', () => {
     const parameters = [{ ...aoiParameter(1), name: '' }, { ...aoiParameter(2), name: 'Known' }];
     const diff = diffControllers(controller({ aois: [aoi('Ordered', { parameters })] }),
