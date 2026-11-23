@@ -10,6 +10,7 @@ import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage 
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
+import { diffControllerInfo } from './diffControllers';
 import type { GitPreviewFileChange } from './compareExplodedPreviews';
 import type { ChangeKind, PropertyChange, RoutineDiff } from './types';
 
@@ -205,6 +206,8 @@ async function revision(input: BoundedPreviewRevisionInput, side: string, signal
 }
 
 function identity(item: BoundedPreviewItem, revision: Revision): string | undefined {
+  // The controller root is the project subject. Loading verifies its properties.
+  if (item.kind === 'controller' && item.selection.type === 'properties') return JSON.stringify(['controller']);
   if (!item.name || item.selection.type === 'file') return undefined;
   if (item.selection.type === 'properties' && !item.selection.entry.attributes.Name) return undefined;
   if (item.selection.type === 'routine' && item.selection.owner.nameAvailable === false) return undefined;
@@ -340,7 +343,11 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
   }
   const before = valueModel(previous) as Record<string, unknown> | undefined, after = valueModel(current) as Record<string, unknown> | undefined;
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key));
-  const changes = diffProperties(before ?? {}, after ?? {}, keys);
+  const oldProperties = previous?.properties?.model, newProperties = current?.properties?.model;
+  const changes = oldProperties?.kind === 'controller' || newProperties?.kind === 'controller'
+    ? diffControllerInfo(oldProperties?.kind === 'controller' ? oldProperties.value : undefined,
+      newProperties?.kind === 'controller' ? newProperties.value : undefined).changes
+    : diffProperties(before ?? {}, after ?? {}, keys);
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };
 }
 

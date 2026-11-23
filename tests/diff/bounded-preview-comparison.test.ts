@@ -63,6 +63,70 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
+    const path = `${root}/${root}.xml`;
+    const original = source().files[path];
+    const controller = (name: string) => original.replace('Name="C"', `Name="${name}"`)
+      .replace('<RSLogix5000Content ', `<RSLogix5000Content TargetType="Controller" TargetName="${name}" `);
+    const previousXml = controller('Previous_Controller');
+    const currentXml = controller('Current_Controller');
+    const previous = source({ [path]: previousXml }), next = source({ [path]: currentXml });
+    const review = await prepare(present(previous.input), present(next.input), [file(path)]);
+    try {
+      expect(review.subjects).toHaveLength(1);
+      expect(review.subjects[0].state).toBe('changed');
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries).toHaveLength(1);
+      const entry = detail.entries[0];
+      expect(entry.changeKind).toBe('modified');
+      expect(entry.previous?.item).toMatchObject({ kind: 'controller', name: 'Previous_Controller', path });
+      expect(entry.current?.item).toMatchObject({ kind: 'controller', name: 'Current_Controller', path });
+      const l5x = api.diffDocuments({ state: 'present', source: previousXml }, { state: 'present', source: currentXml });
+      expect(entry.changes).toEqual(l5x.typed?.controllerInfo.changes);
+      expect(entry.changes).toEqual([{ property: 'name', oldValue: 'Previous_Controller', newValue: 'Current_Controller' }]);
+      expect(entry.previous?.properties?.model?.value).toMatchObject({ vendorMetadata: { controllerName: 'Previous_Controller' } });
+      expect(entry.current?.properties?.model?.value).toMatchObject({ vendorMetadata: { controllerName: 'Current_Controller' } });
+      for (const side of ['previous', 'current'] as const) {
+        const item = review[side].items.find(item => item.kind === 'controller')!;
+        expect((await review.resolve(item.id)).entries).toHaveLength(1);
+        expect((await review.resolve(item.id)).entries[0].changeKind).toBe('modified');
+      }
+    } finally { review.dispose(); }
+  });
+
+  it.each(['previous', 'current'] as const)('retains an unavailable %s revision across a controller name edit', async missing => {
+    const path = `${root}/${root}.xml`;
+    const old = source(), current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
+    const review = await api.prepareBoundedPreviewComparison({ identity: `unavailable-controller-${missing}`,
+      previous: missing === 'previous' ? { state: 'unavailable', diagnostics: [] } : present(old.input),
+      current: missing === 'current' ? { state: 'unavailable', diagnostics: [] } : present(current.input), files: [file(path)] });
+    try {
+      expect(review[missing].state).toBe('unavailable');
+      expect(review.subjects[0].state).toBe('unavailable');
+      expect(review.subjects[0].itemChanges).toEqual([]);
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.state).toBe('unavailable');
+      expect(detail.entries.every(entry => entry.changeKind === undefined && entry.changes.length === 0)).toBe(true);
+    } finally { review.dispose(); }
+  });
+
+  it.each(['missing name', 'duplicate roots'] as const)('does not infer controller changes from %s', async problem => {
+    const path = `${root}/${root}.xml`;
+    const old = source();
+    const previousXml = problem === 'missing name' ? old.files[path].replace(' Name="C"', '')
+      : old.files[path].replace('</RSLogix5000Content>', '<Controller Name="Other"/></RSLogix5000Content>');
+    const previous = source({ [path]: previousXml });
+    const current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
+    const review = await prepare(present(previous.input), present(current.input), [file(path)]);
+    try {
+      expect(review.subjects[0].state).toBe('unavailable');
+      expect(review.subjects[0].itemChanges).toEqual([]);
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries.every(entry => entry.changeKind === undefined && entry.changes.length === 0)).toBe(true);
+      expect(detail.diagnostics.length).toBeGreaterThan(0);
+    } finally { review.dispose(); }
+  });
+
   it('releases the selected model cache when the expanded owner closes', async () => {
     const old = source(), current = source({ [timerPath]: timer(200) });
     const review = await prepare(present(old.input), present(current.input));

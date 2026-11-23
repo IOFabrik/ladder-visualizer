@@ -104,6 +104,11 @@ When a detail fails after establishing a reliable counterpart, its entries
 retain the per-side item references needed to inspect both originals. These
 references do not imply that a partial parsed model is available.
 
+Two uniquely verified controller roots are the same comparison subject even
+when their exported names differ. Their selected properties use the supported
+L5X controller field comparison. Preserved vendor metadata does not repeat
+those fields as an object-level change.
+
 The comparison caches one active detail pair. Superseded requests can be aborted,
 and `dispose()` cancels pending work and releases the cache. Resolving another
 selection can repeat bounded parsing from the same immutable capture, but it
