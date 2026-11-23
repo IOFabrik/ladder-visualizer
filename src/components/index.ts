@@ -54,3 +54,5 @@ export type {
   ComparisonMissingState, ComparisonSide, ComparisonPropertyRow, ComparisonPropertyGridProps,
 } from './comparison/ComparisonPropertyGrid';
 export { ComparisonSequence, type ComparisonSequenceProps } from './comparison/ComparisonSequence';
+export { ContinuousTable, MetadataTable, MetadataSearch, useMetadataRows, compareMetadata } from './table/ContinuousTable';
+export type { ContinuousColumn, MetadataSort } from './table/ContinuousTable';
