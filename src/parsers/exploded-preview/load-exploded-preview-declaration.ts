@@ -83,12 +83,18 @@ const valueChildren: Readonly<Record<string, readonly string[]>> = {
   Array: ['Element'], ArrayMember: ['Element'], Element: ['Structure'],
   AlarmConfig: ['Messages', 'AlarmClass', 'HMICmd'], Messages: ['Message'], Message: ['Text'],
   AlarmClass: ['Value', 'LocalizedDescription'], HMICmd: ['Value', 'LocalizedDescription'], LocalizedDescription: ['Value'],
+  Members: ['Member'], Member: ['Description'],
+  Description: ['Value', 'LocalizedDescription', 'LocalizedRevisionNote'], LocalizedRevisionNote: ['Value'],
+  Comments: ['Comment'], Comment: ['Value', 'LocalizedComment'], LocalizedComment: ['Value'], Value: [],
 };
 
 function inspectValueContent(node: XmlNode, kind: ExplodedPreviewDeclaration['kind']): { unavailable: boolean; partial: boolean } {
   let partial = false;
   const represented = (value: unknown, element: string): boolean => {
-    if (!object(value)) return typeof value === 'string';
+    if (!object(value)) return typeof value === 'string' && element !== 'Member'
+      && (!['Members', 'Comments'].includes(element) || !/[^ \t\r\n]/.test(value));
+    if (['Members', 'Member', 'Comments'].includes(element) && ['#text', '#cdata'].some(name =>
+      ensureArray(value[name]).some(text => /[^ \t\r\n]/.test(String(text))))) return false;
     if (element === 'Data' || element === 'DefaultData') {
       const configuration = readConfigurationData(value as L5XTagData);
       if (configuration) {
@@ -100,8 +106,10 @@ function inspectValueContent(node: XmlNode, kind: ExplodedPreviewDeclaration['ki
     return childNames(value).every(child => valueChildren[element]?.includes(child)
       && ensureArray(value[child]).every(item => represented(item, child)));
   };
-  if (kind === 'dataType' && node.Members !== undefined && (!object(node.Members)
-    ? node.Members !== '' : childNames(node.Members).some(name => name !== 'Member'))) return { unavailable: true, partial };
+  if (ensureArray(node.Description).some(value => !represented(value, 'Description'))
+    || kind === 'dataType' && node.Members !== undefined && !represented(node.Members, 'Members')
+    || kind !== 'dataType' && (Array.isArray(node.Comments) && kind !== 'localTag'
+      || ensureArray(node.Comments).some(value => !represented(value, 'Comments')))) return { unavailable: true, partial };
   const data = [...ensureArray(node.Data), ...ensureArray(node.DefaultData)];
   const unavailable = data.some(value => {
     if (typeof value === 'string') partial = true;

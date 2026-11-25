@@ -15,6 +15,7 @@ import { restoreStructuredTextBody } from './v2/shared/routines/structured-text'
 import { createModuleTypeReader } from './module-type-reader';
 import { selectedFBDContext } from './selected-fbd-context';
 import { selectedRoutineComparisonDocument } from './selected-routine-comparison';
+import { completeAOIParameters } from './selected-owner-scope';
 
 export interface ExplodedPreviewRoutineReference {
   /** Exact operand or Structured Text reference. */
@@ -201,20 +202,25 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
   return [...names];
 }
 
-function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine): RLLAOIDefinition[] {
+function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine, diagnostics: PreviewDiagnostic[]): RLLAOIDefinition[] {
   const mnemonics = new Set(routine.rungs.flatMap(rung => rung.instructions.map(instruction => nameKey(instruction.mnemonic))));
   for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
     if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
   }
-  return index.aois.filter(aoi => aoi.nameAvailable !== false && mnemonics.has(nameKey(aoi.name))).map(aoi => ({
-    name: aoi.name,
-    parameters: index.declarations.filter(item => item.ownerPath === aoi.sourcePath && item.kind === 'parameter').map(parameter => {
+  return index.aois.filter(aoi => aoi.nameAvailable !== false && mnemonics.has(nameKey(aoi.name))).flatMap(aoi => {
+    const parameters = completeAOIParameters(index, aoi);
+    if (!parameters) {
+      diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_AOI_CONTEXT', path: aoi.sourcePath,
+        message: `The ${aoi.name} parameter metadata is incomplete. Its instruction context remains unavailable.` });
+      return [];
+    }
+    return [{ name: aoi.name, parameters: parameters.map(parameter => {
       const usage = parameter.attributes.Usage;
       const optionalBool = (value?: string) => value === undefined ? undefined : /^(?:true|1)$/i.test(value);
       return { name: parameter.name, dataType: parameter.dataType, usage: usage === 'Output' || usage === 'InOut' ? usage : 'Input',
         required: optionalBool(parameter.attributes.Required), visible: optionalBool(parameter.attributes.Visible) } satisfies RLLAOIParameter;
-    }),
-  }));
+    }) }];
+  });
 }
 
 async function resolveReferences(
@@ -303,7 +309,7 @@ async function resolveReferences(
         const definitions = candidates.length || moduleTypes.length > 1 || moduleType?.resolution === 'Conflict' ? [] : moduleType?.members
           ?? (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
         const aoi = index.aois.filter(item => item.nameAvailable !== false && nameKey(item.name) === nameKey(typeName));
-        const parameters = aoi.length === 1 ? index.declarations.filter(item => item.kind === 'parameter' && item.ownerPath === aoi[0].sourcePath) : [];
+        const parameters = aoi.length === 1 ? completeAOIParameters(index, aoi[0]) ?? [] : [];
         const matching = [...definitions, ...parameters].filter(item => nameKey(item.name) === nameKey(member));
         dataType = matching.length === 1 ? matching[0].dataType : undefined;
       }
@@ -466,7 +472,7 @@ export async function loadExplodedPreviewRoutine(
   if (routine?.type === 'RLL' || routine?.type === 'FBD') {
     const types = new Map(references.map(reference => [reference.operand, reference.dataType]));
     const rll: RLLResolutionContext = {
-      softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine),
+      softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine, diagnostics),
       lookupOperandType: operand => types.get(operand) ?? (systemBooleanOperand.test(operand) ? 'BOOL' : undefined),
     };
     instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };

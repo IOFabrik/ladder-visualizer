@@ -100,9 +100,17 @@ These describe the supported file scope. They do not certify project equivalence
 Protected content can have a source-only difference without a decoded PLC model.
 Unavailable reads, parse failures, unknown counterparts, and exhausted budgets
 do not establish an empty implementation or an addition or removal.
+Unsupported description, comment, or datatype-member bodies also remain
+unavailable instead of becoming an empty text field or a false removal. Their
+captured originals and independently healthy subjects remain inspectable.
 When a detail fails after establishing a reliable counterpart, its entries
 retain the per-side item references needed to inspect both originals. These
 references do not imply that a partial parsed model is available.
+
+Selected routine context requires a complete, unambiguous AOI parameter
+interface before it supplies RLL member types or called-AOI definitions.
+Incomplete context retains the routine body and reports an explicit diagnostic;
+surviving parameter headers alone do not establish that interface.
 
 Two uniquely verified controller roots are the same comparison subject even
 when their exported names differ. Their selected properties use the supported
