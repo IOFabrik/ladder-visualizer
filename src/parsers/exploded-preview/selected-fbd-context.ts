@@ -4,7 +4,7 @@ import { readXml, type XmlNode } from '../l5x/read-xml';
 import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { PreviewOperationError, type PreviewOperation } from './operation';
-import { completeAOIParameters, hasUnavailableOwnerDeclarations } from './selected-owner-scope';
+import { calledPreviewAOIs, completeAOIParameters, hasUnavailableOwnerDeclarations } from './selected-owner-scope';
 
 type FBDContext = NonNullable<Parameters<typeof normalizeRoutine>[1]>;
 const maxSchemaBytes = 256 * 1024;
@@ -16,12 +16,10 @@ export async function selectedFBDContext(
   inventory: ReadonlyMap<string, PreviewSourceEntry & { supplierPath: string }>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
 ): Promise<FBDContext> {
   const sheets = ensureArray(ensureArray(routine.FBDContent)[0]?.Sheet);
-  const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name'])));
+  const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name']))
+    .filter(name => name !== undefined));
   const aoiDefinitions = new Map<string, L5XAddOnInstruction>();
-  for (const name of calledAOIs) {
-    const matching = index.aois.filter(aoi => aoi.name === name && aoi.nameAvailable !== false);
-    if (matching.length !== 1) continue;
-    const aoi = matching[0];
+  for (const aoi of calledPreviewAOIs(index, calledAOIs, diagnostics, 'FBD')) {
     const interfaceParameters = completeAOIParameters(index, aoi);
     if (!interfaceParameters) {
       diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE', path: aoi.sourcePath,
@@ -83,7 +81,7 @@ export async function selectedFBDContext(
 
   const ownScope: FBDContext['blockOperandScopes'][number] = new Map();
   const controllerScope: FBDContext['blockOperandScopes'][number] = new Map();
-  const unavailableScope = hasUnavailableOwnerDeclarations(index, owner);
+  const unavailableScope = hasUnavailableOwnerDeclarations(index, owner, owner.kind === 'aoi' ? 'localTag' : undefined);
   const operands = new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => block['@_Operand'])));
   if (unavailableScope && [...operands].some(operand => operand !== undefined)) diagnostics.push({
     code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE', path: owner.sourcePath,

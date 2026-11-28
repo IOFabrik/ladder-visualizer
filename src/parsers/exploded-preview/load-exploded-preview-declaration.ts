@@ -93,6 +93,7 @@ function inspectValueContent(node: XmlNode, kind: ExplodedPreviewDeclaration['ki
   const represented = (value: unknown, element: string): boolean => {
     if (!object(value)) return typeof value === 'string' && element !== 'Member'
       && (!['Members', 'Comments'].includes(element) || !/[^ \t\r\n]/.test(value));
+    if (element === 'Member' && (typeof value['@_Name'] !== 'string' || !value['@_Name'].trim())) return false;
     if (['Members', 'Member', 'Comments'].includes(element) && ['#text', '#cdata'].some(name =>
       ensureArray(value[name]).some(text => /[^ \t\r\n]/.test(String(text))))) return false;
     if (element === 'Data' || element === 'DefaultData') {
