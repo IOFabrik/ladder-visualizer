@@ -6,13 +6,15 @@ const owner = `${root}/Programs/P/P.xml`;
 const routinePath = `${root}/Programs/P/Routines/Logic.xml`;
 const aoiPath = `${root}/AddOnInstructionDefinitions/A/A.xml`;
 const parameters = '<Parameter Name="Command" DataType="BOOL" Usage="Input" Visible="true"/><Parameter Name="Running" DataType="BOOL" Usage="Output" Visible="true"/>';
+const aoi = (attributes = ' Name="A"', locals = '') =>
+  `<AddOnInstructionDefinition${attributes}><Parameters>${parameters}</Parameters><LocalTags>${locals}</LocalTags><Routines/></AddOnInstructionDefinition>`;
 const brokenParameters = [
   '<Parameter DataType="BOOL" Usage="Input"/>',
   '<Parameter Name=" " DataType="BOOL" Usage="Input"/>',
   '<Parameter Name="command" DataType="BOOL" Usage="Input"/>',
 ] as const;
 
-async function load(extra = '', instruction = 'XIC(Instance.Command);', version = 35, type = 'RLL') {
+async function load(extra = '', instruction = 'XIC(Instance.Command);', version = 35, type = 'RLL', definitions?: Record<string, string>) {
   const body = type === 'RLL'
     ? `<RLLContent><Rung Type="N"><Text><![CDATA[${instruction}]]></Text></Rung></RLLContent>`
     : '<FBDContent SheetSize="A4" SheetOrientation="Landscape"><Sheet Number="1"><AddOnInstruction Name="A" ID="1" X="100" Y="100" Operand="Instance" VisiblePins="Command Running"/></Sheet></FBDContent>';
@@ -23,6 +25,7 @@ async function load(extra = '', instruction = 'XIC(Instance.Command);', version 
     [`${root}/Tags/Instance.xml`]: '<Tag Name="Instance" DataType="A"/>',
     [`${root}/Tags/Command.xml`]: '<Tag Name="Command" DataType="BOOL"/>',
     [`${root}/Tags/Running.xml`]: '<Tag Name="Running" DataType="BOOL"/>',
+    ...definitions,
   }, `${version}.00`);
   // Header/owner metadata supplies the bounded context; the selected body is
   // read independently. The test does not request an unrelated value schema.
@@ -64,5 +67,39 @@ describe('selected RLL AOI evidence', () => {
     const { result } = await load(brokenParameters[0], '', 35, 'FBD');
     expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('placeholder');
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE', path: aoiPath }));
+  });
+
+  it('keeps complete RLL context when an unrelated AOI local tag has no name', async () => {
+    const definitions = { [aoiPath]: aoi(undefined, '<LocalTag DataType="DINT"/>') };
+    const called = await load('', 'A(Instance,Command,Running);', 35, 'RLL', definitions);
+    expect(called.result.instructionContext?.rll?.aois[0]?.parameters.map(parameter => parameter.name)).toEqual(['Command', 'Running']);
+    const member = await load('', 'XIC(Instance.Command);', 35, 'RLL', definitions);
+    expect(member.result.references).toContainEqual(expect.objectContaining({ operand: 'Instance.Command', dataType: 'BOOL' }));
+    expect(member.result.diagnostics).toEqual([]);
+  });
+
+  it.each(['RLL', 'FBD'])('reports the candidate source for unresolved %s calls', async type => {
+    const other = `${root}/AddOnInstructionDefinitions/B/B.xml`;
+    for (const [definitions, paths] of [
+      [{ [aoiPath]: aoi('') }, [aoiPath]],
+      [{ [aoiPath]: aoi(' Name=""') }, [aoiPath]],
+      [{ [aoiPath]: aoi(' Name="   "') }, [aoiPath]],
+      [{ [aoiPath]: aoi(), [other]: aoi() }, [aoiPath, other]],
+    ] as const) {
+      const { result } = await load('', 'A(Instance,Command,Running);', 35, type, definitions);
+      expect(result.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_AOI_CONTEXT').map(issue => issue.path)).toEqual(paths);
+      if (type === 'RLL') {
+        expect(result.instructionContext?.rll?.aois).toEqual([]);
+        expect(result.routine?.rungs[0].instructions[0].binding?.status).toBe('unavailable');
+      } else expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('placeholder');
+    }
+  });
+
+  it.each(['RLL', 'FBD'])('uses the declared %s AOI when a physical fallback has the same name', async type => {
+    const other = `${root}/AddOnInstructionDefinitions/B/B.xml`;
+    const { result } = await load('', 'A(Instance,Command,Running);', 35, type, { [aoiPath]: aoi(''), [other]: aoi() });
+    expect(result.diagnostics).toEqual([]);
+    if (type === 'RLL') expect(result.instructionContext?.rll?.aois.map(definition => definition.name)).toEqual(['A']);
+    else expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('add-on-instruction');
   });
 });

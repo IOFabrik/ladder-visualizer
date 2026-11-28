@@ -1,20 +1,43 @@
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner } from './index-exploded-preview';
+import type { PreviewDiagnostic } from './inventory';
 import { classifyPath } from './v2/layout';
 
 /** Missing metadata cannot establish a missing declaration or a complete interface. */
-export function hasUnavailableOwnerDeclarations(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner): boolean {
+export function hasUnavailableOwnerDeclarations(
+  index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, kind?: 'parameter' | 'localTag',
+): boolean {
   const ownerDirectory = classifyPath(owner.sourcePath).entry.owner?.directory;
   return index.diagnostics.some(issue => {
     if (!['INVALID_PREVIEW_METADATA', 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', 'UNAVAILABLE_PREVIEW_OWNER_IDENTITY', 'UNAVAILABLE_PREVIEW_DECLARATION_SCOPE'].includes(issue.code)) return false;
-    if (issue.path === owner.sourcePath) return true;
+    if (issue.path === owner.sourcePath) return issue.code !== 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY'
+      || kind === undefined || owner.unavailableDeclarationIdentities?.includes(kind) !== false;
+    if (kind !== undefined) return false;
     const route = classifyPath(issue.path).entry;
     return ownerDirectory !== undefined && route.collection === 'Tags' && route.owner?.directory === ownerDirectory;
   });
 }
 
+/** A physical fallback can locate a diagnostic, but it cannot establish a callable AOI. */
+export function calledPreviewAOIs(
+  index: ExplodedPreviewIndex, names: ReadonlySet<string>, diagnostics: PreviewDiagnostic[],
+  key: (name: string) => string = name => name,
+): ExplodedPreviewOwner[] {
+  const candidates = index.aois.filter(owner => names.has(key(owner.name)));
+  const declared = new Map<string, ExplodedPreviewOwner | undefined>();
+  for (const owner of candidates) if (owner.nameAvailable !== false) {
+    const name = key(owner.name);
+    declared.set(name, declared.has(name) ? undefined : owner);
+  }
+  for (const owner of candidates) if (!declared.get(key(owner.name))) {
+    diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_AOI_CONTEXT', path: owner.sourcePath,
+      message: `The called AOI ${owner.name} requires an unambiguous declared name. Inspect its original file.` });
+  }
+  return [...declared.values()].filter(owner => owner !== undefined);
+}
+
 /** A surviving subset of parameter headers cannot establish an AOI interface. */
 export function completeAOIParameters(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner): readonly ExplodedPreviewDeclaration[] | undefined {
-  if (owner.kind !== 'aoi' || owner.nameAvailable === false || hasUnavailableOwnerDeclarations(index, owner)) return undefined;
+  if (owner.kind !== 'aoi' || owner.nameAvailable === false || hasUnavailableOwnerDeclarations(index, owner, 'parameter')) return undefined;
   const parameters = index.declarations.filter(item => item.ownerPath === owner.sourcePath && item.kind === 'parameter');
   const names = new Set(parameters.map(parameter => parameter.name.toUpperCase()));
   if (names.size !== parameters.length || parameters.some(parameter => parameter.scope !== 'aoi'

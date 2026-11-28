@@ -123,6 +123,18 @@ describe('selected exploded-preview FBD loading', () => {
     expect(reads).toEqual([programPath]);
   });
 
+  it('retains a known FBD local schema with an incomplete AOI parameter interface', async () => {
+    const files = { ...fixture('aoi-context') };
+    files[ownerPath] = files[ownerPath].replace('</Parameters>', '<Parameter DataType="BOOL" Usage="Input"/></Parameters>');
+    const { source, reads, schemas } = preview(files);
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine(source, index, aoiPath);
+    expect(result.routine?.fbd).toEqual(oracle('aoi-context').aois.find(item => item.name === 'ValveAOI')!.routines[0].fbd);
+    expect(reads).toEqual([aoiPath]);
+    expect(schemas).toEqual([{ path: ownerPath, kind: 'localTag', name: 'SharedBlock', maxBytes: schemaLimit }]);
+  });
+
   it('retains each sheet and resolves referenced UDT members without reading their tag values', async () => {
     const original = fixture('level-context');
     const files = {

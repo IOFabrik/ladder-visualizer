@@ -78,7 +78,9 @@ export interface ExplodedPreviewOwner {
   readonly sourcePath: string;
   readonly routines: readonly ExplodedPreviewRoutineEntry[];
   /** Exported collection headers, including empty collections. Undefined means unavailable metadata. */
-  readonly declarationCollections?: readonly ('tag' | 'parameter' | 'localTag')[];
+  readonly declarationCollections?: readonly OwnerDeclarationKind[];
+  /** Collections containing declarations without a logical name. */
+  readonly unavailableDeclarationIdentities?: readonly OwnerDeclarationKind[];
 }
 
 export interface ExplodedPreviewTask {
@@ -313,6 +315,7 @@ const ownerDeclarations = {
   'Parameters/Parameter': 'parameter',
   'LocalTags/LocalTag': 'localTag',
 } as const;
+type OwnerDeclarationKind = typeof ownerDeclarations[keyof typeof ownerDeclarations];
 const motionMetadataPaths = ['Data', 'Data/AxisParameters', 'Data/CoordinateSystemParameters', 'Data/MotionGroupParameters'];
 const motionKind = (dataType?: string): NonNullable<ExplodedPreviewDeclaration['motion']>['kind'] | undefined =>
   dataType?.toUpperCase() === 'MOTION_GROUP' ? 'group' : dataType?.toUpperCase() === 'COORDINATE_SYSTEM' ? 'coordinateSystem'
@@ -581,11 +584,16 @@ export async function indexExplodedPreview(
           ...(sources?.length === 1 ? { structuredTextPath: sources[0].path } : {}),
         });
       });
+      const ownerMetadata = byPath.get(descriptor.path);
+      let unavailableDeclarationIdentities: Set<OwnerDeclarationKind> | undefined;
       for (const [path, kind] of Object.entries(ownerDeclarations)) {
-        for (const attributes of byPath.get(descriptor.path)?.get(path) ?? []) {
+        for (const attributes of ownerMetadata?.get(path) ?? []) {
           const item = declaration(attributes, kind, descriptor.path, owner, true);
           if (item) declarations.push(item);
-          else reportUnavailableIdentity(descriptor.path);
+          else {
+            (unavailableDeclarationIdentities ??= new Set()).add(kind);
+            reportUnavailableIdentity(descriptor.path);
+          }
         }
       }
       for (const entry of entries) {
@@ -595,12 +603,13 @@ export async function indexExplodedPreview(
           if (item) declarations.push(item);
         }
       }
-      const ownerMetadata = byPath.get(descriptor.path);
       const declarationCollections = ownerMetadata && !ownerMetadata.unavailableDeclarations
         ? Object.freeze((['tag', 'parameter', 'localTag'] as const).filter(kind =>
           (ownerMetadata.get(kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags')?.length ?? 0) > 0))
         : undefined;
-      (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries), declarationCollections }));
+      (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries), declarationCollections,
+        ...(unavailableDeclarationIdentities ? { unavailableDeclarationIdentities: Object.freeze([...unavailableDeclarationIdentities]) } : {}),
+      }));
     }
     for (const owners of [programs, aois]) {
       const ordered = owners.map((owner, index) => ({ owner, index })).filter(item => item.owner.nameAvailable)

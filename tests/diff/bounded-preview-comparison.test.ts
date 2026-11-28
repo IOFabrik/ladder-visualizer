@@ -545,7 +545,8 @@ describe('bounded immutable preview comparison', () => {
     const owner = (usage: string) => `<AddOnInstructionDefinition Name="A"><Parameters><Parameter Name="Value" DataType="DINT" Usage="${usage}" Visible="true" Required="true"/></Parameters><LocalTags/><Routines/></AddOnInstructionDefinition>`;
     const caller = '<Routine Name="Logic" Type="FBD"><FBDContent><Sheet Number="1"><AddOnInstruction ID="1" X="0" Y="0" Name="A" Operand="Instance" VisiblePins="Value"/></Sheet></FBDContent></Routine>';
     const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [aoiPath]: owner('Input'), [routinePath]: caller });
-    const current = source({ [programPath]: old.files[programPath], [aoiPath]: owner('Output'), [routinePath]: caller });
+    const current = source({ [programPath]: old.files[programPath],
+      [aoiPath]: owner('Output').replace('<LocalTags/>', '<LocalTags><LocalTag DataType="DINT"/></LocalTags>'), [routinePath]: caller });
     const review = await prepare(present(old.input), present(current.input), [file(aoiPath)]);
     const item = review.current.items.find(item => item.kind === 'routine' && item.path === routinePath)!;
     const detail = await review.resolve(item.id);

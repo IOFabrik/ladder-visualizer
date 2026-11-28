@@ -30,8 +30,8 @@ async function load(scope: Scope, body: string, version = 35) {
   return { ...input, ...value, result };
 }
 
-async function unavailable(scope: Scope, body: string) {
-  const input = await load(scope, body);
+async function unavailable(scope: Scope, body: string, version = 35) {
+  const input = await load(scope, body, version);
   expect(input.result.model).toBeUndefined();
   expect(input.result.sourcePath).toBe(input.path);
   expect(input.result.diagnostics).toContainEqual(expect.objectContaining({
@@ -64,6 +64,12 @@ describe('selected declaration text evidence', () => {
     '<Members><Member Name="Field" DataType="DINT"><Description><VendorText>opaque</VendorText></Description></Member></Members>',
   ])('rejects unsupported datatype member text: %s', async body => {
     await unavailable('dataType', body);
+  });
+
+  it.each(versions)('rejects missing or blank datatype member names in v%i', async version => {
+    for (const name of ['', ' Name=""', ' Name="   "']) {
+      await unavailable('dataType', `<Members><Member Name="Known" DataType="BOOL"/><Member${name} DataType="DINT"/></Members>`, version);
+    }
   });
 
   it.each(versions)('preserves supported description and comment forms in v%i', async version => {
@@ -106,6 +112,7 @@ describe('bounded comparison declaration text evidence', () => {
     ['controllerTag', '<Comments><Comment Operand=".PRE">Known</Comment></Comments>', '<Comments><VendorComment>opaque</VendorComment></Comments>'],
     ['dataType', '<Members><Member Name="Field" DataType="DINT"><Description>Known</Description></Member></Members>',
       '<Members><Member Name="Field" DataType="DINT"><Description><VendorText>opaque</VendorText></Description></Member></Members>'],
+    ['dataType', '<Members><Member Name="Field" DataType="DINT"/></Members>', '<Members><Member DataType="DINT"/></Members>'],
   ] as const)('keeps unsupported %s text unavailable instead of reporting removal', async (scope, before, after) => {
     const previous = declaration(scope, before), current = declaration(scope, after);
     const healthyPath = `${root}/Tags/Healthy.xml`;
