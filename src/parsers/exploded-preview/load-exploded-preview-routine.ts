@@ -207,7 +207,7 @@ function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine, d
   for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
     if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
   }
-  return calledPreviewAOIs(index, mnemonics, diagnostics, nameKey).flatMap(aoi => {
+  return calledPreviewAOIs(index, mnemonics, diagnostics, 'RLL').flatMap(aoi => {
     const parameters = completeAOIParameters(index, aoi);
     if (!parameters) {
       diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_AOI_CONTEXT', path: aoi.sourcePath,

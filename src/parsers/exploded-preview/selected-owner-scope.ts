@@ -1,3 +1,4 @@
+import { getApplicableRLLDefinitions } from '../../rll';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner } from './index-exploded-preview';
 import type { PreviewDiagnostic } from './inventory';
 import { classifyPath } from './v2/layout';
@@ -20,15 +21,20 @@ export function hasUnavailableOwnerDeclarations(
 /** A physical fallback can locate a diagnostic, but it cannot establish a callable AOI. */
 export function calledPreviewAOIs(
   index: ExplodedPreviewIndex, names: ReadonlySet<string>, diagnostics: PreviewDiagnostic[],
-  key: (name: string) => string = name => name,
+  language: 'RLL' | 'FBD',
 ): ExplodedPreviewOwner[] {
+  const key = (name: string) => language === 'RLL' ? name.toUpperCase() : name;
   const candidates = index.aois.filter(owner => names.has(key(owner.name)));
+  if (!candidates.length) return [];
   const declared = new Map<string, ExplodedPreviewOwner | undefined>();
   for (const owner of candidates) if (owner.nameAvailable !== false) {
     const name = key(owner.name);
     declared.set(name, declared.has(name) ? undefined : owner);
   }
-  for (const owner of candidates) if (!declared.get(key(owner.name))) {
+  const { softwareRevision, processorType } = index;
+  const nativeNames = language === 'RLL'
+    ? new Set(getApplicableRLLDefinitions({ softwareRevision, processorType }).map(definition => definition.mnemonic)) : undefined;
+  for (const owner of candidates) if (!declared.get(key(owner.name)) && !nativeNames?.has(key(owner.name))) {
     diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_AOI_CONTEXT', path: owner.sourcePath,
       message: `The called AOI ${owner.name} requires an unambiguous declared name. Inspect its original file.` });
   }

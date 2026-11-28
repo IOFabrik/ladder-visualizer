@@ -19,7 +19,7 @@ export async function selectedFBDContext(
   const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name']))
     .filter(name => name !== undefined));
   const aoiDefinitions = new Map<string, L5XAddOnInstruction>();
-  for (const aoi of calledPreviewAOIs(index, calledAOIs, diagnostics)) {
+  for (const aoi of calledPreviewAOIs(index, calledAOIs, diagnostics, 'FBD')) {
     const interfaceParameters = completeAOIParameters(index, aoi);
     if (!interfaceParameters) {
       diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE', path: aoi.sourcePath,

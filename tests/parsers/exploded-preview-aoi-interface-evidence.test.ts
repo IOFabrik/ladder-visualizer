@@ -102,4 +102,12 @@ describe('selected RLL AOI evidence', () => {
     if (type === 'RLL') expect(result.instructionContext?.rll?.aois.map(definition => definition.name)).toEqual(['A']);
     else expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('add-on-instruction');
   });
+
+  it('does not attribute a native RLL instruction to an anonymous AOI file', async () => {
+    const { result } = await load('', 'XIC(Command);', 34, 'RLL', {
+      [`${root}/AddOnInstructionDefinitions/XIC/XIC.xml`]: aoi(''),
+    });
+    expect(result.routine?.rungs[0].instructions[0].binding?.status).toBe('resolved');
+    expect(result.diagnostics).toEqual([]);
+  });
 });
