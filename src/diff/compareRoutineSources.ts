@@ -44,6 +44,11 @@ function comparedBodyElement(header: PlcSourceElement, body: PlcSourceElement): 
   return names[1] === 'TextBox' && names[2] === 'Text' && textValues(names.slice(3), true);
 }
 
+// A second match makes that path ambiguous, even if both rows have the same value.
+function recordUnique<T>(rows: Map<string, T | undefined>, path: string, value: T): void {
+  rows.set(path, rows.has(path) ? undefined : value);
+}
+
 /** Use recorded source ownership, never infer edit boundaries from flattened rung/line numbers. */
 function partition(document: PlcDocument | undefined, resource: RoutineResource | undefined): Partition {
   if (!resource) return { bodies: [], available: true };
@@ -67,8 +72,7 @@ function partition(document: PlcDocument | undefined, resource: RoutineResource 
   }
   const namespaces = sourceNamespaces(document);
   if (namespaces.resourceForeign(resource) || headers.some(header =>
-    children.some(body => comparedBodyElement(header, body))
-      && namespaces.foreign(header.sourcePath))) {
+    namespaces.foreign(header.sourcePath) && children.some(body => comparedBodyElement(header, body)))) {
     return unavailable('The routine body contains XML in a foreign namespace.');
   }
   if (routine.type === 'FBD') {
@@ -82,43 +86,53 @@ function partition(document: PlcDocument | undefined, resource: RoutineResource 
     return { bodies, available: true };
   }
 
-  const descendants = (body: PlcSourceElement, name: string) => headers.filter(item =>
-    item.parentPath === body.sourcePath && item.name === name);
+  const rowName = routine.type === 'RLL' ? 'Rung' : 'Line';
+  const rows = new Map<string, PlcSourceElement[]>();
+  for (const header of headers) {
+    if (header.name !== rowName || header.parentPath === undefined) continue;
+    const group = rows.get(header.parentPath);
+    if (group) group.push(header);
+    else rows.set(header.parentPath, [header]);
+  }
+
+  let position = 0, ordered = true;
   if (routine.type === 'RLL') {
-    const allRungs: NormalizedRoutine['rungs'] = [];
-    for (const [index, body] of children.entries()) {
+    const byPath = new Map<string, NormalizedRoutine['rungs'][number] | undefined>();
+    for (const item of document.resources) {
+      if (item.kind === 'rung' && item.ownerId === resource.id) recordUnique(byPath, item.sourcePath, item.data);
+    }
+    for (const body of bodies) {
       const rungs: NormalizedRoutine['rungs'] = [];
-      for (const rung of descendants(body, 'Rung')) {
-        const matches = document.resources.filter((item): item is Extract<PlcResource, { kind: 'rung' }> =>
-          item.kind === 'rung' && item.ownerId === resource.id && item.sourcePath === rung.sourcePath);
-        if (matches.length !== 1) return unavailable('A ladder edit body has incomplete rung ownership.');
-        rungs.push(matches[0].data);
+      for (const row of rows.get(body.sourcePath) ?? []) {
+        const rung = byPath.get(row.sourcePath);
+        if (!rung) return unavailable('A ladder edit body has incomplete rung ownership.');
+        if (rung !== routine.rungs[position++]) ordered = false;
+        rungs.push(rung);
       }
-      allRungs.push(...rungs);
-      bodies[index].routine = { ...routine, rungs };
+      body.routine = { ...routine, rungs };
     }
-    if (allRungs.length !== routine.rungs.length || allRungs.some((rung, index) => rung !== routine.rungs[index])) {
-      return unavailable('A ladder edit body has incomplete rung ownership.');
-    }
+    if (!ordered || position !== routine.rungs.length) return unavailable('A ladder edit body has incomplete rung ownership.');
   } else {
-    const allIndices: number[] = [];
-    for (const [index, body] of children.entries()) {
+    const byPath = new Map<string, number | undefined>();
+    for (const item of document.mappings) {
+      if (item.resourceId !== resource.id) continue;
+      const field = /^stContent\.(\d+)\.text$/.exec(item.field);
+      if (!field) continue;
+      const path = item.sourcePath.replace(/\/#(?:cdata|text)$/, '');
+      if (path !== item.sourcePath) recordUnique(byPath, path, Number(field[1]));
+    }
+    for (const body of bodies) {
       const lines: NonNullable<NormalizedRoutine['stContent']> = [];
-      for (const line of descendants(body, 'Line')) {
-        const mappings = document.mappings.filter(item => item.resourceId === resource.id
-          && /^stContent\.\d+\.text$/.test(item.field)
-          && [line.sourcePath + '/#cdata', line.sourcePath + '/#text'].includes(item.sourcePath));
-        if (mappings.length !== 1) return unavailable('A Structured Text edit body has incomplete line mappings.');
-        const lineIndex = Number(mappings[0].field.split('.')[1]), normalized = routine.stContent?.[lineIndex];
-        if (!normalized || !Number.isSafeInteger(lineIndex)) return unavailable('A Structured Text edit body has incomplete line mappings.');
-        allIndices.push(lineIndex);
-        lines.push(normalized);
+      for (const row of rows.get(body.sourcePath) ?? []) {
+        const index = byPath.get(row.sourcePath);
+        const line = index === undefined ? undefined : routine.stContent?.[index];
+        if (!line || !Number.isSafeInteger(index)) return unavailable('A Structured Text edit body has incomplete line mappings.');
+        if (index !== position++) ordered = false;
+        lines.push(line);
       }
-      bodies[index].routine = { ...routine, stContent: lines };
+      body.routine = { ...routine, stContent: lines };
     }
-    if (allIndices.length !== routine.stContent?.length || allIndices.some((value, index) => value !== index)) {
-      return unavailable('A Structured Text edit body has incomplete line mappings.');
-    }
+    if (!ordered || position !== routine.stContent?.length) return unavailable('A Structured Text edit body has incomplete line mappings.');
   }
   return { bodies, available: true };
 }
@@ -160,7 +174,11 @@ export function compareRoutineSources(previousDoc: PlcDocument | undefined, curr
   const old = partition(previousDoc, previous), next = partition(currentDoc, current);
   const buckets = (items: Body[]) => {
     const result = new Map<string, Body[]>();
-    for (const body of items) result.set(labelKey(body), [...(result.get(labelKey(body)) ?? []), body]);
+    for (const body of items) {
+      const key = labelKey(body), group = result.get(key);
+      if (group) group.push(body);
+      else result.set(key, [body]);
+    }
     return result;
   };
   const oldKeys = buckets(old.bodies), newKeys = buckets(next.bodies);

@@ -163,12 +163,35 @@ describe('routine comparison from physical edit bodies', () => {
     expect(compare(previous, previous).diff).toBeUndefined();
   });
 
-  it.each(['missing source headers', 'missing rung resource', 'missing ST mapping', 'duplicate ST mapping'])('rejects incomplete partition evidence: %s', mode => {
+  it.each(['RLL', 'ST'])('reads %s ownership evidence a bounded number of times across edit bodies', type => {
+    const body = type === 'RLL' ? rll : st;
+    const rows = Array.from({ length: 64 }, (_, i) => type === 'RLL' ? 'NOP();' : 'Count := ' + i + ';');
+    const current = parsed(type, body('Original', rows) + body('PendingEdits', rows));
+    const evidence = type === 'RLL' ? current.document.resources.filter(item => item.kind === 'rung')
+      : current.document.mappings.filter(item => /^stContent\.\d+\.text$/.test(item.field));
+    expect(evidence).toHaveLength(2 * rows.length);
+    let reads = 0;
+    for (const item of evidence) {
+      const path = item.sourcePath;
+      Object.defineProperty(item, 'sourcePath', { get() { reads++; return path; } });
+    }
+    const result = compare(undefined, current);
+    expect(result.available).toBe(true);
+    expect(result.editComparisons?.map(edit => edit.state)).toEqual(['changed', 'changed']);
+    expect(reads).toBeLessThanOrEqual(4 * evidence.length);
+  });
+
+  it.each(['missing source headers', 'missing rung resource', 'duplicate rung resource', 'missing ST mapping', 'duplicate ST mapping', 'duplicate ST leaf'])('rejects incomplete partition evidence: %s', mode => {
     const type = mode.includes('ST') ? 'ST' : 'RLL', body = type === 'ST' ? st : rll;
     const previous = parsed(type, body('Current', [type === 'ST' ? 'A := 1;' : 'NOP();']));
     const current = parsed(type, body('Current', [type === 'ST' ? 'A := 2;' : 'XIC(A)OTE(B);']));
     if (mode === 'missing source headers') delete current.document.sourceElements;
     if (mode === 'missing rung resource') current.document.resources = current.document.resources.filter(item => item.kind !== 'rung');
+    if (mode === 'duplicate rung resource') current.document.resources.push({ ...current.document.resources.find(item => item.kind === 'rung')! });
+    if (mode === 'duplicate ST leaf') {
+      const mapping = current.document.mappings.find(item => item.field === 'stContent.0.text')!;
+      current.document.mappings.push({ ...mapping, sourcePath: mapping.sourcePath.replace('/#cdata', '/#text') });
+    }
     if (mode === 'missing ST mapping') current.document.mappings = current.document.mappings.filter(item => item.field !== 'stContent.0.text');
     if (mode === 'duplicate ST mapping') current.document.mappings.push({ ...current.document.mappings.find(item => item.field === 'stContent.0.text')! });
     const result = compare(previous, current);

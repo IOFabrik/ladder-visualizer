@@ -606,6 +606,24 @@ describe('bounded immutable preview comparison', () => {
     ]);
   });
 
+  it('compares long CRLF sidecar lines in the selected edit body', async () => {
+    const pending = stPath.replace('.st', '.Pending.st');
+    const xml = '<Routine Name="Logic" Type="ST"><STContent/><STContent OnlineEditType="Pending"/></Routine>';
+    const comment = '//' + 'x'.repeat(65_536);
+    const side = (value: number) => present(source({
+      [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: xml, [stPath]: 'Count := 0;\r\n',
+      [pending]: comment + '\r\nCount := ' + value + ';\r\n',
+    }).input);
+    const review = await prepare(side(1), side(2), [file(pending)]);
+    try {
+      const detail = await review.resolve(review.subjects[0].id);
+      expect(detail.entries[0].routineDiff?.editComparisons).toMatchObject([{
+        onlineEditType: 'Pending', state: 'changed',
+        diff: { stDiff: { oldText: comment + '\nCount := 1;\n', newText: comment + '\nCount := 2;\n' } },
+      }]);
+    } finally { review.dispose(); }
+  });
+
   it('restricts each ST variant sidecar to its own edit body', async () => {
     const original = stPath.replace('.st', '.Original.st'), pending = stPath.replace('.st', '.Pending.st');
     const xml = '<Routine Name="Logic" Type="ST"><STContent OnlineEditType="Original"/><STContent OnlineEditType="Pending"/></Routine>';
