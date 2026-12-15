@@ -132,9 +132,25 @@ verified member order, while `dataTypeDiff.memberDiffs` contains changed members
 The selected revision models retain every member for context. Summaries do not
 retain these models or member changes.
 
-Each detail job shares the default 10 MiB read allowance and 100,000 XML-element
-allowance across both sides and their required projections. A separate
-100,000-object check bounds retained models. Projections and source validation
+By default, each verified revision can contain 10 MiB, including the manifest.
+A single declaration or property response can contain 8 MiB. A detail job can
+read 10 MiB across both sides, including projections and dependencies.
+
+For larger verified captures, set `resourceLimits: { maxSourceBytes: 150_000_000 }`
+per file and selected response. Set `maxRevisionBytes: 300_000_000` to allow
+companion files in each inventory and `maxDetailBytes: 600_000_000` for reads
+across both revisions of one detail. The revision limit defaults to the file
+limit. The detail limit defaults to the revision limit. All three values
+must be nonnegative safe integers in bytes. An oversized revision is unavailable
+before indexing. Exhausting a detail allowance affects only that detail.
+
+Byte overrides preserve the 2,048-file limit per revision, the 100,000 XML-element
+allowance per detail and the 100,000-object check on retained models. Before
+normalization, ladder routines allow up to 100,000 lexical units. Expression
+scanning allows 1,000,000 tokens, 100,000 reference and argument slots, and
+64 nesting levels. Overly complex selections report
+`PREVIEW_EXPRESSION_LIMIT_EXCEEDED` and leave the originals available.
+Projections and source validation
 must also obey byte, depth, time, cancellation, and work limits. Full-source
 validation is independent of semantic node accounting. A readable prefix cannot
 prove that the unretained suffix is valid XML.

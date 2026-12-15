@@ -7,7 +7,7 @@ import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
+import { createPreviewOperation, DEFAULT_PREVIEW_RESOURCE_LIMITS, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
 import { readRootAttributes } from './v2/shared/read-root-attributes';
 import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
 import { restoreRllNumbers } from './v2/shared/routines/read-routines';
@@ -100,8 +100,34 @@ interface ExpressionFrame {
   references: Set<string>[];
 }
 
+// One line or rung can contain millions of tokens. Bound comparison work
+// independently of the XML nodes left after loading the opposite revision.
+const maxExpressionSlots = DEFAULT_PREVIEW_RESOURCE_LIMITS.maxXmlNodes;
+const maxExpressionTokens = 10 * maxExpressionSlots;
+function tooComplex(path: string): never {
+  throw new PreviewOperationError({ code: 'PREVIEW_EXPRESSION_LIMIT_EXCEEDED', location: { path },
+    message: 'Routine expressions exceed the supported work limit. Use Raw to inspect the original file.' });
+}
+
+function checkRungWork(routine: L5XRoutine, operation: PreviewOperation, path: string) {
+  // The rung parser retains tokens and their spans. Count a conservative upper
+  // bound before it allocates them, across every body including online edits.
+  let slots = 0;
+  for (const body of ensureArray(routine.RLLContent)) for (const rung of ensureArray(body.Rung)) {
+    const text = typeof rung.Text === 'string' ? rung.Text : rung.Text?.['#cdata'] || rung.Text?.['#text'];
+    if (!text) continue;
+    const units = /[A-Za-z_][A-Za-z_0-9]*|\d+|\S/g;
+    while (units.test(text)) {
+      if (++slots > maxExpressionSlots) tooComplex(path);
+      if ((slots & 1023) === 0) operation.check(path);
+    }
+  }
+}
+
 /** Collect tag references with the same instruction operand rules in ladder and ST. */
-function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: NormalizedRoutine): string[] {
+function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: NormalizedRoutine,
+  operation: PreviewOperation, comparisonPath?: string): string[] {
+  let tokens = 0, slots = 0;
   const names = new Set<string>();
   const context: RLLResolutionContext = { softwareRevision: index.softwareRevision, processorType: index.processorType };
   const aoiNames = new Set(index.aois.filter(aoi => aoi.nameAvailable !== false).map(aoi => nameKey(aoi.name)));
@@ -130,14 +156,14 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
 
   const addReference = (operand: string, destination: Set<string>) => {
     if (!referencePath.test(operand.replace(subscript, '')) || literalWord.test(operand) || destination.has(operand)) return;
+    if (comparisonPath && ++slots > maxExpressionSlots) tooComplex(comparisonPath);
     destination.add(operand);
     for (const [, indexExpression] of operand.matchAll(subscript)) collectExpressionReferences(indexExpression, destination);
   };
 
   function collectExpressionReferences(source: string, destination: Set<string>): void {
-    const tokens = [...source.matchAll(stToken)];
     const frames: ExpressionFrame[] = [{ argumentStart: 0, operands: [], references: [destination] }];
-    let pendingCall: { position: number; mnemonic: string } | undefined;
+    let pendingName: string | undefined;
     const finish = (frame: ExpressionFrame) => {
       const included = frame.mnemonic ? referenceOperands(frame.mnemonic, frame.operands) : undefined;
       const parent = frames[frames.length - 1].references;
@@ -147,29 +173,34 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
         for (const reference of references) target.add(reference);
       });
     };
-    for (let position = 0; position < tokens.length; position++) {
-      const token = tokens[position][0];
-      const start = tokens[position].index!;
+    for (const match of source.matchAll(stToken)) {
+      if (++tokens > maxExpressionTokens && comparisonPath) tooComplex(comparisonPath);
+      if ((tokens & 1023) === 0) operation.check(comparisonPath);
+      const token = match[0], start = match.index!;
+      if (isComment(token)) continue;
       const frame = frames[frames.length - 1];
+      // The next significant token distinguishes a call from a reference.
+      const mnemonic = token === '(' ? pendingName : undefined;
+      if (pendingName && !mnemonic) addReference(pendingName, frame.references[frame.references.length - 1]);
+      pendingName = undefined;
       if (token === '(' || token === '[') {
-        const mnemonic = pendingCall?.position === position ? pendingCall.mnemonic : undefined;
+        if (comparisonPath && frames.length > DEFAULT_PREVIEW_RESOURCE_LIMITS.maxXmlDepth) tooComplex(comparisonPath);
         frames.push({ closer: token === '(' ? ')' : ']', mnemonic, argumentStart: start + 1, operands: [], references: [new Set()] });
-        pendingCall = undefined;
       } else if (token === frame.closer && frames.length > 1) {
         frame.operands.push(source.slice(frame.argumentStart, start));
         frames.pop();
         finish(frame);
       } else if (token === ',' && frame.mnemonic) {
+        if (comparisonPath && ++slots > maxExpressionSlots) tooComplex(comparisonPath);
         frame.operands.push(source.slice(frame.argumentStart, start));
         frame.argumentStart = start + 1;
         frame.references.push(new Set());
-      } else if (!stReserved.has(nameKey(token)) && referencePath.test(token.replace(subscript, ''))) {
-        let next = position + 1;
-        while (next < tokens.length && isComment(tokens[next][0])) next++;
-        if (tokens[next]?.[0] === '(') pendingCall = { position: next, mnemonic: token };
-        else addReference(token, frame.references[frame.references.length - 1]);
+      } else if (/^[A-Za-z_]/.test(token) && !stReserved.has(nameKey(token)) && referencePath.test(token.replace(subscript, ''))) {
+        pendingName = token;
       }
     }
+    const last = frames[frames.length - 1];
+    if (pendingName) addReference(pendingName, last.references[last.references.length - 1]);
     // Preserve references from incomplete source expressions for the Raw fallback.
     while (frames.length > 1) {
       const frame = frames.pop()!;
@@ -402,7 +433,10 @@ export async function loadExplodedPreviewRoutine(
       }
       paths = { ...paths, sourceElements: root.decoded.sourceElements,
         sourceElementPath: root.decoded.sourceElements[0]?.sourcePath, sourceIndexComplete: false };
-      if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
+      if (type === 'RLL') {
+        if (options?.comparisonSource) checkRungWork(grouped, operation, sourcePath);
+        restoreRllNumbers(snapshot, root, state);
+      }
       if (type === 'ST') {
         for (const sidecar of structuredTextSources ?? []) {
           if (!await read(sidecar.path)) return { ...paths, diagnostics, references };
@@ -447,7 +481,7 @@ export async function loadExplodedPreviewRoutine(
           state.origins.clear();
         }
       };
-      const operands = routineOperands(index, owner, routine);
+      const operands = routineOperands(index, owner, routine, operation, options?.comparisonSource ? paths.structuredTextPath ?? sourcePath : undefined);
       const readModuleTypes = createModuleTypeReader(source, inventory, operation, diagnostics, index.declarations);
       await resolveReferences(index, owner, operands, readDataType, readModuleTypes, references);
       operation.check(sourcePath);

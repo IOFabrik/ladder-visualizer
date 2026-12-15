@@ -6,8 +6,8 @@ import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult }
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
 import { completeAOIParameters } from '../parsers/exploded-preview/selected-owner-scope';
-import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources } from '../parsers/resource-guards';
-import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
+import { createSourceSizeError, inspectXmlResources } from '../parsers/resource-guards';
+import { createPreviewOperation, DEFAULT_PREVIEW_RESOURCE_LIMITS, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
@@ -94,6 +94,12 @@ export interface PrepareBoundedPreviewComparisonInput {
   readonly previous: BoundedPreviewRevisionInput;
   readonly current: BoundedPreviewRevisionInput;
   readonly files: readonly GitPreviewFileChange[];
+  /** Maximum bytes per verified file. An explicit limit also applies to selected responses. */
+  readonly resourceLimits?: { readonly maxSourceBytes?: number };
+  /** Total inventory, including companion files and the manifest. Defaults to maxSourceBytes. */
+  readonly maxRevisionBytes?: number;
+  /** Reads shared by both sides of each detail, including projections. Defaults to maxRevisionBytes. */
+  readonly maxDetailBytes?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -109,8 +115,7 @@ const check = (closed: boolean, signal?: AbortSignal) => { if (closed || signal?
 const notice = (code: string, path: string, message: string): PreviewDiagnostic => ({ code, path, message });
 const compact = (issues: readonly BoundedPreviewDiagnostic[]) => [...new Map(issues.map(issue =>
   [JSON.stringify([issue.code, issue.path, issue.message, issue.revision]), Object.freeze({ ...issue, message: issue.message.slice(0, 4096) })])).values()].slice(0, 64);
-const sourceLimit = DEFAULT_PARSER_RESOURCE_LIMITS.maxSourceBytes;
-const nodeLimit = DEFAULT_PARSER_RESOURCE_LIMITS.maxXmlNodes;
+const nodeLimit = DEFAULT_PREVIEW_RESOURCE_LIMITS.maxXmlNodes;
 
 interface Revision extends BoundedPreviewRevision { source?: VerifiedExplodedPreviewSource; sizes: ReadonlyMap<string, number> }
 
@@ -156,20 +161,20 @@ function normalizedSource(input: VerifiedExplodedPreviewSource): VerifiedExplode
   };
 }
 
-async function revision(input: BoundedPreviewRevisionInput, side: string, signal?: AbortSignal): Promise<Revision> {
+async function revision(input: BoundedPreviewRevisionInput, side: string, maxFileBytes: number, maxRevisionBytes: number, signal: AbortSignal): Promise<Revision> {
   if (input.state !== 'present') return { state: input.state, items: [], diagnostics: input.state === 'unavailable' ? compact(input.diagnostics) : [], sizes: new Map() };
   check(false, signal);
   const source = normalizedSource(signal ? input.source.withSignal?.(signal) ?? input.source : input.source), entries = source.entries;
   const sizes = new Map(entries.map(entry => [entry.path, entry.sizeBytes]));
-  if (entries.length > 2048 || entries.some(entry => !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0)
-    || entries.reduce((total, entry) => total + entry.sizeBytes, 0) > sourceLimit) {
+  if (entries.length > DEFAULT_PREVIEW_RESOURCE_LIMITS.maxFiles || entries.some(entry => !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0 || entry.sizeBytes > maxFileBytes)
+    || entries.reduce((total, entry) => total + entry.sizeBytes, 0) > maxRevisionBytes) {
     return { state: 'unavailable', items: [], sizes,
       diagnostics: [notice('PREVIEW_CAPTURE_LIMIT_EXCEEDED', '', 'The captured preview exceeds the file or byte limit.')] };
   }
   // Non-PLC siblings remain physical subjects and exact originals. They cannot
   // prevent supported metadata from supplying the independent navigation tree.
   const index = await indexExplodedPreview({ ...source, entries: source.entries.filter(entry => classifyPath(entry.path).entry.role !== 'unsupported') },
-    { signal, readConcurrency: 1 });
+    { signal, readConcurrency: 1, resourceLimits: { maxSourceBytes: maxRevisionBytes } });
   if (!index.available) return { state: 'unavailable', index, items: [], diagnostics: compact(index.diagnostics), sizes };
   const items: BoundedPreviewItem[] = [];
   const add = (kind: BoundedPreviewItem['kind'], path: string, name: string, selection: BoundedPreviewSelection, ownerPath?: string) => {
@@ -253,16 +258,18 @@ async function sourceStatus(previous: Revision, current: Revision, oldPath: stri
   } catch { check(false, signal); return 'unavailable'; }
 }
 
+type DetailBudget = { bytes: number; nodes: number; maxBytes: number };
+
 /** One detail job shares its source/node allowance across both sides and dependency projections. */
-function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: number; nodes: number }, signal: AbortSignal | undefined): VerifiedExplodedPreviewSource {
+function boundedSource(source: VerifiedExplodedPreviewSource, budget: DetailBudget, signal: AbortSignal): VerifiedExplodedPreviewSource {
   if (signal) source = source.withSignal?.(signal) ?? source;
   const count = (bytes: Uint8Array, path: string, xml: boolean) => {
     check(false, signal);
+    if (bytes.length > budget.maxBytes - budget.bytes) throw new PreviewOperationError({ ...createSourceSizeError(budget.maxBytes), location: { path } });
     budget.bytes += bytes.length;
-    if (budget.bytes > sourceLimit) throw new PreviewOperationError({ ...createSourceSizeError(sourceLimit), location: { path } });
     if (xml) {
       const failure = inspectXmlResources(new TextDecoder('utf-8', { fatal: true }).decode(bytes), {
-        ...DEFAULT_PARSER_RESOURCE_LIMITS, maxXmlNodes: nodeLimit - budget.nodes,
+        ...DEFAULT_PREVIEW_RESOURCE_LIMITS, maxXmlNodes: nodeLimit - budget.nodes,
       }, { signal }, nodes => { budget.nodes += nodes; });
       if (failure) throw new PreviewOperationError({ ...failure,
         ...(failure.code === 'XML_NODE_LIMIT_EXCEEDED' ? { message: previewNodeLimitMessage(nodeLimit, nodeLimit - budget.nodes), cause: failure } : {}),
@@ -380,14 +387,22 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
 /** Prepare Git subjects once; resolve bounded details only from their immutable captured pair. */
 export async function prepareBoundedPreviewComparison(input: PrepareBoundedPreviewComparisonInput): Promise<BoundedPreviewComparison> {
   if (!input.identity || input.files.length > 4096) throw new Error('Invalid bounded comparison request.');
+  const requested = input.resourceLimits?.maxSourceBytes;
+  const maxSourceBytes = requested ?? DEFAULT_PREVIEW_RESOURCE_LIMITS.maxSourceBytes;
+  const maxSelectedBytes = requested ?? DEFAULT_PREVIEW_RESOURCE_LIMITS.maxSelectedBytes;
+  const maxRevisionBytes = input.maxRevisionBytes ?? maxSourceBytes;
+  const maxDetailBytes = input.maxDetailBytes ?? maxRevisionBytes;
+  if (![maxSourceBytes, maxRevisionBytes, maxDetailBytes].every(value => Number.isSafeInteger(value) && value >= 0)) {
+    throw new RangeError('Comparison byte limits must be nonnegative safe integers.');
+  }
   const captureIdentity = input.identity;
   const files = Object.freeze(input.files.map(file => Object.freeze({ ...file })));
   if (new Set(files.map(file => file.path)).size !== files.length) throw new Error('Duplicate physical Git subjects.');
   const lifetime = new AbortController();
   const signal = input.signal ? AbortSignal.any([input.signal, lifetime.signal]) : lifetime.signal;
   let closed = false;
-  const previous = await serial(() => revision(input.previous, `${captureIdentity}:previous`, signal));
-  const current = await serial(() => revision(input.current, `${captureIdentity}:current`, signal));
+  const previous = await serial(() => revision(input.previous, `${captureIdentity}:previous`, maxSourceBytes, maxRevisionBytes, signal));
+  const current = await serial(() => revision(input.current, `${captureIdentity}:current`, maxSourceBytes, maxRevisionBytes, signal));
   check(closed, signal);
   const oldGroups = groups(previous), newGroups = groups(current);
   const summaries: BoundedPreviewSubject[] = [];
@@ -396,11 +411,14 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   let selectedJob: AbortController | undefined;
   const subjects = new Map<string, { file: GitPreviewFileChange; source: BoundedPreviewSubject['source']; before: BoundedPreviewItem[]; after: BoundedPreviewItem[]; valid: boolean }>();
 
-  async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
+  async function load(item: BoundedPreviewItem, context: Revision, budget: DetailBudget, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
     const selection = item.selection;
     if (!context.source || !context.index || selection.type === 'file' || selection.type === 'protected') return { item };
     const source = boundedSource(context.source, budget, activeSignal);
-    const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: { maxXmlNodes: Math.max(0, nodeLimit - budget.nodes) } };
+    const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: {
+      maxSourceBytes: Math.min(maxRevisionBytes, budget.maxBytes - budget.bytes), maxSelectedBytes,
+      maxXmlNodes: Math.max(0, nodeLimit - budget.nodes),
+    } };
     const loaded: BoundedPreviewValue = selection.type === 'declaration'
       ? { item, declaration: await loadExplodedPreviewDeclaration(source, context.index, selection.entry, options) }
       : selection.type === 'properties'
@@ -440,7 +458,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       revision: position === 0 ? 'previous' as const : 'current' as const })));
     const entries: BoundedPreviewDetailEntry[] = [];
     const correspondences: BoundedPreviewDetailEntry[] = [];
-    const budget = { bytes: 0, nodes: 0 }, job = new AbortController();
+    const budget: DetailBudget = { bytes: 0, nodes: 0, maxBytes: maxDetailBytes }, job = new AbortController();
     selectedJob = job;
     const activeSignal = AbortSignal.any([selectionSignal, job.signal]);
     let activeRevision: BoundedPreviewDiagnostic['revision'] = 'shared';

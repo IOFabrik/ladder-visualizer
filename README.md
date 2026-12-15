@@ -229,7 +229,9 @@ projects. `resolve(id)` loads that file or indexed entry from the same capture.
 An entry outside the Git subjects supplies neutral context without change records.
 
 The [bounded comparison contract](docs/document-comparison.md#bounded-preview-comparisons)
-documents ownership, unavailable evidence, and resource limits. The named
+documents ownership, unavailable evidence, and resource limits. Callers with
+larger verified captures can set `resourceLimits.maxSourceBytes` per file,
+`maxRevisionBytes` for the inventory and `maxDetailBytes` across both sides of a selection. The named
 `inspectVerifiedPreviewPair` export in the [public example](examples/exploded-preview.ts)
 accepts verified sources directly. It does not call `openExplodedPreview` first.
 Original bytes and signed inventories remain the caller's separate immutable

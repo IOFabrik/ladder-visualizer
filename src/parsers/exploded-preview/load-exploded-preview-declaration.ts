@@ -35,7 +35,6 @@ export interface ExplodedPreviewDeclarationResult {
 }
 export type LoadExplodedPreviewDeclarationOptions = PreviewOperationOptions;
 
-const maxDeclarationBytes = 8 * 1024 * 1024;
 const maxExpandedElements = 16_384;
 function boundedExpansion(model: object, sourceElements: readonly PlcSourceElement[]): boolean {
   const dimensionsFit = (dimensions: readonly number[]) => {
@@ -153,6 +152,7 @@ export async function loadExplodedPreviewDeclaration(
     return result;
   }
   const operation = createPreviewOperation(options);
+  const maxDeclarationBytes = operation.limits.maxSelectedBytes;
   let selectedSource: Pick<ExplodedPreviewDeclarationResult, 'sourceElements' | 'sourceElementPath' | 'sourceIndexComplete'> | undefined;
   try {
     operation.checkFileCount(source.entries.length);
@@ -163,7 +163,7 @@ export async function loadExplodedPreviewDeclaration(
     let bytes: Uint8Array;
     if (declaration.inline) {
       if (!ownerName || declaration.kind === 'dataType' || !source.readXmlDeclaration) throw new Error('Selected declaration projection unavailable');
-      bytes = await operation.wait(() => source.readXmlDeclaration!(entry.supplierPath, declaration.kind as 'tag' | 'localTag' | 'parameter', declaration.name, maxDeclarationBytes), sourcePath);
+      bytes = await operation.wait(() => source.readXmlDeclaration!(entry.supplierPath, declaration.kind as 'tag' | 'localTag' | 'parameter', declaration.name, Math.min(maxDeclarationBytes, operation.limits.maxSourceBytes)), sourcePath);
       if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxDeclarationBytes) throw new Error('Invalid selected declaration projection length');
       operation.chargeBytes(bytes.length, sourcePath);
     } else {

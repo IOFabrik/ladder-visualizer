@@ -88,7 +88,9 @@ Configuration value bodies remain excluded and require separate original-file
 inspection.
 
 All loaders accept the existing operation timeout, byte, node, depth, and
-cancellation budgets. Declaration and property responses are limited to 8 MiB.
+cancellation budgets. Declaration and property responses default to 8 MiB.
+`resourceLimits.maxSelectedBytes` changes the per-response limit. The operation's
+overall `maxSourceBytes` limit still applies.
 Selected declarations also reject arrays with more than 16,384 elements in one
 expansion or models that require more than 100,000 visited objects. Oversized
 results retain selected exported headers and the physical original path, but do

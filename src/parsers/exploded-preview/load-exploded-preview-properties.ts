@@ -33,7 +33,6 @@ export interface ExplodedPreviewPropertyResult {
 }
 export type LoadExplodedPreviewPropertiesOptions = PreviewOperationOptions;
 
-const maxPropertyBytes = 8 * 1024 * 1024;
 const object = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
 const children = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#') && !name.startsWith('?'));
 const roots: Record<ExplodedPreviewPropertyKind, string> = { controller: 'RSLogix5000Content', program: 'Program', aoi: 'AddOnInstructionDefinition', task: 'Task', module: 'Module' };
@@ -140,12 +139,13 @@ export async function loadExplodedPreviewProperties(
     return result;
   }
   const operation = createPreviewOperation(options);
+  const maxPropertyBytes = operation.limits.maxSelectedBytes;
   try {
     operation.checkFileCount(source.entries.length);
     const inventory = indexPreviewEntries(source.entries, operation);
     const file = inventory.entries.find(file => file.path === sourcePath);
     if (!file || !source.readXmlProperties) throw new Error('Property projection unavailable');
-    const bytes = await operation.wait(() => source.readXmlProperties!(file.supplierPath, entry.kind, maxPropertyBytes), sourcePath);
+    const bytes = await operation.wait(() => source.readXmlProperties!(file.supplierPath, entry.kind, Math.min(maxPropertyBytes, operation.limits.maxSourceBytes)), sourcePath);
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxPropertyBytes) throw new Error('Invalid property projection length');
     operation.chargeBytes(bytes.length, sourcePath);
     const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal: true }).decode(bytes), sourcePath);

@@ -471,6 +471,48 @@ describe('on-demand exploded preview routines', () => {
     expect(reads.map(({ path }) => path)).toEqual([aoiSt, aoiSidecar]);
   });
 
+  it('uses the next non-comment token to distinguish ST calls from references', async () => {
+    const text = 'JSR /* skip */ (* skip *) (NotATag,0,Count); Count := Status.Ready /* tail */';
+    const { source } = syntheticPreview({ [stSidecar]: text });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), st);
+    expect(result.references.map(reference => reference.operand)).toEqual(['Count', 'Status.Ready']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it.each([
+    ['dense tokens', () => 'x:=x+1;'.repeat(333_334)],
+    ['unique references', () => Array.from({ length: 100_001 }, (_, i) => 'X' + i).join('+')],
+    ['wide calls', () => 'JSR(' + '1,'.repeat(100_001) + 'Count);'],
+    ['deep nesting', () => '('.repeat(65) + 'Count' + ')'.repeat(65)],
+  ] as const)('bounds %s on a single ST line and keeps other routines available', async (_, text) => {
+    const { source } = syntheticPreview({ [stSidecar]: text() });
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(source, index, st, { comparisonSource: true });
+    expect(result.routine).toBeUndefined();
+    expect(result.comparisonDocument).toBeUndefined();
+    expect(result.references).toEqual([]);
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'PREVIEW_EXPRESSION_LIMIT_EXCEEDED', path: stSidecar }));
+    expect((await loadExplodedPreviewRoutine(source, index, ladder)).routine?.type).toBe('RLL');
+  });
+
+  it('bounds cumulative ladder tokens across rungs before building comparison models', async () => {
+    const first = rung('XIC(Count)'.repeat(12_500) + 'OTE(Count);');
+    const second = '<Rung Type="N"><Text>' + 'XIC(Count)'.repeat(12_500) + 'OTE(Count);</Text></Rung>';
+    const { source } = syntheticPreview({ [ladder]: routine('Logic', 'RLL', '<RLLContent>' + first + second + '</RLLContent>') });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), ladder, { comparisonSource: true });
+    expect(result.routine).toBeUndefined();
+    expect(result.comparisonDocument).toBeUndefined();
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'PREVIEW_EXPRESSION_LIMIT_EXCEEDED', path: ladder }));
+  });
+
+  it('keeps expression work independent of the remaining XML allowance', async () => {
+    const { source } = syntheticPreview({ [stSidecar]: 'Count:=Count+1;'.repeat(100) });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), st,
+      { comparisonSource: true, resourceLimits: { maxXmlNodes: 20 } });
+    expect(result.routine?.type).toBe('ST');
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('skips C-style block comments when resolving Structured Text references', async () => {
     const text = '/* This is a sample.\r\n   MissingComment */\r\nCount := Count + 1;';
     const { source } = syntheticPreview({ [stSidecar]: text });

@@ -66,6 +66,105 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('checks the complete inventory per revision before indexing and freezes the chosen limits', async () => {
+    const make = (size: number) => {
+      const fixture = source();
+      const used = fixture.input.entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+      const input = { ...fixture.input, entries: [...fixture.input.entries, { path: 'unrelated.bin', sizeBytes: size - used }] };
+      return { ...fixture, input };
+    };
+    const exact = make(150_000_000), over = make(150_000_001);
+    const resourceLimits = { maxSourceBytes: 150_000_000 };
+    const pending = api.prepareBoundedPreviewComparison({ identity: 'inventory', previous: present(exact.input),
+      current: present(over.input), files: [], resourceLimits });
+    resourceLimits.maxSourceBytes = 0;
+    const review = await pending;
+    expect(review.previous.state).toBe('present');
+    expect(review.current).toMatchObject({ state: 'unavailable', diagnostics: [{ code: 'PREVIEW_CAPTURE_LIMIT_EXCEEDED' }] });
+    expect(over.reads).toEqual([]);
+    expect(over.headers).toEqual([]);
+    review.dispose();
+    const defaults = await prepare({ state: 'absent' }, present(exact.input), []);
+    expect(defaults.current.state).toBe('unavailable');
+    defaults.dispose();
+  });
+
+  it.each([-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects invalid comparison byte limits before reading (%s)', async value => {
+    const fixture = source();
+    const input = { identity: 'invalid', previous: present(fixture.input), current: present(fixture.input), files: [] };
+    await expect(api.prepareBoundedPreviewComparison({ ...input, resourceLimits: { maxSourceBytes: value } })).rejects.toThrow();
+    await expect(api.prepareBoundedPreviewComparison({ ...input, maxRevisionBytes: value })).rejects.toThrow();
+    await expect(api.prepareBoundedPreviewComparison({ ...input, maxDetailBytes: value })).rejects.toThrow();
+    expect(fixture.reads).toEqual([]);
+    expect(fixture.headers).toEqual([]);
+  });
+
+  it('reserves room for companion files without increasing the individual file limit', async () => {
+    const group = (fileBytes: number, companionBytes: number) => {
+      const fixture = source();
+      const inventory = fixture.input.entries;
+      const used = inventory.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+      return present({ ...fixture.input, entries: [...inventory, { path: 'body.bin', sizeBytes: fileBytes },
+        { path: 'companion.bin', sizeBytes: companionBytes - used }] });
+    };
+    const limits = { resourceLimits: { maxSourceBytes: 150_000_000 }, maxRevisionBytes: 300_000_000 };
+    for (const [fileBytes, companionBytes] of [[150_000_001, 149_999_999], [150_000_000, 150_000_001]]) {
+      const review = await api.prepareBoundedPreviewComparison({ identity: 'per-file', files: [], ...limits,
+        previous: group(150_000_000, 150_000_000), current: group(fileBytes, companionBytes) });
+      expect(review.previous.state).toBe('present');
+      expect(review.current.state).toBe('unavailable');
+      review.dispose();
+    }
+  });
+
+  it('charges both sides of one selected detail without consuming the next detail allowance', async () => {
+    const left = source(), right = source({ [timerPath]: timer(501) });
+    const input = { identity: 'selected', previous: present(left.input), current: present(right.input), files: [file()] };
+    const bytes = encode(timer(500)).length + encode(timer(501)).length;
+    const exact = await api.prepareBoundedPreviewComparison({ ...input, maxDetailBytes: bytes });
+    expect(exact.subjects[0].state).toBe('changed');
+    expect((await exact.resolve(exact.subjects[0].id)).state).toBe('changed');
+    exact.dispose();
+    const limited = await api.prepareBoundedPreviewComparison({ ...input, maxDetailBytes: bytes - 1 });
+    expect(limited.subjects[0].state).toBe('unavailable');
+    expect(limited.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'SOURCE_BYTE_LIMIT_EXCEEDED', revision: 'current' }));
+    const controller = limited.current.items.find(item => item.kind === 'controller')!;
+    expect((await limited.resolve(controller.id)).state).toBe('context');
+    limited.dispose();
+  });
+
+  it('offers the selected byte allowance to inline declaration and property adapters', async () => {
+    const owner = '<Program Name="P"><Parameters><Parameter Name="A" DataType="DINT" Usage="Input"/></Parameters><Routines/></Program>';
+    const { input } = source({ [programPath]: owner });
+    const limits = new Map<string, number>();
+    const current = present({ ...input,
+      async readXmlProperties(path, kind, maxBytes) {
+        limits.set(kind, maxBytes);
+        return input.readXmlProperties!(path, kind, maxBytes);
+      },
+      async readXmlDeclaration(path, kind, name, maxBytes) {
+        limits.set(kind, maxBytes);
+        return input.readXmlDeclaration!(path, kind, name, maxBytes);
+      },
+    });
+    const review = await api.prepareBoundedPreviewComparison({ identity: 'projections', previous: { state: 'absent' }, current,
+      files: [file(programPath, 'added')], resourceLimits: { maxSourceBytes: 150_000_000 }, maxDetailBytes: 300_000_000 });
+    expect(review.subjects[0].state).toBe('changed');
+    expect(limits.get('program')).toBe(150_000_000);
+    expect(limits.get('parameter')).toBe(150_000_000);
+    review.dispose();
+  });
+
+  it('passes the larger budget through selected declaration parsing on each side', async () => {
+    const padding = '<!--' + 'x'.repeat(10 * 1024 * 1024) + '-->';
+    const side = (value: number) => present(source({ [timerPath]: timer(value) + padding }).input);
+    const review = await api.prepareBoundedPreviewComparison({ identity: 'large-tag', previous: side(500), current: side(501),
+      files: [file()], resourceLimits: { maxSourceBytes: 150_000_000 }, maxDetailBytes: 300_000_000 });
+    expect(review.subjects[0].state).toBe('changed');
+    expect((await review.resolve(review.subjects[0].id)).entries[0].changes).toContainEqual(expect.objectContaining({ property: 'data' }));
+    review.dispose();
+  });
+
   it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
     const path = `${root}/${root}.xml`;
     const original = source().files[path];

@@ -10,7 +10,12 @@ import { readXml, type DecodedXml } from '../l5x/read-xml';
 export interface PreviewResourceLimits extends ParserResourceLimits {
   /** Includes the manifest; the pinned corpus needs at most 262 observed files. */
   maxFiles: number;
+  /** Maximum bytes for one selected declaration, datatype or property response. */
+  maxSelectedBytes?: number;
 }
+export const DEFAULT_PREVIEW_RESOURCE_LIMITS: Readonly<Required<PreviewResourceLimits>> = {
+  ...DEFAULT_PARSER_RESOURCE_LIMITS, maxFiles: 2048, maxSelectedBytes: 8 * 1024 * 1024,
+};
 export interface PreviewOperationOptions extends ParseOptions {
   resourceLimits?: Partial<PreviewResourceLimits>;
   readConcurrency?: number;
@@ -29,7 +34,7 @@ export function previewNodeLimitMessage(limit: number, remaining?: number): stri
 
 /** One revision's work budget. Its owner disposes it after capture, verification and assembly. */
 export class PreviewOperation {
-  readonly limits: Readonly<PreviewResourceLimits>;
+  readonly limits: Readonly<Required<PreviewResourceLimits>>;
   readonly options: Readonly<ParseOptions>;
   readonly readConcurrency: number;
   private counts = { files: 0, bytes: 0, xmlNodes: 0 };
@@ -43,7 +48,7 @@ export class PreviewOperation {
 
   constructor(options?: PreviewOperationOptions) {
     this.stopped = new Promise(resolve => { this.release = resolve; });
-    this.limits = Object.freeze({ ...DEFAULT_PARSER_RESOURCE_LIMITS, maxFiles: 2048, ...options?.resourceLimits });
+    this.limits = Object.freeze({ ...DEFAULT_PREVIEW_RESOURCE_LIMITS, ...options?.resourceLimits });
     this.readConcurrency = options?.readConcurrency ?? 4;
     this.options = Object.freeze(withParseDeadline({ ...options, resourceLimits: this.limits })!);
     if (Object.values(this.limits).some(value => !Number.isSafeInteger(value) || value < 0)
