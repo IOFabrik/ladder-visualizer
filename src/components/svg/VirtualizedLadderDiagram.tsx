@@ -143,7 +143,7 @@ export function VirtualizedLadderDiagram({
 
   return (
     <div ref={container} className={`ladder-diagram-container ${className}`}
-      style={{ background: theme.bgPrimary, fontFamily: ...style }}
+      style={{ background: theme.bgPrimary, fontFamily: 'var(--lv-font-family)', ...style }}
       onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
       {rungs.length === 0 ? <p style={{ color: theme.textMuted }}>No rungs to display</p> : (
         <div style={{ position: 'relative', width, height: totalHeight }}>
