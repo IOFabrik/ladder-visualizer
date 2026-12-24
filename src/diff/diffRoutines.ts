@@ -1,10 +1,11 @@
+import { logicKey, sameLogic } from '../names';
 import type { NormalizedRoutine, NormalizedRung, STLine } from '../types';
 import type { CorrespondenceIssue, RoutineDiff, RungDiff } from './types';
 import { diffFBD, type FBDDirectSources } from './diffFBD';
 import { diffProperties, matchEntities } from './matching';
 import { alignSequence, exactSequenceAnchors, logicEditCost, logicTokens, minimumEditCost } from './sequence-alignment';
 
-const ROUTINE_PROPS: readonly (keyof NormalizedRoutine)[] = ['description', 'type'];
+const ROUTINE_PROPS: readonly (keyof NormalizedRoutine)[] = ['name', 'description', 'type'];
 const RUNG_PROPS: readonly (keyof NormalizedRung)[] = ['comment', 'type'];
 type RungAlignment = NonNullable<RoutineDiff['rungAlignment']>;
 
@@ -33,7 +34,7 @@ export function diffRoutineHeader(
 ): RoutineDiff {
   const propertyChanges = oldRoutine && newRoutine ? diffProperties(oldRoutine, newRoutine, properties) : [];
   return {
-    name: (oldRoutine ?? newRoutine)!.name,
+    name: (newRoutine ?? oldRoutine)!.name,
     kind: oldRoutine ? newRoutine ? 'modified' : 'removed' : 'added',
     routineType: (newRoutine ?? oldRoutine)!.type,
     ...(propertyChanges.length ? { propertyChanges } : {}),
@@ -71,7 +72,7 @@ export function diffRoutineBody(
   const body = {
     ...(rungAlignment ? { rungAlignment } : {}),
     ...(rungDiffs?.length ? { rungDiffs } : {}),
-    ...(either('ST') && stDiff.oldText !== stDiff.newText ? { stDiff } : {}),
+    ...(either('ST') && !sameLogic(stDiff.oldText, stDiff.newText) ? { stDiff } : {}),
     ...(fbdDiff?.hasChanges ? { fbdDiff } : {}),
   };
   return { ...body, complete, changed: Boolean(body.rungDiffs || body.stDiff || body.fbdDiff) };
@@ -84,13 +85,14 @@ function alignRungs(
   oldRungs: NormalizedRung[],
   newRungs: NormalizedRung[],
 ): RungAlignment {
-  const key = (rung: NormalizedRung) => JSON.stringify([rung.raw, rung.comment, rung.type]);
-  const oldKeys = oldRungs.map(key), newKeys = newRungs.map(key);
+  const oldLogic = oldRungs.map(rung => logicKey(rung.raw)), newLogic = newRungs.map(rung => logicKey(rung.raw));
+  const oldKeys = oldRungs.map((rung, index) => JSON.stringify([oldLogic[index], rung.comment, rung.type]));
+  const newKeys = newRungs.map((rung, index) => JSON.stringify([newLogic[index], rung.comment, rung.type]));
   const newKeySet = new Set(newKeys);
   // Metadata-only edits at the same logic positions need no sequence search.
   // Keep exact anchors when an unchanged full rung moved to another position.
-  if (oldRungs.length === newRungs.length && oldRungs.every((rung, index) =>
-    rung.raw === newRungs[index].raw && (oldKeys[index] === newKeys[index] || !newKeySet.has(oldKeys[index])))) {
+  if (oldRungs.length === newRungs.length && oldLogic.every((logic, index) =>
+    logic === newLogic[index] && (oldKeys[index] === newKeys[index] || !newKeySet.has(oldKeys[index])))) {
     return oldRungs.map((oldRung, index) => ({ oldRung, newRung: newRungs[index] }));
   }
   const anchors = oldKeys.some(key => newKeySet.has(key)) ? exactSequenceAnchors(oldKeys, newKeys) : [];
@@ -98,8 +100,8 @@ function alignRungs(
   let oldCursor = 0, newCursor = 0;
   const span = (oldEnd: number, newEnd: number) => {
     const oldStart = oldCursor, newStart = newCursor;
-    const oldTokens = oldRungs.slice(oldCursor, oldEnd).map(rung => logicTokens(rung.raw));
-    const newTokens = newRungs.slice(newCursor, newEnd).map(rung => logicTokens(rung.raw));
+    const oldTokens = oldLogic.slice(oldCursor, oldEnd).map(logicTokens);
+    const newTokens = newLogic.slice(newCursor, newEnd).map(logicTokens);
     const editCost = (i: number, j: number) => oldRungs[i].number - i !== newRungs[j].number - j
       ? Infinity : logicEditCost(oldTokens[i - oldStart], newTokens[j - newStart]);
     for (const pair of alignSequence(oldStart, oldEnd, newStart, newEnd, editCost, minimumEditCost)) {
@@ -130,8 +132,7 @@ function diffRungs(alignment: RungAlignment): RungDiff[] {
       });
       continue;
     }
-    // Compare rung raw text (the canonical representation of the logic)
-    const rawChanged = oldItem.raw !== newItem.raw;
+    const rawChanged = !sameLogic(oldItem.raw, newItem.raw);
     const propertyChanges = diffProperties(oldItem, newItem, RUNG_PROPS);
 
     if (rawChanged || propertyChanges.length > 0) {

@@ -111,7 +111,7 @@ function alignWithin(
 }
 
 /** Myers is fast for ordinary edits; cap its trace and retain the bounded-memory fallback. */
-export function exactSequenceAnchors(oldKeys: string[], newKeys: string[]): Array<{ oldIndex: number; newIndex: number }> {
+export function exactSequenceAnchors(oldKeys: readonly string[], newKeys: readonly string[]): Array<{ oldIndex: number; newIndex: number }> {
   // Matching every shared occurrence reaches the multiset upper bound. Equal
   // multiplicities and increasing ordinal pairs make that complete chain forced.
   const positions = new Map<string, number[]>();

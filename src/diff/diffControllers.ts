@@ -5,7 +5,7 @@
  * every change at each domain level (tasks, programs, parameters, routines, rungs, tags,
  * data types, AOIs, modules).
  *
- * Entities match by name within their owner, rungs by their content. The order of the
+ * Entities match by name within their owner, in any letter case, rungs by their content. The order of the
  * programs in a task, the members of a data type and the parameters of an AOI is significant.
  */
 
@@ -15,6 +15,7 @@ import type {
   NormalizedTag, NormalizedTask,
 } from '../types';
 import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, L5XDiff, PropertyChange, RoutineDiff } from './types';
+import { assignmentAgrees, nameKey } from '../names';
 import { diffRoutines } from './diffRoutines';
 import { matchEntities, diffProperties, valuesEqual } from './matching';
 
@@ -74,11 +75,11 @@ export function diffEntity<Kind extends keyof Entities>(
 /** Compare the order of the names in both lists. Order requires unique case-insensitive identities. */
 export function declarationOrder(oldItems: readonly { name: string }[], newItems: readonly { name: string }[], property: string) {
   const oldNames = oldItems.map(item => item.name), newNames = newItems.map(item => item.name);
-  const oldKeys = new Set(oldNames), newKeys = new Set(newNames);
-  if (oldNames.some(name => !name) || newNames.some(name => !name)
-    || new Set(oldNames.map(name => name.toUpperCase())).size !== oldNames.length
-    || new Set(newNames.map(name => name.toUpperCase())).size !== newNames.length
-    || valuesEqual(oldNames.filter(name => newKeys.has(name)), newNames.filter(name => oldKeys.has(name)))) return [];
+  if ([...oldNames, ...newNames].some(name => !name)) return [];
+  const before = oldNames.map(nameKey), after = newNames.map(nameKey);
+  const oldKeys = new Set(before), newKeys = new Set(after);
+  if (oldKeys.size !== before.length || newKeys.size !== after.length
+    || valuesEqual(before.filter(key => newKeys.has(key)), after.filter(key => oldKeys.has(key)))) return [];
   return [{ property, oldValue: oldNames, newValue: newNames }];
 }
 
@@ -189,7 +190,7 @@ function diffCollection<Item extends CorrespondenceIssue['oldItems'][number], De
   return [
     ...added.map(item => ({ name: item.name, kind: 'added' as const, ...describe(undefined, item, item.name) })),
     ...removed.map(item => ({ name: item.name, kind: 'removed' as const, ...describe(item, undefined, item.name) })),
-    ...matched.map(({ oldItem, newItem }) => ({ name: oldItem.name, kind: 'modified' as const, ...describe(oldItem, newItem, oldItem.name) }))
+    ...matched.map(({ oldItem, newItem }) => ({ name: newItem.name, kind: 'modified' as const, ...describe(oldItem, newItem, newItem.name) }))
       .filter(diff => Object.values(diff).some(value => Array.isArray(value) && value.length > 0)),
   ];
 }
@@ -217,21 +218,7 @@ export function taskOwnsProgramDeclaration(
   programs: readonly Pick<NormalizedProgram, 'name'>[],
   tasks: readonly { readonly name: string; readonly scheduledProgramNames: readonly string[] }[],
 ): boolean {
-  if (!program.executingTaskName || programs.filter((item) => item.name === program.name).length !== 1) {
-    return false;
-  }
   const identities = [program.name, program.executingTaskName, ...programs.map(item => item.name),
     ...tasks.flatMap(task => [task.name, ...task.scheduledProgramNames])];
-  if (identities.some(name => typeof name !== 'string' || name.length === 0)) return false;
-  const programIdentity = program.name.toLowerCase(), taskIdentity = program.executingTaskName.toLowerCase();
-  if (programs.filter(item => item.name.toLowerCase() === programIdentity).length !== 1
-    || tasks.filter(task => task.name.toLowerCase() === taskIdentity).length !== 1
-    || tasks.reduce((count, task) => count + task.scheduledProgramNames
-      .filter(name => name.toLowerCase() === programIdentity).length, 0) !== 1) {
-    return false;
-  }
-  const references = tasks.flatMap((task) => task.scheduledProgramNames
-    .filter((name) => name === program.name).map(() => task));
-  return references.length === 1 && references[0].name === program.executingTaskName &&
-    tasks.filter((task) => task.name === program.executingTaskName).length === 1;
+  return identities.every(name => typeof name === 'string' && name.length > 0) && assignmentAgrees(program, programs, tasks);
 }
