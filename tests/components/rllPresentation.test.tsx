@@ -50,6 +50,12 @@ describe('RLL presentation across layout and rendering', () => {
     }
   });
 
+  it('puts no question mark on a contact or coil whose operand a version leaves unresolved', () => {
+    const source = boundRung('XIC(StartPB)OTE(Run);', { softwareRevision: '38.00', processorType: '1756-L85E' });
+    expect(source.instructions[0].binding?.status).toBe('partial');
+    expect(renderToStaticMarkup(<VirtualizedLadderDiagram rungs={[source]} />)).not.toContain('data-rll-diagnostic');
+  });
+
   it('uses the same verified rows and measured box width in ordinary and comparison SVG', () => {
     const instruction = bound('ADD', ['SourceOne', 'SourceTwo', 'Destination']);
     const binding = getInstructionBinding(instruction);
