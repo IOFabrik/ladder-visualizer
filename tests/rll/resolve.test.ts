@@ -29,12 +29,14 @@ describe('strict contextual RLL resolution', () => {
     ['XIC', 'contact', 'input'], ['XIO', 'contact', 'input'],
     ['OTE', 'coil', 'output'], ['OTL', 'coil', 'output'], ['OTU', 'coil', 'output'],
   ])('gives %s its symbol in every version, without operand details that were not reviewed', (mnemonic, symbolType, category) => {
-    for (const context of [undefined, { softwareRevision: '17.00' }, { ...v34, softwareRevision: '35.00' }, { ...v34, processorType: 'Unknown' }, v34, v38]) {
+    for (const [context, status] of [
+      [undefined, 'unavailable'], [{ softwareRevision: '17.00' }, 'unavailable'], [{ ...v34, softwareRevision: '35.00' }, 'unavailable'],
+      [{ ...v34, processorType: 'Unknown' }, 'unavailable'], [v34, 'resolved'], [v38, 'partial'],
+    ] as const) {
       const binding = resolveRLLInstruction(call(mnemonic, ['Motor.Ready']), context);
       expect(binding.presentation).toMatchObject({ symbolType, category, rows: [{ value: 'Motor.Ready' }] });
-      const reviewed = context === v34 || context === v38;
-      expect(binding.status).toBe(reviewed ? 'resolved' : 'unavailable');
-      expect(binding.operands[0].operandId !== undefined).toBe(reviewed);
+      expect(binding.status).toBe(status);
+      expect(binding.operands[0].operandId !== undefined).toBe(status === 'resolved');
       expect(resolveRLLInstruction(call(mnemonic, []), context).presentation.symbolType).toBe('box');
     }
   });
