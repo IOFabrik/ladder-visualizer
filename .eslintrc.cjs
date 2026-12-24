@@ -17,4 +17,10 @@ module.exports = {
     '@typescript-eslint/explicit-function-return-type': 'off',
     '@typescript-eslint/no-explicit-any': 'warn',
   },
+  overrides: [{
+    // Comparison works on parsed documents. How they are drawn must not change its result.
+    files: ['src/diff/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['layout', 'components'].flatMap(name =>
+      ['..', '../..'].flatMap(root => [`${root}/${name}`, `${root}/${name}/*`])) }] },
+  }],
 };

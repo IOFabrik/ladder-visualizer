@@ -2,12 +2,12 @@ import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it, vi } from 'vitest';
 import * as parsers from '../../src/parsers';
 import { diffDocuments } from '../../src/diff/diffDocuments';
-import { compareRoutineSources, indexRoutineSources } from '../../src/diff/compareRoutineSources';
+import { compareRoutineSources } from '../../src/diff/compareRoutineSources';
+import { documentIndex } from '../../src/source-elements';
 import type { PlcResource } from '../../src/types';
 
 type Language = 'RLL' | 'ST' | 'FBD';
 type Boundary = 'body' | 'leaf' | 'reset' | 'foreign-body-reset-leaf';
-const owner = { kind: 'program' as const, name: 'P' };
 function source(type: Language, changed: boolean, boundary: Boundary, description?: string) {
   const bodyNamespace = boundary === 'body' || boundary === 'foreign-body-reset-leaf' ? ' xmlns="urn:foreign"' : '';
   const leafNamespace = boundary === 'leaf' ? ' xmlns="urn:foreign"' : boundary === 'foreign-body-reset-leaf' ? ' xmlns=""' : '';
@@ -23,7 +23,7 @@ function parsed(text: string) {
   return { document, resource };
 }
 const compare = (previous: ReturnType<typeof parsed>, current: ReturnType<typeof parsed>) => compareRoutineSources(
-  indexRoutineSources(previous.document), indexRoutineSources(current.document), previous.resource, current.resource, owner,
+  documentIndex(previous.document), documentIndex(current.document), previous.resource, current.resource,
 );
 
 describe('native routine body namespace evidence', () => {

@@ -9,7 +9,8 @@ import { completeAOIParameters } from '../parsers/exploded-preview/selected-owne
 import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources, type ParserResourceLimits } from '../parsers/resource-guards';
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
-import { compareRoutineSources, indexRoutineSources } from './compareRoutineSources';
+import { documentIndex } from '../source-elements';
+import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
 import { declarationOrder, diffControllerInfo, diffDataTypes, taskOwnsProgramDeclaration } from './diffControllers';
 import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, GitPreviewFileChange, PropertyChange, RoutineDiff } from './types';
@@ -330,9 +331,7 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
     const beforeDoc = before?.comparisonDocument, afterDoc = after?.comparisonDocument;
     const oldResource = beforeDoc?.resources.find((resource): resource is Extract<PlcResource, { kind: 'routine' }> => resource.kind === 'routine');
     const newResource = afterDoc?.resources.find((resource): resource is Extract<PlcResource, { kind: 'routine' }> => resource.kind === 'routine');
-    const selection = current?.item.selection.type === 'routine' ? current.item.selection : previous?.item.selection.type === 'routine' ? previous.item.selection : undefined;
-    const owner = { kind: selection?.owner.kind ?? 'program' as const, name: selection?.owner.name ?? '' };
-    const compared = compareRoutineSources(beforeDoc && indexRoutineSources(beforeDoc), afterDoc && indexRoutineSources(afterDoc), oldResource, newResource, owner);
+    const compared = compareRoutineSources(beforeDoc && documentIndex(beforeDoc), afterDoc && documentIndex(afterDoc), oldResource, newResource);
     let routineDiff = compared.diff;
     const sidecars = [...before?.structuredTextSources ?? [], ...after?.structuredTextSources ?? []];
     if (sidecars.length && routineDiff) {
