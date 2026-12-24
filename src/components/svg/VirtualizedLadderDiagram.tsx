@@ -8,7 +8,7 @@ const SCROLL_STEP = 150;
 const NO_RUNGS: NormalizedRung[] = [];
 
 /** Scroll a rung that is wider than the diagram, by dragging it or with a button at each hidden end. */
-function useHorizontalScroll(overflows: boolean, width: number) {
+function useHorizontalScroll(overflows: boolean, width: number, visibleWidth: number) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; left: number }>();
   const [hidden, setHidden] = useState({ left: false, right: false });
@@ -19,7 +19,7 @@ function useHorizontalScroll(overflows: boolean, width: number) {
     const right = element.scrollLeft < element.scrollWidth - element.clientWidth - 5;
     setHidden(previous => previous.left === left && previous.right === right ? previous : { left, right });
   }, []);
-  useEffect(update, [update, overflows, width]);
+  useEffect(update, [update, width, visibleWidth]);
   return {
     hidden,
     scrollBy: (left: number) => ref.current?.scrollBy({ left, behavior: 'smooth' }),
@@ -55,7 +55,7 @@ const RungRow = memo(function RungRow({ rung, index, top, layout, availableWidth
   const label = Number.isFinite(rung.number) ? rung.number : index;
   const { width, height } = layout;
   const overflows = width > availableWidth;
-  const scroll = useHorizontalScroll(overflows, availableWidth);
+  const scroll = useHorizontalScroll(overflows, width, availableWidth);
   return (
     <div className="rung" data-rung-index={index}
       style={{ top, height, background: index % 2 === 0 ? theme.rowEvenBg : theme.rowOddBg }}>
