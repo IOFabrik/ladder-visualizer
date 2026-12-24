@@ -221,7 +221,8 @@ npm run test:run -- --maxWorkers=2 --testTimeout=20000
 ```
 
 For browser tests, install Chromium with `npx playwright install chromium`,
-then run `npm run test:visual`.
+then run `npm run test:visual`. On Linux, the tests also need version 2.1.5 of the
+Liberation fonts, because the stored pictures use them.
 
 ## License
 
