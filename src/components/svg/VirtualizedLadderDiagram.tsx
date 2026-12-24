@@ -15,7 +15,6 @@ import {
   RAIL_VISUAL_WIDTH,
   RUNG_NUMBER_WIDTH,
   SYMBOL_WIDTH,
-  calculateMinDiagramWidth,
   getInstructionBinding,
   calculateRungLayoutComplete,
   calculateRungLayouts,
@@ -375,6 +374,8 @@ function ScrollableRungRow({
   const [dragStartX, setDragStartX] = useState(0);
   const [dragStartScrollLeft, setDragStartScrollLeft] = useState(0);
 
+  // Programmatic rungs can lack a usable number.
+  const rungLabel = Number.isFinite(rung.number) ? rung.number : rungIndex;
   const contentWidth = layout.contentWidth;
   const availableWidth = containerWidth;
   const needsScroll = contentWidth > availableWidth;
@@ -479,10 +480,10 @@ function ScrollableRungRow({
           zIndex: 2,
         }}
       >
-        {onRungSelect ? <button type="button" aria-label={`Select rung ${rungIndex}`}
+        {onRungSelect ? <button type="button" aria-label={`Select rung ${rungLabel}`}
           onClick={() => onRungSelect(rung, rungIndex)}
           style={{ width: '100%', height: '100%', padding: 0, border: 0, background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}
-        >{rungIndex}</button> : rungIndex}
+        >{rungLabel}</button> : rungLabel}
       </div>
 
       {/* Scrollable content area */}
@@ -761,12 +762,10 @@ export function VirtualizedLadderDiagram({
   // Use container width for layout calculations (not inflated by content)
   const displayWidth = widthProp || containerWidth;
 
-  // Calculate layouts using the max of display width and content width for proper positioning
-  const rungLayouts = useMemo(() => calculateRungLayouts(
-    rungs,
-    Math.max(displayWidth, calculateMinDiagramWidth(rungs, instructionContext)),
-    instructionContext,
-  ), [rungs, displayWidth, instructionContext]);
+  const rungLayouts = useMemo(
+    () => calculateRungLayouts(rungs, displayWidth, instructionContext),
+    [rungs, displayWidth, instructionContext],
+  );
   const totalHeight = useMemo(() => {
     if (rungLayouts.length === 0) return MIN_RUNG_HEIGHT;
     const lastLayout = rungLayouts[rungLayouts.length - 1];

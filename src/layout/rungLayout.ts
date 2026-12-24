@@ -142,7 +142,7 @@ export function calculateRungCommentLayout(
   };
 }
 
-function isOperation(instruction: Instruction, instructionContext?: InstructionContext): boolean {
+export function isOperation(instruction: Instruction, instructionContext?: InstructionContext): boolean {
   const category = getInstructionPresentation(instruction, instructionContext).category;
   return category !== 'input' && category !== 'compare';
 }
@@ -276,19 +276,18 @@ export function calculateElementDimensions(
   return calculateInstructionDimensions(element, instructionContext);
 }
 
+/**
+ * Split a rung before its final run of operations, which is drawn against the right rail.
+ * An operation followed by a condition stays in place, because position is execution order.
+ */
+export function splitTrailingOperations<T>(items: T[], isOperationItem: (item: T) => boolean): { conditions: T[]; operations: T[] } {
+  let start = items.length;
+  while (start > 0 && isOperationItem(items[start - 1])) start -= 1;
+  return { conditions: items.slice(0, start), operations: items.slice(start) };
+}
+
 function separateElements(elements: RungElement[], instructionContext?: InstructionContext): ElementPartition {
-  const conditions: RungElement[] = [];
-  const operations: RungElement[] = [];
-
-  for (const element of elements) {
-    if (elementIsOperation(element, instructionContext)) {
-      operations.push(element);
-    } else {
-      conditions.push(element);
-    }
-  }
-
-  return { conditions, operations };
+  return splitTrailingOperations(elements, (element) => elementIsOperation(element, instructionContext));
 }
 
 function calculateTotalWidth(elements: RungElement[], instructionContext?: InstructionContext): number {
@@ -586,13 +585,13 @@ export function calculateMinDiagramWidth(
   return RUNG_NUMBER_WIDTH + 2 * RAIL_VISUAL_WIDTH + maxContentWidth;
 }
 
+/** Lay out rungs that share a diagram. A rung wider than the diagram is measured at its own width. */
 export function calculateRungLayouts(
   rungs: NormalizedRung[],
   diagramWidth: number,
   instructionContext?: InstructionContext,
 ): RungLayout[] {
   const leftRailX = RUNG_NUMBER_WIDTH + RAIL_VISUAL_WIDTH;
-  const rightRailX = diagramWidth - RAIL_VISUAL_WIDTH;
   const layouts: RungLayout[] = [];
   let currentOffset = 0;
 
@@ -606,7 +605,7 @@ export function calculateRungLayouts(
       index,
       currentOffset,
       leftRailX,
-      rightRailX,
+      Math.max(diagramWidth, contentWidth) - RAIL_VISUAL_WIDTH,
       instructionContext,
     );
     layouts.push({ height: rungLayout.height, offset: currentOffset, contentWidth });

@@ -49,6 +49,18 @@ describe('Studio 5000 renumbering', () => {
       .toEqual([['added', undefined, '2'], ['unchanged', '2', '3']]);
   });
 
+  it('lists rung changes in routine order when old and new numbers interleave', () => {
+    const old = Array.from({ length: 10 }, (_, i) => `XIC(I${i})OTE(O${i});`);
+    const next = [...Array.from({ length: 5 }, (_, i) => `XIC(N${i})OTE(P${i});`), ...old];
+    next[8] = 'XIC(I3)OTE(Changed);';
+    next.splice(12, 1);
+    const { rungDiffs } = diffControllers(controller(old), controller(next)).programs[0].routineDiffs[0];
+    expect(rungDiffs!.map(rung => [rung.kind, rung.oldRung?.number, rung.newRung?.number])).toEqual([
+      ...Array.from({ length: 5 }, (_, i) => ['added', undefined, i]),
+      ['modified', 3, 8], ['removed', 7, undefined],
+    ]);
+  });
+
   const logic = ['XIC(A)OTE(B);', 'JSR(Group,0);', 'XIC(C)OTE(D);'];
   it.each([0, 1, 2])('aligns insertion and deletion at rung %i', (index) => {
     const next = [...logic];

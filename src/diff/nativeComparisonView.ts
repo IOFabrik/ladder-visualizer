@@ -1,10 +1,10 @@
-import type { NormalizedController, PlcDocument, PlcResource, PlcSourceElement } from '../types';
+import type { NormalizedController, PlcDocument, PlcResource } from '../types';
+import { groupBy } from './matching';
 import { groupedAttribute } from '../parsers/exploded-preview/v2/shared/read-root-attributes';
 
 /** Namespace evidence is local to this captured document; missing or repeated headers prove nothing. */
 export function sourceNamespaces(document: PlcDocument) {
-  const headers = new Map<string, PlcSourceElement[]>();
-  for (const header of document.sourceElements ?? []) headers.set(header.sourcePath, [...(headers.get(header.sourcePath) ?? []), header]);
+  const headers = groupBy(document.sourceElements ?? [], item => item.sourcePath);
   const header = (path: string | undefined) => {
     const matches = path === undefined ? undefined : headers.get(path);
     return matches?.length === 1 ? matches[0] : undefined;
@@ -24,8 +24,7 @@ export function sourceNamespaces(document: PlcDocument) {
     }
     return false;
   };
-  const byId = new Map<string, PlcResource[]>();
-  for (const resource of document.resources) byId.set(resource.id, [...(byId.get(resource.id) ?? []), resource]);
+  const byId = groupBy(document.resources, resource => resource.id);
   const resourceForeign = (resource: PlcResource) => {
     const visited = new Set<PlcResource>();
     let current: PlcResource | undefined = resource;
@@ -43,8 +42,7 @@ export function sourceNamespaces(document: PlcDocument) {
 /** Feed the existing engine native declarations while retaining the complete original objects. */
 export function nativeComparisonView(document: PlcDocument, controller: NormalizedController,
   namespaces: ReturnType<typeof sourceNamespaces>, originals: Map<object, object>): NormalizedController {
-  const resources = new Map<object, PlcResource[]>();
-  for (const resource of document.resources) resources.set(resource.data, [...(resources.get(resource.data) ?? []), resource]);
+  const resources = groupBy<object, PlcResource>(document.resources, resource => resource.data);
   const pathOf = (value: object) => {
     const candidates = resources.get(value);
     return candidates?.length === 1 ? candidates[0].sourcePath : undefined;

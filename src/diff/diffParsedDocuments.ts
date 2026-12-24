@@ -3,7 +3,7 @@ import { encodedDataAttributeLookup } from '../parsers/l5x/l5x-encoded-data';
 import type { NormalizedController, NormalizedRoutine, NormalizedProgram, NormalizedAOI, PlcDocument } from '../types';
 import { diffControllers, diffRoutines } from './diffControllers';
 import type { ChangeKind, L5XDiff, RoutineDiff } from './types';
-import { compareRoutineSources, type RoutineResource } from './compareRoutineSources';
+import { compareRoutineSources, indexRoutineSources, type RoutineResource, type RoutineSources } from './compareRoutineSources';
 import { matchByKey } from './matching';
 import { nativeComparisonView, sourceNamespaces } from './nativeComparisonView';
 
@@ -102,11 +102,11 @@ export function diffParsedDocuments(
       const body = path.match(/^(.*\/Routine\[\d+\]\/(?:RLL|ST)Content)\[\d+\](?:\/|$)/);
       if (body) textBodies.add(body[1]);
     }
+    const protectedFragments = document.fragments.filter(fragment => fragment.reason === 'protected');
     for (const resource of document.resources) {
       if (resource.kind !== 'routine') continue;
       const routine = resource.data;
-      const protectedBody = document.fragments.some(fragment =>
-        fragment.reason === 'protected' && fragment.path.startsWith(`${resource.sourcePath}/`));
+      const protectedBody = protectedFragments.some(fragment => fragment.path.startsWith(`${resource.sourcePath}/`));
       if (protectedBody || !['RLL', 'ST', 'FBD'].includes(routine.type) ||
         (['RLL', 'ST'].includes(routine.type) && !textBodies.has(`${resource.sourcePath}/${routine.type}Content`)) ||
         (routine.type === 'ST' && routine.stContent === undefined) ||
@@ -144,6 +144,7 @@ export function diffParsedDocuments(
   const newDocument = newRevision.state === 'present' ? newRevision.parseResult.data : undefined;
   const typed = oldController && newController ? diffControllers(oldController, newController) : undefined;
   if (typed) {
+    const oldSources = oldDocument && indexRoutineSources(oldDocument), newSources = newDocument && indexRoutineSources(newDocument);
     typed.controllerInfo.changes = typed.controllerInfo.changes.map(change => ({ ...change,
       oldValue: oldRevision.state === 'absent' ? undefined : change.oldValue,
       newValue: newRevision.state === 'absent' ? undefined : change.newValue }));
@@ -168,13 +169,13 @@ export function diffParsedDocuments(
         ...matched.matched,
       ];
     };
-    const sourceResource = (document: PlcDocument | undefined, owner: NormalizedProgram | NormalizedAOI | undefined,
+    const sourceResource = (sources: RoutineSources | undefined, owner: NormalizedProgram | NormalizedAOI | undefined,
       routine: NormalizedRoutine | undefined, kind: 'program' | 'aoi'): RoutineResource | undefined => {
-      if (!document || !owner || !routine) return undefined;
-      const owners = document.resources.filter(item => item.kind === kind && item.data === original(owner));
+      if (!sources || !owner || !routine) return undefined;
+      const owners = (sources.resourcesByData.get(original(owner)) ?? []).filter(item => item.kind === kind);
       if (owners.length !== 1) return undefined;
-      const resources = document.resources.filter((item): item is RoutineResource =>
-        item.kind === 'routine' && item.data === routine && item.ownerId === owners[0].id);
+      const resources = (sources.resourcesByData.get(routine) ?? []).filter((item): item is RoutineResource =>
+        item.kind === 'routine' && item.ownerId === owners[0].id);
       return resources.length === 1 ? resources[0] : undefined;
     };
     const unavailableLimit = (revision: 'previous' | 'current', resource: RoutineResource | undefined,
@@ -192,8 +193,8 @@ export function diffParsedDocuments(
         const name = (pair.newItem ?? pair.oldItem)!.name;
         const change = pair.oldItem ? pair.newItem ? 'modified' : 'removed' : 'added';
         if (hasOpaqueCounterpart('Routine', name, change, kind, owner.name)) continue;
-        const oldResource = sourceResource(oldDocument, previous, pair.oldItem, kind);
-        const newResource = sourceResource(newDocument, current, pair.newItem, kind);
+        const oldResource = sourceResource(oldSources, previous, pair.oldItem, kind);
+        const newResource = sourceResource(newSources, current, pair.newItem, kind);
         let diff: RoutineDiff | undefined;
         if ((pair.oldItem && !oldResource) || (pair.newItem && !newResource)) {
           // A missing wrapper is unknown ownership, never a proven absent implementation.
@@ -201,14 +202,14 @@ export function diffParsedDocuments(
           if (pair.oldItem && !oldResource) unavailableLimit('previous', oldResource, name, 'Routine source ownership is unavailable.');
           if (pair.newItem && !newResource) unavailableLimit('current', newResource, name, 'Routine source ownership is unavailable.');
         } else {
-          const compared = compareRoutineSources(oldDocument, newDocument, oldResource, newResource, owner);
+          const compared = compareRoutineSources(oldSources, newSources, oldResource, newResource, owner);
           diff = compared.diff;
           if (!compared.available) {
             const sides = [
-              [oldDocument, oldResource, 'previous'], [newDocument, newResource, 'current'],
+              [oldSources, oldResource, 'previous'], [newSources, newResource, 'current'],
             ] as const;
-            const failedSides = sides.filter(([document, resource]) => resource
-              && !compareRoutineSources(document, document, resource, resource, owner).available);
+            const failedSides = sides.filter(([sources, resource]) => resource
+              && !compareRoutineSources(sources, sources, resource, resource, owner).available);
             for (const [, resource, side] of failedSides)
               unavailableLimit(side, resource, name, compared.reason ?? 'Its source bodies cannot be paired.');
             // Valid individual revisions can still lack reliable cross-revision correspondence.

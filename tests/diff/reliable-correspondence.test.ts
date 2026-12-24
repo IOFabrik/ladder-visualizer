@@ -251,6 +251,26 @@ describe('ordered declarations with established identities', () => {
     expect(diffControllers(older, older).aois).toEqual([]);
   });
 
+  it('reports a reorder of the remaining names beside an added or removed one', () => {
+    const member = (name: string) => ({ name, dataType: 'DINT', dimension: 0 });
+    const parameter = (name: string) => ({ ...aoiParameter(1), name });
+    const orders = (before: string[], after: string[]) => {
+      const diff = diffControllers(
+        controller({ dataTypes: [dataType('Ordered', before.map(member))], aois: [aoi('Ordered', { parameters: before.map(parameter) })] }),
+        controller({ dataTypes: [dataType('Ordered', after.map(member))], aois: [aoi('Ordered', { parameters: after.map(parameter) })] }),
+      );
+      expect(diff.dataTypes[0].memberDiffs).toHaveLength(1);
+      expect(diff.aois[0].parameterDiffs).toHaveLength(1);
+      return [...diff.dataTypes[0].propertyChanges ?? [], ...diff.aois[0].propertyChanges ?? []];
+    };
+    for (const [before, after] of [[['A', 'B', 'C'], ['B', 'A', 'C', 'D']], [['A', 'B', 'C'], ['C', 'B']]]) {
+      expect(orders(before, after)).toEqual(['memberOrder', 'parameterOrder'].map(property => ({ property, oldValue: before, newValue: after })));
+    }
+    // Inserting or deleting between unchanged neighbours moves nothing.
+    expect(orders(['A', 'B'], ['A', 'N', 'B'])).toEqual([]);
+    expect(orders(['A', 'N', 'B'], ['A', 'B'])).toEqual([]);
+  });
+
   it('does not infer AOI order from case-variant duplicate parameter identities', () => {
     const parameters = [{ ...aoiParameter(1), name: 'Command' }, { ...aoiParameter(2), name: 'command' }];
     const older = controller({ aois: [aoi('Ordered', { parameters })] });

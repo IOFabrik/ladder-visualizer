@@ -82,6 +82,28 @@ describe('rungLayout', () => {
     expect(layout.hasBranches).toBe(false);
   });
 
+  it('keeps instructions in execution order and right-justifies only the final operations', () => {
+    const xic = (tag: string) => instruction('XIC', 'input', [tag]);
+    const ote = (tag: string) => instruction('OTE', 'output', [tag]);
+    const move = instruction('MOV', 'move', ['Source', 'Dest']);
+    const coils = branch([ote('C')], [ote('D')]);
+    const place = (elements: RungElement[]) => {
+      const [line] = calculateRungLayoutComplete(rung(0, elements), 0, 0, 34, 1200).lines;
+      const drawn = [...line.conditions, ...line.operations];
+      expect(drawn.map(item => item.type === 'branch' ? item.branchGroup : item.instruction)).toEqual(elements);
+      for (let index = 1; index < drawn.length; index += 1) {
+        const before = drawn[index - 1];
+        expect(drawn[index].position.x).toBeGreaterThanOrEqual(before.position.x + before.dimensions.width);
+      }
+      return [line.conditions.length, line.operations.length];
+    };
+    expect(place([xic('A'), move, xic('B'), ote('C')])).toEqual([3, 1]);
+    expect(place([xic('A'), coils, xic('B'), move, ote('E')])).toEqual([3, 2]);
+    expect(place([xic('A'), move, coils])).toEqual([1, 2]);
+    expect(place([move, xic('B')])).toEqual([2, 0]);
+    expect(place([move, ote('C')])).toEqual([0, 2]);
+  });
+
   it('preserves branch geometry in the extracted pure layout module', () => {
     const source = rung(1, [
       branch(
@@ -205,5 +227,18 @@ describe('rungLayout', () => {
     expect(layouts).toHaveLength(2);
     expect(layouts[1].offset).toBe(layouts[0].height);
     expect(layouts[1].contentWidth).toBeGreaterThanOrEqual(layouts[0].contentWidth);
+  });
+
+  it('measures each rung at the width it is drawn, whatever its neighbours need', () => {
+    const commented = { ...rung(0, [instruction('XIC', 'input', ['A'])]), comment: 'Check the guard before the drive starts. '.repeat(12) };
+    const wide = { ...rung(1, Array.from({ length: 12 }, (_, index) => instruction('XIC', 'input', [`VeryLongInputTagName${index}`]))), comment: commented.comment };
+    const drawn = calculateRungLayoutComplete(commented, 0, 0, 34, 396).height;
+
+    const layouts = calculateRungLayouts([commented, wide], 400);
+    expect(layouts[0].height).toBe(drawn);
+    expect(layouts[1].offset).toBe(drawn);
+    expect(layouts[1].contentWidth).toBeGreaterThan(400);
+    expect(layouts[1].height).toBe(calculateRungLayoutComplete(wide, 1, 0, 34, layouts[1].contentWidth - 4).height);
+    expect(calculateRungLayouts([commented], 400)[0].height).toBe(drawn);
   });
 });

@@ -2,7 +2,7 @@ import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it, vi } from 'vitest';
 import * as parsers from '../../src/parsers';
 import { diffDocuments } from '../../src/diff/diffDocuments';
-import { compareRoutineSources } from '../../src/diff/compareRoutineSources';
+import { compareRoutineSources, indexRoutineSources } from '../../src/diff/compareRoutineSources';
 import type { PlcResource } from '../../src/types';
 
 type Language = 'RLL' | 'ST' | 'FBD';
@@ -23,7 +23,7 @@ function parsed(text: string) {
   return { document, resource };
 }
 const compare = (previous: ReturnType<typeof parsed>, current: ReturnType<typeof parsed>) => compareRoutineSources(
-  previous.document, current.document, previous.resource, current.resource, owner,
+  indexRoutineSources(previous.document), indexRoutineSources(current.document), previous.resource, current.resource, owner,
 );
 
 describe('native routine body namespace evidence', () => {

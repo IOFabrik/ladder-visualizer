@@ -58,7 +58,7 @@ import type {
 
 import { diffFBD } from './diffFBD';
 import { diffTasks } from './diffTasks';
-import { alignSequence as alignRungSequence, exactSequenceAnchors as exactRungAnchors } from './sequence-alignment';
+import { alignSequence as alignRungSequence, exactSequenceAnchors as exactRungAnchors, logicEditCost, logicTokens } from './sequence-alignment';
 
 import { matchByKey, diffProperties, valuesEqual } from './matching';
 
@@ -75,14 +75,14 @@ function matchEntities<T extends CorrespondenceItem>(
   return result;
 }
 
-/** Order requires the same raw name set and unique case-insensitive identities. */
+/** Compare the order of the names in both lists. Order requires unique case-insensitive identities. */
 export function declarationOrder(oldItems: readonly { name: string }[], newItems: readonly { name: string }[], property: string) {
   const oldNames = oldItems.map(item => item.name), newNames = newItems.map(item => item.name);
-  const newKeys = new Set(newNames);
-  if (oldNames.length !== newNames.length || oldNames.some(name => !name) || newNames.some(name => !name)
+  const oldKeys = new Set(oldNames), newKeys = new Set(newNames);
+  if (oldNames.some(name => !name) || newNames.some(name => !name)
     || new Set(oldNames.map(name => name.toUpperCase())).size !== oldNames.length
     || new Set(newNames.map(name => name.toUpperCase())).size !== newNames.length
-    || oldNames.some(name => !newKeys.has(name)) || valuesEqual(oldNames, newNames)) return [];
+    || valuesEqual(oldNames.filter(name => newKeys.has(name)), newNames.filter(name => oldKeys.has(name)))) return [];
   return [{ property, oldValue: oldNames, newValue: newNames }];
 }
 
@@ -413,17 +413,10 @@ function alignRungs(
   let oldCursor = 0, newCursor = 0;
   const span = (oldEnd: number, newEnd: number) => {
     const oldStart = oldCursor, newStart = newCursor;
-    // Within an unanchored span, prefer a small logic edit over an unrelated insertion.
-    const tokens = (raw: string) => new Set(raw.match(/[\w.$:]+/g) ?? []);
-    const oldTokens = oldRungs.slice(oldCursor, oldEnd).map(rung => tokens(rung.raw));
-    const newTokens = newRungs.slice(newCursor, newEnd).map(rung => tokens(rung.raw));
-    const editCost = (i: number, j: number) => {
-      if (oldRungs[i].number - i !== newRungs[j].number - j)
-        return Infinity;
-      const oldSet = oldTokens[i - oldStart], newSet = newTokens[j - newStart];
-      const common = [...oldSet].filter(token => newSet.has(token)).length;
-      return Math.max(0.25, 1 - common / Math.max(1, oldSet.size, newSet.size));
-    };
+    const oldTokens = oldRungs.slice(oldCursor, oldEnd).map(rung => logicTokens(rung.raw));
+    const newTokens = newRungs.slice(newCursor, newEnd).map(rung => logicTokens(rung.raw));
+    const editCost = (i: number, j: number) => oldRungs[i].number - i !== newRungs[j].number - j
+      ? Infinity : logicEditCost(oldTokens[i - oldStart], newTokens[j - newStart]);
     for (const pair of alignRungSequence(oldStart, oldEnd, newStart, newEnd, editCost)) {
       pairs.push({ oldRung: pair.oldIndex === undefined ? undefined : oldRungs[pair.oldIndex],
         newRung: pair.newIndex === undefined ? undefined : newRungs[pair.newIndex] });
@@ -439,6 +432,7 @@ function alignRungs(
   return pairs;
 }
 
+/** Changes keep the alignment order. Old and new rung numbers cannot be sorted together. */
 function diffRungs(alignment: NonNullable<RoutineDiff['rungAlignment']>): RungDiff[] {
   const diffs: RungDiff[] = [];
   for (const { oldRung: oldItem, newRung: newItem } of alignment) {
@@ -469,9 +463,6 @@ function diffRungs(alignment: NonNullable<RoutineDiff['rungAlignment']>): RungDi
       });
     }
   }
-
-  // Sort by rung number for stable output
-  diffs.sort((a, b) => a.rungNumber - b.rungNumber);
 
   return diffs;
 }

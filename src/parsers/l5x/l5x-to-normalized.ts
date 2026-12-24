@@ -2119,7 +2119,7 @@ function normalizeSTContent(lines: L5XLine | L5XLine[] | undefined): STLine[] {
   const lineArray = ensureArray(lines);
   return lineArray.map((line) => ({
     number: parseInt(line['@_Number'], 0),
-    text: Array.isArray(line['#cdata']) ? line['#cdata'].join('') : line['#cdata'] ?? line['#text'] ?? '',
+    text: line['#cdata'] ?? line['#text'] ?? '',
   }));
 }
 

@@ -36,7 +36,35 @@ function freeze(value: unknown, seen = new WeakSet<object>()) {
   Object.freeze(value);
 }
 
+/** Count element reads of the document collections, independent of machine speed. */
+function countedReads(revision: ParsedDocumentRevision) {
+  if (revision.state !== 'present') throw new Error('Missing parsed revision');
+  let reads = 0;
+  const counted = <T extends object>(items: T[]) => new Proxy(items, { get(target, key, receiver) {
+    if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+    return Reflect.get(target, key, receiver);
+  } });
+  const document = revision.parseResult.data!;
+  const view = { ...document, resources: counted(document.resources), mappings: counted(document.mappings),
+    fragments: counted(document.fragments), sourceElements: counted(document.sourceElements!) };
+  return { revision: { ...revision, parseResult: { ...revision.parseResult, data: view } } as ParsedDocumentRevision, reads: () => reads };
+}
+
 describe('internal coverage-aware parsed-document comparison', () => {
+  it('reads a document in proportion to its size, not once per routine or row', () => {
+    const work = (routines: number) => {
+      const source = envelope(owner('program', Array.from({ length: routines }, (_, i) => {
+        const rows = Array.from({ length: 5 }, (_, row) => row);
+        return `<Routine Name="L${i}" Type="RLL"><RLLContent>${rows.map(row => `<Rung Number="${row}" Type="N"><Text>XIC(A${row})OTE(B${i});</Text></Rung>`).join('')}</RLLContent></Routine>`
+          + `<Routine Name="T${i}" Type="ST"><STContent>${rows.map(row => `<Line Number="${row}">A${row} := ${i};</Line>`).join('')}</STContent></Routine>`;
+      }).join('')));
+      const previous = countedReads(parsed(source)), current = countedReads(parsed(source));
+      expectNoTypedChanges(diffParsedDocuments(previous.revision, current.revision).typed);
+      return previous.reads() + current.reads();
+    };
+    expect(work(40) / work(10)).toBeLessThan(5);
+  });
+
   it('matches the one DayOfWeek rung, owning routine/program and coverage without parsing or mutating inputs', () => {
     const oldRevision = parsed(day('previous')), newRevision = parsed(day('current'));
     const snapshot = JSON.stringify([oldRevision, newRevision]);

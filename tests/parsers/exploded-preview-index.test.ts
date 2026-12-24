@@ -51,6 +51,28 @@ function fixtureSource(directory: string) {
 
 describe('verified exploded preview Organizer index', () => {
   it.each([
+    ['README.txt', 'UNSUPPORTED_PREVIEW_ROUTE'],
+    [`${root}/README.txt`, 'UNSUPPORTED_PREVIEW_ROUTE'],
+    [`${root}/FutureDirectory/X.xml`, 'UNSUPPORTED_PREVIEW_DIRECTORY'],
+  ])('keeps the project browsable beside the unsupported file %s', async (extra, code) => {
+    const files = { [`${root}/Tags/Speed.xml`]: '<Tag Name="Speed" DataType="DINT"/>' };
+    const expected = await api.indexExplodedPreview(recordingSource(files).source);
+    const { source, reads } = recordingSource({ ...files, [extra]: 'not PLC content' });
+    const index = await api.indexExplodedPreview(source);
+    expect(expected).toMatchObject({ available: true, diagnostics: [], declarations: [{ name: 'Speed' }] });
+    expect(index).toEqual({ ...expected, diagnostics: [expect.objectContaining({ code, path: extra })] });
+    expect(reads.map(read => read.path)).not.toContain(extra);
+  });
+
+  it('still rejects an inventory with an invalid size', async () => {
+    const { source } = recordingSource({ [`${root}/README.txt`]: 'text' });
+    source.entries.push({ path: `${root}/Tags/Speed.xml`, sizeBytes: -1 });
+    const index = await api.indexExplodedPreview(source);
+    expect(index).toMatchObject({ available: false, declarations: [] });
+    expect(index.diagnostics.map(issue => issue.code)).toContain('INVALID_PREVIEW_SIZE');
+  });
+
+  it.each([
     ['ICP', 'Local', '2'], ['ICP', 'remote_enbt', '13'], ['Compact', 'Local', '3'],
   ])('uses the %s chassis address under %s without changing the schema owner', async (type, parent, slot) => {
     const module = `${root}/Modules/Physical.xml`;

@@ -2,6 +2,7 @@ import type { NormalizedRoutine, PlcDocument, PlcResource, PlcSourceElement, Plc
 import type { CorrespondenceIssue, RoutineDiff, RoutineEditComparison } from './types';
 import { diffRoutines } from './diffControllers';
 import { diffFBD } from './diffFBD';
+import { groupBy } from './matching';
 import { sourceNamespaces } from './nativeComparisonView';
 
 export type RoutineResource = Extract<PlcResource, { kind: 'routine' }>;
@@ -44,19 +45,35 @@ function comparedBodyElement(header: PlcSourceElement, body: PlcSourceElement): 
   return names[1] === 'TextBox' && names[2] === 'Text' && textValues(names.slice(3), true);
 }
 
+/** Group a document once, so that each routine reads only its own rows. */
+export function indexRoutineSources(document: PlcDocument) {
+  const headers = document.sourceElements ?? [], namespaces = sourceNamespaces(document);
+  return {
+    recorded: document.sourceElements !== undefined,
+    resourceForeign: namespaces.resourceForeign,
+    foreignHeaders: headers.filter(header => namespaces.foreign(header.sourcePath)),
+    headers: groupBy(headers, header => header.sourcePath),
+    children: groupBy(headers, header => header.parentPath),
+    resources: groupBy(document.resources, item => item.sourcePath),
+    resourcesByData: groupBy<object, PlcResource>(document.resources, item => item.data),
+    fragments: groupBy(document.fragments, item => item.path),
+    lineMappings: groupBy(document.mappings.filter(item => /^stContent\.\d+\.text$/.test(item.field)), item => item.sourcePath),
+  };
+}
+export type RoutineSources = ReturnType<typeof indexRoutineSources>;
+
 /** Use recorded source ownership, never infer edit boundaries from flattened rung/line numbers. */
-function partition(document: PlcDocument | undefined, resource: RoutineResource | undefined): Partition {
+function partition(sources: RoutineSources | undefined, resource: RoutineResource | undefined): Partition {
   if (!resource) return { bodies: [], available: true };
-  const headers = document?.sourceElements;
-  if (!document || !headers || document.resources.filter(item => item.kind === 'routine'
-    && item.id === resource.id && item.sourcePath === resource.sourcePath && item.data === resource.data).length !== 1
-    || headers.filter(item => item.name === 'Routine' && item.sourcePath === resource.sourcePath).length !== 1) {
+  if (!sources?.recorded || sources.resources.get(resource.sourcePath)?.filter(item => item.kind === 'routine'
+    && item.id === resource.id && item.data === resource.data).length !== 1
+    || sources.headers.get(resource.sourcePath)?.filter(item => item.name === 'Routine').length !== 1) {
     return { bodies: [], available: false, reason: 'Routine source ownership is unavailable.' };
   }
   const routine = resource.data;
   const expected = routine.type === 'RLL' ? 'RLLContent' : routine.type === 'ST' ? 'STContent'
     : routine.type === 'FBD' ? 'FBDContent' : undefined;
-  const children = headers.filter(item => item.parentPath === resource.sourcePath && bodyNames.includes(item.name));
+  const children = (sources.children.get(resource.sourcePath) ?? []).filter(item => bodyNames.includes(item.name));
   const bodies: Body[] = children.map(item => ({ sourcePath: item.sourcePath,
     ...(Object.prototype.hasOwnProperty.call(item.attributes, 'OnlineEditType')
       ? { onlineEditType: item.attributes.OnlineEditType } : {}) }));
@@ -65,32 +82,30 @@ function partition(document: PlcDocument | undefined, resource: RoutineResource 
     || new Set(children.map(item => item.sourcePath)).size !== children.length) {
     return unavailable('The exported routine body is unavailable or unsupported.');
   }
-  const namespaces = sourceNamespaces(document);
-  if (namespaces.resourceForeign(resource) || headers.some(header =>
-    children.some(body => comparedBodyElement(header, body))
-      && namespaces.foreign(header.sourcePath))) {
+  if (sources.resourceForeign(resource) || sources.foreignHeaders.some(header =>
+    children.some(body => comparedBodyElement(header, body)))) {
     return unavailable('The routine body contains XML in a foreign namespace.');
   }
   if (routine.type === 'FBD') {
     if (children.length !== 1 || Object.prototype.hasOwnProperty.call(children[0].attributes, 'OnlineEditType') || !routine.fbd) {
       return unavailable('FBD edit bodies cannot be compared independently.');
     }
-    const fragments = document.fragments.filter(item => item.path === children[0].sourcePath);
-    if (fragments.length !== 1) return unavailable('Direct FBD source is unavailable.');
+    const fragments = sources.fragments.get(children[0].sourcePath);
+    if (fragments?.length !== 1) return unavailable('Direct FBD source is unavailable.');
     bodies[0].routine = routine;
     bodies[0].fragment = fragments[0].value;
     return { bodies, available: true };
   }
 
-  const descendants = (body: PlcSourceElement, name: string) => headers.filter(item =>
-    item.parentPath === body.sourcePath && item.name === name);
+  const rows = (body: PlcSourceElement, name: string) =>
+    (sources.children.get(body.sourcePath) ?? []).filter(item => item.name === name);
   if (routine.type === 'RLL') {
     const allRungs: NormalizedRoutine['rungs'] = [];
     for (const [index, body] of children.entries()) {
       const rungs: NormalizedRoutine['rungs'] = [];
-      for (const rung of descendants(body, 'Rung')) {
-        const matches = document.resources.filter((item): item is Extract<PlcResource, { kind: 'rung' }> =>
-          item.kind === 'rung' && item.ownerId === resource.id && item.sourcePath === rung.sourcePath);
+      for (const rung of rows(body, 'Rung')) {
+        const matches = (sources.resources.get(rung.sourcePath) ?? []).filter((item): item is Extract<PlcResource, { kind: 'rung' }> =>
+          item.kind === 'rung' && item.ownerId === resource.id);
         if (matches.length !== 1) return unavailable('A ladder edit body has incomplete rung ownership.');
         rungs.push(matches[0].data);
       }
@@ -104,10 +119,9 @@ function partition(document: PlcDocument | undefined, resource: RoutineResource 
     const allIndices: number[] = [];
     for (const [index, body] of children.entries()) {
       const lines: NonNullable<NormalizedRoutine['stContent']> = [];
-      for (const line of descendants(body, 'Line')) {
-        const mappings = document.mappings.filter(item => item.resourceId === resource.id
-          && /^stContent\.\d+\.text$/.test(item.field)
-          && [line.sourcePath + '/#cdata', line.sourcePath + '/#text'].includes(item.sourcePath));
+      for (const line of rows(body, 'Line')) {
+        const mappings = ['/#cdata', '/#text'].flatMap(leaf => sources.lineMappings.get(line.sourcePath + leaf) ?? [])
+          .filter(item => item.resourceId === resource.id);
         if (mappings.length !== 1) return unavailable('A Structured Text edit body has incomplete line mappings.');
         const lineIndex = Number(mappings[0].field.split('.')[1]), normalized = routine.stContent?.[lineIndex];
         if (!normalized || !Number.isSafeInteger(lineIndex)) return unavailable('A Structured Text edit body has incomplete line mappings.');
@@ -155,15 +169,10 @@ function bodyComparison(previous: Body | undefined, current: Body | undefined, o
 }
 
 /** Compare a routine's physical source bodies using the shared RLL/ST/FBD engines. */
-export function compareRoutineSources(previousDoc: PlcDocument | undefined, currentDoc: PlcDocument | undefined,
+export function compareRoutineSources(previousSources: RoutineSources | undefined, currentSources: RoutineSources | undefined,
   previous: RoutineResource | undefined, current: RoutineResource | undefined, owner: Owner): RoutineSourceComparison {
-  const old = partition(previousDoc, previous), next = partition(currentDoc, current);
-  const buckets = (items: Body[]) => {
-    const result = new Map<string, Body[]>();
-    for (const body of items) result.set(labelKey(body), [...(result.get(labelKey(body)) ?? []), body]);
-    return result;
-  };
-  const oldKeys = buckets(old.bodies), newKeys = buckets(next.bodies);
+  const old = partition(previousSources, previous), next = partition(currentSources, current);
+  const oldKeys = groupBy(old.bodies, labelKey), newKeys = groupBy(next.bodies, labelKey);
   const duplicates = [...oldKeys, ...newKeys].some(([, values]) => values.length !== 1);
   let available = old.available && next.available && !duplicates;
   const pairs: Array<{ previous?: Body; current?: Body; ambiguous: boolean }> = [];

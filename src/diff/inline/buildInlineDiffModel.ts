@@ -3,6 +3,7 @@ import type { NormalizedRung, RungElement, BranchGroup, Instruction } from '../.
 import { isBranchGroup } from '../../types';
 import { matchRungElements } from './matchRungElements';
 import { classifyInstructionChange, getInstructionRenderMetadata } from './classifyInstructionChange';
+import { alignSequence, logicEditCost, logicTokens } from '../sequence-alignment';
 import type {
   InlineDiffBranchLeg,
   InlineDiffBranchNode,
@@ -42,40 +43,9 @@ function buildInstructionNode(
   };
 }
 
-function buildBranchLeg(
-  branchElements: RungElement[],
-  id: string,
-  state: 'added' | 'removed',
-): InlineDiffBranchLeg {
-  const result = buildSingleSidedNodes(branchElements, id, state);
-
-  return {
-    id,
-    state,
-    nodes: result.nodes,
-    isEmpty: branchElements.length === 0,
-  };
-}
-
-function buildSingleSidedNodes(
-  elements: RungElement[],
-  parentPath: string,
-  state: 'added' | 'removed',
-): BuildNodeResult {
-  const nodes: InlineDiffNode[] = elements.map((element, index) => {
-    const id = `${parentPath}/seq:${index}`;
-    if (isBranchGroup(element)) {
-      return buildBranchNode(element, undefined, id, state);
-    }
-
-    return buildInstructionNode(element, id, state);
-  });
-
-  return {
-    nodes,
-    hasStructuralChanges: nodes.length > 0,
-    hasTextOnlyChanges: false,
-  };
+function buildSingleSidedNode(element: RungElement, id: string, state: 'added' | 'removed'): InlineDiffNode {
+  if (!isBranchGroup(element)) return buildInstructionNode(element, id, state);
+  return state === 'added' ? buildBranchNode(undefined, element, id) : buildBranchNode(element, undefined, id);
 }
 
 function deriveBranchState(legs: InlineDiffBranchLeg[]): InlineDiffState {
@@ -90,81 +60,50 @@ function deriveBranchState(legs: InlineDiffBranchLeg[]): InlineDiffState {
   return 'unchanged';
 }
 
+/** Pair legs by their logic, so that an inserted or deleted leg leaves its neighbours alone. */
+function alignLegs(oldLegs: RungElement[][], newLegs: RungElement[][]) {
+  const logic = (leg: RungElement[]): unknown[] => leg.map((element) =>
+    isBranchGroup(element) ? element.branches.map(logic) : [element.mnemonic, ...element.operands]);
+  const describe = (leg: RungElement[]) => {
+    const text = JSON.stringify(logic(leg));
+    return { text, tokens: logicTokens(text) };
+  };
+  const before = oldLegs.map(describe), after = newLegs.map(describe);
+  return alignSequence(0, before.length, 0, after.length, (i, j) =>
+    before[i].text === after[j].text ? 0 : logicEditCost(before[i].tokens, after[j].tokens));
+}
+
 function buildBranchNode(
   oldBranch: BranchGroup | undefined,
   newBranch: BranchGroup | undefined,
   id: string,
-  forcedState?: 'added' | 'removed',
 ): InlineDiffBranchNode {
-  if (!oldBranch && !newBranch) {
-    return {
-      kind: 'branch',
-      id,
-      state: 'unchanged',
-      legs: [],
-    };
-  }
-
-  if (forcedState === 'added' && newBranch) {
-    return {
-      kind: 'branch',
-      id,
-      state: 'added',
-      legs: newBranch.branches.map((leg, index) => buildBranchLeg(leg, `${id}/leg:${index}`, 'added')),
-    };
-  }
-
-  if (forcedState === 'removed' && oldBranch) {
-    return {
-      kind: 'branch',
-      id,
-      state: 'removed',
-      legs: oldBranch.branches.map((leg, index) => buildBranchLeg(leg, `${id}/leg:${index}`, 'removed')),
-    };
-  }
-
-  const safeOldBranch = oldBranch ?? { type: 'branch', branches: [] };
-  const safeNewBranch = newBranch ?? { type: 'branch', branches: [] };
-  const legCount = Math.max(safeOldBranch.branches.length, safeNewBranch.branches.length);
-  const legs: InlineDiffBranchLeg[] = [];
-
-  for (let index = 0; index < legCount; index += 1) {
-    const oldLeg = safeOldBranch.branches[index];
-    const newLeg = safeNewBranch.branches[index];
+  const oldLegs = oldBranch?.branches ?? [], newLegs = newBranch?.branches ?? [];
+  const legs = alignLegs(oldLegs, newLegs).map(({ oldIndex, newIndex }, index): InlineDiffBranchLeg => {
     const legId = `${id}/leg:${index}`;
-
-    if (oldLeg && newLeg) {
-      const result = buildNodes(oldLeg, newLeg, legId);
-      let state: InlineDiffState = 'unchanged';
-      if (result.hasStructuralChanges) {
-        state = 'replaced';
-      } else if (result.hasTextOnlyChanges) {
-        state = 'text-modified';
-      }
-
-      legs.push({
+    if (oldIndex !== undefined && newIndex !== undefined) {
+      const result = buildNodes(oldLegs[oldIndex], newLegs[newIndex], legId);
+      return {
         id: legId,
-        state,
+        state: result.hasStructuralChanges ? 'replaced' : result.hasTextOnlyChanges ? 'text-modified' : 'unchanged',
         nodes: result.nodes,
-        isEmpty: oldLeg.length === 0 && newLeg.length === 0,
-      });
-      continue;
+        isEmpty: oldLegs[oldIndex].length === 0 && newLegs[newIndex].length === 0,
+      };
     }
-
-    if (oldLeg) {
-      legs.push(buildBranchLeg(oldLeg, legId, 'removed'));
-      continue;
-    }
-
-    if (newLeg) {
-      legs.push(buildBranchLeg(newLeg, legId, 'added'));
-    }
-  }
+    const state = newIndex === undefined ? 'removed' : 'added';
+    const elements = newIndex === undefined ? oldLegs[oldIndex!] : newLegs[newIndex];
+    return {
+      id: legId,
+      state,
+      nodes: elements.map((element, position) => buildSingleSidedNode(element, `${legId}/seq:${position}`, state)),
+      isEmpty: elements.length === 0,
+    };
+  });
 
   return {
     kind: 'branch',
     id,
-    state: deriveBranchState(legs),
+    state: oldBranch && newBranch ? deriveBranchState(legs) : newBranch ? 'added' : 'removed',
     legs,
   };
 }
@@ -213,36 +152,16 @@ function buildNodes(
         hasTextOnlyChanges ||= node.state === 'text-modified';
         break;
       }
-      case 'added': {
-        const newElement = match.newElement as RungElement;
-        const node = isBranchGroup(newElement)
-          ? buildBranchNode(undefined, newElement, match.id, 'added')
-          : buildInstructionNode(newElement, match.id, 'added');
-        nodes.push(node);
-        hasStructuralChanges = true;
-        break;
-      }
+      case 'added':
       case 'removed': {
-        const oldElement = match.oldElement as RungElement;
-        const node = isBranchGroup(oldElement)
-          ? buildBranchNode(oldElement, undefined, match.id, 'removed')
-          : buildInstructionNode(oldElement, match.id, 'removed');
-        nodes.push(node);
+        nodes.push(buildSingleSidedNode((match.newElement ?? match.oldElement) as RungElement, match.id, match.kind));
         hasStructuralChanges = true;
         break;
       }
       case 'mismatch': {
-        const oldElement = match.oldElement as RungElement;
-        const newElement = match.newElement as RungElement;
         nodes.push(
-          isBranchGroup(oldElement)
-            ? buildBranchNode(oldElement, undefined, `${match.id}/old`, 'removed')
-            : buildInstructionNode(oldElement, `${match.id}/old`, 'removed'),
-        );
-        nodes.push(
-          isBranchGroup(newElement)
-            ? buildBranchNode(undefined, newElement, `${match.id}/new`, 'added')
-            : buildInstructionNode(newElement, `${match.id}/new`, 'added'),
+          buildSingleSidedNode(match.oldElement as RungElement, `${match.id}/old`, 'removed'),
+          buildSingleSidedNode(match.newElement as RungElement, `${match.id}/new`, 'added'),
         );
         hasStructuralChanges = true;
         break;
