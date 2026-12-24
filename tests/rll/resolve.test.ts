@@ -74,8 +74,6 @@ describe('source-qualified bindings', () => {
     expect(binding.operands[0]).toMatchObject({ raw: 'A', label: 'SourceA', span: { start: 4, end: 5 } });
     expect(Object.isFrozen(binding)).toBe(true);
     expect(Object.isFrozen(binding.definition?.signatures)).toBe(true);
-    expect(binding.provenance.some((p) => p.kind === 'installed-help')).toBe(true);
-    expect(binding.provenance.some((p) => p.kind === 'reviewed-annotation')).toBe(true);
     expect(binding.definition?.summary).toBeTruthy();
   });
 
@@ -95,7 +93,6 @@ describe('source-qualified bindings', () => {
       { sourceIndex: 1, label: 'Preset', value: '?', memberReference: 'TestTimer.PRE' },
       { sourceIndex: 2, label: 'Accum', value: '?', memberReference: 'TestTimer.ACC' },
     ]);
-    expect(binding.provenance.some((p) => p.kind === 'vendor-specification')).toBe(true);
   });
 
   it('leaves v38 TIMER_T pseudo-operand identities unresolved', () => {
@@ -119,7 +116,7 @@ describe('source-qualified bindings', () => {
     expect(string.operands[0].role).toBeUndefined();
     expect(string.operands[0].access).toBeUndefined();
     expect(string.definition?.signatures).toHaveLength(2);
-    expect(string.operands[0].provenance.some((p) => p.tableId === 'table-6')).toBe(true);
+    expect(string.operands[0].types).toEqual(['String type']);
     const numeric = resolveRLLInstruction(call('MOV', ['Number', 'Dest']), { ...v34, lookupOperandType: () => 'DINT' });
     expect(numeric.operands[0].role).toBe('input');
     expect(numeric.operands[0].access).toBe('read');

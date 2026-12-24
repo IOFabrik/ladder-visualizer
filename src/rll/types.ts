@@ -15,13 +15,9 @@ export interface RLLSourceInstruction {
 }
 
 export interface RLLProvenance {
-  kind: 'installed-help' | 'vendor-specification' | 'reviewed-annotation' | 'exported-aoi' | 'caller';
+  kind: 'exported-aoi' | 'caller';
   reference: string;
-  entryId?: string;
-  tableId?: string;
   field?: string;
-  sourcePath?: string;
-  sha256?: string;
 }
 
 export interface RLLOperandDefinition {
