@@ -182,10 +182,10 @@ function sourceObjectKeys(key: string, value: unknown): unknown {
  * Compare specific properties of two objects and return a list of changes.
  * Only the listed property names are compared.
  */
-export function diffProperties<T extends Record<string, unknown>>(
+export function diffProperties<T extends object>(
   oldObj: T,
   newObj: T,
-  properties: string[],
+  properties: readonly (keyof T & string)[],
 ): PropertyChange[] {
   const changes: PropertyChange[] = [];
 
