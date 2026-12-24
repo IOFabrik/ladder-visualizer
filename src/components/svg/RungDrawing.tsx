@@ -7,7 +7,6 @@ import type { LadderDiagramTheme } from '../../types';
 import { BoxSymbol } from './BoxSymbol';
 import { CoilSymbol } from './CoilSymbol';
 import { ContactSymbol } from './ContactSymbol';
-import { InstructionDiagnosticMarker } from './InstructionDiagnosticMarker';
 
 type Theme = Required<LadderDiagramTheme>;
 
@@ -66,9 +65,6 @@ function InstructionDrawing({ layout, theme }: { layout: InstructionLayout; them
           <Label layout={layout} x={width / 2} color={change?.line ?? theme.labelColor} theme={theme} />
           <Wire from={0} to={symbolStart} color={wire} />
           <Wire from={symbolStart + SYMBOL_WIDTH} to={width} color={wire} />
-          {/* The symbol says everything, also when this version has no reviewed operand details. */}
-          <InstructionDiagnosticMarker diagnostics={binding.diagnostics.filter(({ severity }) => severity === 'warning')} x={width - 3} y={-SYMBOL_HEIGHT / 2 - 8}
-            color={change?.line ?? theme.labelColor} />
           <g transform={`translate(${symbolStart} ${-SYMBOL_HEIGHT / 2})`}>
             <Symbol mnemonic={mnemonic} color={change?.line
               ?? (binding.presentation.symbolType === 'contact' ? theme.contactColor : theme.coilColor)} />
