@@ -25,17 +25,6 @@ import { parseController } from '../parse-controller';
 
 const fixturePath = join(__dirname, '../fixtures/l5x/fbd-level-control-v35.L5X');
 
-function fixtureBody(fixture: string, routineName: string): NormalizedFBDBody {
-  const result = parseController(
-    readFileSync(join(__dirname, `../fixtures/l5x/${fixture}`), 'utf8'),
-  );
-  const body = result.data?.programs[0]?.routines.find(
-    (routine) => routine.name === routineName,
-  )?.fbd;
-  if (!body) throw new Error(`expected normalized ${routineName} FBD body`);
-  return body;
-}
-
 function levelControlBody(): NormalizedFBDBody {
   const result = parseController(readFileSync(fixturePath, 'utf8'));
   expect(result).toMatchObject({ success: true, status: 'complete' });

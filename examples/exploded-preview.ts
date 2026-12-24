@@ -61,7 +61,7 @@ async function main(): Promise<void> {
     });
     changes.push({
       path, status, state: selected.state, diagnostics: selected.diagnostics,
-      rungs: selected.entries.flatMap(entry => entry.routineDiff?.rungDiffs ?? []).filter(rung => rung.kind !== 'unchanged')
+      rungs: selected.entries.flatMap(entry => entry.routineDiff?.rungDiffs ?? [])
         .map(rung => ({ kind: rung.kind, previous: rung.oldRung?.raw, current: rung.newRung?.raw })),
     });
   }
