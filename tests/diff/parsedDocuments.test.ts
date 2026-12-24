@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import * as publicApi from '../../src';
 import * as parsers from '../../src/parsers';
 import { diffParsedDocuments, type ParsedDocumentRevision } from '../../src/diff/diffParsedDocuments';
+import * as routines from '../../src/diff/diffRoutines';
+import { findSourceElement } from '../../src/source-elements';
 
 const read = (name: string) => readFileSync(new URL(`../fixtures/l5x/${name}.L5X`, import.meta.url), 'utf8');
 const day = (side: string) => readFileSync(new URL(`../fixtures/exploded-preview/day-of-week/${side}.L5X`, import.meta.url), 'utf8');
@@ -63,6 +65,28 @@ describe('internal coverage-aware parsed-document comparison', () => {
       return previous.reads() + current.reads();
     };
     expect(work(40) / work(10)).toBeLessThan(5);
+  });
+
+  it('compares each routine body once', () => {
+    const source = (value: string) => envelope(owner('program', routine('RLL', body('RLL').replace('NOP();', `XIC(${value})OTE(B);`))
+      + routine('ST', body('ST').replace('Value', value)).replace('Logic', 'Text')) + owner('aoi', routine('RLL', body('RLL'))));
+    const compare = vi.spyOn(routines, 'diffRoutineBody');
+    try {
+      expect(diffParsedDocuments(parsed(source('A')), parsed(source('B'))).typed?.programs[0].routineDiffs).toHaveLength(2);
+      expect(compare).toHaveBeenCalledTimes(3);
+    } finally { compare.mockRestore(); }
+  });
+
+  it('locates the source of many declarations without reading the document for each of them', () => {
+    const members = Array.from({ length: 200 }, (_, index) => `<Member Name="M${index}" DataType="DINT"/>`).join('');
+    const counted = countedReads(parsed(envelope(`<DataTypes><DataType Name="T"><Members>${members}</Members></DataType></DataTypes>`)));
+    if (counted.revision.state !== 'present') throw new Error('Missing parsed revision');
+    const document = counted.revision.parseResult.data!;
+    const type = document.resources.find(resource => resource.kind === 'dataType')!.data;
+    expect(findSourceElement(document, type.members[0])?.attributes.Name).toBe('M0');
+    const afterFirst = counted.reads();
+    for (const member of type.members) expect(findSourceElement(document, member)?.attributes.Name).toBe(member.name);
+    expect(counted.reads()).toBeLessThan(2 * afterFirst);
   });
 
   it('matches the one DayOfWeek rung, owning routine/program and coverage without parsing or mutating inputs', () => {

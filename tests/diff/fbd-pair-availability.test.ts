@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diffDocuments, parseDocumentString, prepareBoundedPreviewComparison } from '../../src';
-import { compareRoutineSources, indexRoutineSources } from '../../src/diff/compareRoutineSources';
+import { compareRoutineSources } from '../../src/diff/compareRoutineSources';
+import { documentIndex } from '../../src/source-elements';
 import { diffFBD } from '../../src/diff/diffFBD';
 import type { PlcResource } from '../../src/types';
 import { previewFiles, previewRoot, previewSource } from '../preview-source';
@@ -9,7 +10,6 @@ import { previewFiles, previewRoot, previewSource } from '../preview-source';
 const definition = '<AddOnInstructionDefinition Name="A"><Parameters><Parameter Name="In" DataType="BOOL" Usage="Input" Visible="true"/></Parameters></AddOnInstructionDefinition>';
 const routine = (current: boolean, header = false) => `<Routine Name="R" Type="FBD">${header ? '<Description>Changed header</Description>' : ''}<FBDContent SheetSize="A4" SheetOrientation="Landscape"><Sheet Number="1">${[0, 1].map(index => `<AddOnInstruction Name="A" ID="${index + (current ? 3 : 1)}" Operand="${current ? 'Y' : 'X'}${index}" X="80" Y="40"/>`).join('')}</Sheet></FBDContent></Routine>`;
 const controller = (current: boolean, header = false) => `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetType="Controller" TargetName="C"><Controller Name="C">${current ? '' : `<AddOnInstructionDefinitions>${definition}</AddOnInstructionDefinitions>`}<Programs><Program Name="P"><Routines>${routine(current, header)}</Routines></Program></Programs></Controller></RSLogix5000Content>`;
-const owner = { kind: 'program' as const, name: 'P' };
 function parsed(current: boolean) {
   const result = parseDocumentString(controller(current), 'l5x');
   expect(result.success).toBe(true);
@@ -32,9 +32,9 @@ describe('cross-revision FBD correspondence availability', () => {
     expect(direct.complete).toBe(false);
     expect(direct.sheets[0].elements).toHaveLength(4);
     expect(direct.sheets[0].elements.every(element => element.ambiguous && !(element.oldValue && element.newValue))).toBe(true);
-    const [before, after] = [previous, current].map(side => indexRoutineSources(side.document));
-    for (const [side, sources] of [[previous, before], [current, after]] as const) expect(compareRoutineSources(sources, sources, side.resource, side.resource, owner).available).toBe(true);
-    expect(compareRoutineSources(before, after, previous.resource, current.resource, owner).available).toBe(false);
+    const [before, after] = [previous, current].map(side => documentIndex(side.document));
+    for (const [side, sources] of [[previous, before], [current, after]] as const) expect(compareRoutineSources(sources, sources, side.resource, side.resource).available).toBe(true);
+    expect(compareRoutineSources(before, after, previous.resource, current.resource).available).toBe(false);
   });
 
   it.each([false, true].flatMap(reverse => [false, true].map(header => ({ reverse, header }))))('locates pair uncertainty on both routine paths and preserves supported headers: reverse=$reverse header=$header', ({ reverse, header }) => {

@@ -1,19 +1,20 @@
-import type { NormalizedRoutine, PlcDocument, PlcResource, PlcSourceElement, PlcVendorFragment } from '../types';
-import type { CorrespondenceIssue, RoutineDiff, RoutineEditComparison } from './types';
-import { diffRoutines } from './diffControllers';
+import type { NormalizedRoutine, PlcResource, PlcSourceElement, PlcVendorFragment } from '../types';
+import type { RoutineDiff, RoutineEditComparison } from './types';
+import { groupBy, type DocumentIndex } from '../source-elements';
+import { diffRoutineBody, diffRoutineHeader, withBody, withoutBody } from './diffRoutines';
 import { diffFBD } from './diffFBD';
-import { groupBy } from './matching';
-import { sourceNamespaces } from './nativeComparisonView';
 
 export type RoutineResource = Extract<PlcResource, { kind: 'routine' }>;
 export interface RoutineSourceComparison {
   diff?: RoutineDiff;
   available: boolean;
   reason?: string;
-  /** Includes unchanged and unavailable physical bodies independently of typed changes. */
+  /** The revisions that are unavailable on their own. Without them, only the pair could not be matched. */
+  failed?: Array<'previous' | 'current'>;
+  unpairedFBD?: boolean;
+  /** Every labelled or unavailable physical body, including unchanged bodies. */
   editComparisons?: RoutineEditComparison[];
 }
-type Owner = { kind: 'program' | 'aoi'; name: string };
 interface Body {
   sourcePath: string;
   onlineEditType?: string;
@@ -45,35 +46,18 @@ function comparedBodyElement(header: PlcSourceElement, body: PlcSourceElement): 
   return names[1] === 'TextBox' && names[2] === 'Text' && textValues(names.slice(3), true);
 }
 
-/** Group a document once, so that each routine reads only its own rows. */
-export function indexRoutineSources(document: PlcDocument) {
-  const headers = document.sourceElements ?? [], namespaces = sourceNamespaces(document);
-  return {
-    recorded: document.sourceElements !== undefined,
-    resourceForeign: namespaces.resourceForeign,
-    foreignHeaders: headers.filter(header => namespaces.foreign(header.sourcePath)),
-    headers: groupBy(headers, header => header.sourcePath),
-    children: groupBy(headers, header => header.parentPath),
-    resources: groupBy(document.resources, item => item.sourcePath),
-    resourcesByData: groupBy<object, PlcResource>(document.resources, item => item.data),
-    fragments: groupBy(document.fragments, item => item.path),
-    lineMappings: groupBy(document.mappings.filter(item => /^stContent\.\d+\.text$/.test(item.field)), item => item.sourcePath),
-  };
-}
-export type RoutineSources = ReturnType<typeof indexRoutineSources>;
-
 /** Use recorded source ownership, never infer edit boundaries from flattened rung/line numbers. */
-function partition(sources: RoutineSources | undefined, resource: RoutineResource | undefined): Partition {
+function partition(index: DocumentIndex | undefined, resource: RoutineResource | undefined): Partition {
   if (!resource) return { bodies: [], available: true };
-  if (!sources?.recorded || sources.resources.get(resource.sourcePath)?.filter(item => item.kind === 'routine'
+  if (!index?.recorded || index.resourcesByPath().get(resource.sourcePath)?.filter(item => item.kind === 'routine'
     && item.id === resource.id && item.data === resource.data).length !== 1
-    || sources.headers.get(resource.sourcePath)?.filter(item => item.name === 'Routine').length !== 1) {
+    || index.element(resource.sourcePath)?.name !== 'Routine') {
     return { bodies: [], available: false, reason: 'Routine source ownership is unavailable.' };
   }
   const routine = resource.data;
   const expected = routine.type === 'RLL' ? 'RLLContent' : routine.type === 'ST' ? 'STContent'
     : routine.type === 'FBD' ? 'FBDContent' : undefined;
-  const children = (sources.children.get(resource.sourcePath) ?? []).filter(item => bodyNames.includes(item.name));
+  const children = (index.childrenByPath().get(resource.sourcePath) ?? []).filter(item => bodyNames.includes(item.name));
   const bodies: Body[] = children.map(item => ({ sourcePath: item.sourcePath,
     ...(Object.prototype.hasOwnProperty.call(item.attributes, 'OnlineEditType')
       ? { onlineEditType: item.attributes.OnlineEditType } : {}) }));
@@ -82,7 +66,7 @@ function partition(sources: RoutineSources | undefined, resource: RoutineResourc
     || new Set(children.map(item => item.sourcePath)).size !== children.length) {
     return unavailable('The exported routine body is unavailable or unsupported.');
   }
-  if (sources.resourceForeign(resource) || sources.foreignHeaders.some(header =>
+  if (index.resourceForeign(resource) || index.foreignElements().some(header =>
     children.some(body => comparedBodyElement(header, body)))) {
     return unavailable('The routine body contains XML in a foreign namespace.');
   }
@@ -90,7 +74,7 @@ function partition(sources: RoutineSources | undefined, resource: RoutineResourc
     if (children.length !== 1 || Object.prototype.hasOwnProperty.call(children[0].attributes, 'OnlineEditType') || !routine.fbd) {
       return unavailable('FBD edit bodies cannot be compared independently.');
     }
-    const fragments = sources.fragments.get(children[0].sourcePath);
+    const fragments = index.fragmentsByPath().get(children[0].sourcePath);
     if (fragments?.length !== 1) return unavailable('Direct FBD source is unavailable.');
     bodies[0].routine = routine;
     bodies[0].fragment = fragments[0].value;
@@ -98,29 +82,29 @@ function partition(sources: RoutineSources | undefined, resource: RoutineResourc
   }
 
   const rows = (body: PlcSourceElement, name: string) =>
-    (sources.children.get(body.sourcePath) ?? []).filter(item => item.name === name);
+    (index.childrenByPath().get(body.sourcePath) ?? []).filter(item => item.name === name);
   if (routine.type === 'RLL') {
     const allRungs: NormalizedRoutine['rungs'] = [];
-    for (const [index, body] of children.entries()) {
+    for (const [position, body] of children.entries()) {
       const rungs: NormalizedRoutine['rungs'] = [];
       for (const rung of rows(body, 'Rung')) {
-        const matches = (sources.resources.get(rung.sourcePath) ?? []).filter((item): item is Extract<PlcResource, { kind: 'rung' }> =>
+        const matches = (index.resourcesByPath().get(rung.sourcePath) ?? []).filter((item): item is Extract<PlcResource, { kind: 'rung' }> =>
           item.kind === 'rung' && item.ownerId === resource.id);
         if (matches.length !== 1) return unavailable('A ladder edit body has incomplete rung ownership.');
         rungs.push(matches[0].data);
       }
       allRungs.push(...rungs);
-      bodies[index].routine = { ...routine, rungs };
+      bodies[position].routine = { ...routine, rungs };
     }
-    if (allRungs.length !== routine.rungs.length || allRungs.some((rung, index) => rung !== routine.rungs[index])) {
+    if (allRungs.length !== routine.rungs.length || allRungs.some((rung, position) => rung !== routine.rungs[position])) {
       return unavailable('A ladder edit body has incomplete rung ownership.');
     }
   } else {
     const allIndices: number[] = [];
-    for (const [index, body] of children.entries()) {
+    for (const [position, body] of children.entries()) {
       const lines: NonNullable<NormalizedRoutine['stContent']> = [];
       for (const line of rows(body, 'Line')) {
-        const mappings = ['/#cdata', '/#text'].flatMap(leaf => sources.lineMappings.get(line.sourcePath + leaf) ?? [])
+        const mappings = ['/#cdata', '/#text'].flatMap(leaf => index.lineMappingsByPath().get(line.sourcePath + leaf) ?? [])
           .filter(item => item.resourceId === resource.id);
         if (mappings.length !== 1) return unavailable('A Structured Text edit body has incomplete line mappings.');
         const lineIndex = Number(mappings[0].field.split('.')[1]), normalized = routine.stContent?.[lineIndex];
@@ -128,89 +112,52 @@ function partition(sources: RoutineSources | undefined, resource: RoutineResourc
         allIndices.push(lineIndex);
         lines.push(normalized);
       }
-      bodies[index].routine = { ...routine, stContent: lines };
+      bodies[position].routine = { ...routine, stContent: lines };
     }
-    if (allIndices.length !== routine.stContent?.length || allIndices.some((value, index) => value !== index)) {
+    if (allIndices.length !== routine.stContent?.length || allIndices.some((value, position) => value !== position)) {
       return unavailable('A Structured Text edit body has incomplete line mappings.');
     }
   }
   return { bodies, available: true };
 }
 
-function headerDiff(previous: RoutineResource | undefined, current: RoutineResource | undefined, owner: Owner) {
-  const view = (resource: RoutineResource | undefined) => resource ? [{ ...resource.data, rungs: [],
-    stContent: resource.data.type === 'ST' ? [] : undefined, fbd: undefined }] : [];
-  const result = diffRoutines(view(previous), view(current), [], owner)[0];
-  if (!result) return undefined;
-  return { name: result.name, kind: result.kind, routineType: result.routineType,
-    propertyChanges: result.propertyChanges, oldRoutine: previous?.data, newRoutine: current?.data };
+const hasRepeatedLabel = (bodies: Body[]) => new Set(bodies.map(labelKey)).size !== bodies.length;
+/** Whether one revision's bodies identify themselves, so that another revision could be compared with them. */
+function identifiable({ available, bodies }: Partition): boolean {
+  return available && !hasRepeatedLabel(bodies) && bodies.every(({ routine, fragment }) =>
+    !routine?.fbd || diffFBD(routine.fbd, routine.fbd, { previous: fragment, current: fragment }).complete);
 }
 
-function bodyComparison(previous: Body | undefined, current: Body | undefined, owner: Owner,
-  includeDescription = false): { available: boolean; diff?: RoutineDiff } {
-  const oldRoutine = previous?.routine, newRoutine = current?.routine;
-  if ((previous && !oldRoutine) || (current && !newRoutine)) return { available: false };
-  const view = (routine: NormalizedRoutine | undefined) => routine ? [includeDescription
-    ? routine : { ...routine, description: undefined }] : [];
-  const correspondence: CorrespondenceIssue[] = [];
-  let diff: RoutineDiff | undefined = diffRoutines(view(oldRoutine), view(newRoutine), correspondence, owner)[0];
-  if (correspondence.length) return { available: false };
-  if (oldRoutine?.fbd || newRoutine?.fbd) {
-    const fbd = diffFBD(oldRoutine?.fbd, newRoutine?.fbd, { previous: previous?.fragment, current: current?.fragment });
-    if (!fbd.complete) return { available: false };
-    if (diff) diff = { ...diff, fbdDiff: fbd.hasChanges ? fbd : undefined };
-    else if (fbd.hasChanges) diff = { name: (newRoutine ?? oldRoutine)!.name,
-      kind: oldRoutine ? newRoutine ? 'modified' : 'removed' : 'added',
-      routineType: (newRoutine ?? oldRoutine)!.type, fbdDiff: fbd };
-    if (diff?.kind === 'modified' && !diff.propertyChanges?.length && !diff.rungDiffs?.length
-      && !diff.stDiff && !diff.fbdDiff?.hasChanges) diff = undefined;
-  }
-  return { available: true, diff: diff && { ...diff, oldRoutine, newRoutine } };
-}
-
-/** Compare a routine's physical source bodies using the shared RLL/ST/FBD engines. */
-export function compareRoutineSources(previousSources: RoutineSources | undefined, currentSources: RoutineSources | undefined,
-  previous: RoutineResource | undefined, current: RoutineResource | undefined, owner: Owner): RoutineSourceComparison {
-  const old = partition(previousSources, previous), next = partition(currentSources, current);
-  const oldKeys = groupBy(old.bodies, labelKey), newKeys = groupBy(next.bodies, labelKey);
-  const duplicates = [...oldKeys, ...newKeys].some(([, values]) => values.length !== 1);
-  let available = old.available && next.available && !duplicates;
-  const pairs: Array<{ previous?: Body; current?: Body; ambiguous: boolean }> = [];
-  const used = new Set<Body>();
-  for (const body of old.bodies) {
-    const ambiguous = (oldKeys.get(labelKey(body))?.length ?? 0) > 1 || (newKeys.get(labelKey(body))?.length ?? 0) > 1;
-    const counterpart = ambiguous ? undefined : newKeys.get(labelKey(body))?.[0];
-    if (counterpart) used.add(counterpart);
-    pairs.push({ previous: body, current: counterpart, ambiguous });
-  }
-  for (const body of next.bodies) if (!used.has(body)) pairs.push({ current: body,
-    ambiguous: (oldKeys.get(labelKey(body))?.length ?? 0) > 1 || (newKeys.get(labelKey(body))?.length ?? 0) > 1 });
-  const editComparisons = pairs.map<RoutineEditComparison>(pair => {
-    const compared = available && !pair.ambiguous ? bodyComparison(pair.previous, pair.current, owner) : { available: false };
-    if (!compared.available) available = false;
+/** Compare a routine's physical source bodies. */
+export function compareRoutineSources(previousIndex: DocumentIndex | undefined, currentIndex: DocumentIndex | undefined,
+  previous: RoutineResource | undefined, current: RoutineResource | undefined): RoutineSourceComparison {
+  if (!previous && !current) return { available: true };
+  const old = partition(previousIndex, previous), next = partition(currentIndex, current);
+  const header = diffRoutineHeader(previous?.data, current?.data);
+  const oldBodies = groupBy(old.bodies, labelKey), newBodies = groupBy(next.bodies, labelKey);
+  const repeated = hasRepeatedLabel(old.bodies) || hasRepeatedLabel(next.bodies);
+  // A repeated label pairs nothing. Each of its bodies stays separate.
+  const pairs: Array<{ previous?: Body; current?: Body }> = [...new Set([...oldBodies.keys(), ...newBodies.keys()])].flatMap(label => {
+    const before = oldBodies.get(label) ?? [], after = newBodies.get(label) ?? [];
+    return before.length > 1 || after.length > 1 ? [...before.map(body => ({ previous: body })), ...after.map(body => ({ current: body }))]
+      : [{ previous: before[0], current: after[0] }];
+  });
+  const compared = old.available && next.available && !repeated ? pairs.map(pair => diffRoutineBody(
+    pair.previous?.routine, pair.current?.routine, { previous: pair.previous?.fragment, current: pair.current?.fragment })) : undefined;
+  const available = compared?.every(body => body.complete) ?? false;
+  const editComparisons = pairs.map<RoutineEditComparison>((pair, position) => {
     const body = pair.current ?? pair.previous!;
+    // The routine's own header already reports a changed description.
+    const diff = available ? withBody(diffRoutineHeader(pair.previous?.routine, pair.current?.routine, ['type']), compared![position]) : undefined;
     return { ...(body.onlineEditType === undefined ? {} : { onlineEditType: body.onlineEditType }),
       ...(pair.previous ? { previousSourcePath: pair.previous.sourcePath, previous: pair.previous.routine } : {}),
       ...(pair.current ? { currentSourcePath: pair.current.sourcePath, current: pair.current.routine } : {}),
-      state: compared.available ? compared.diff ? 'changed' : 'unchanged' : 'unavailable', diff: compared.diff };
+      state: available ? diff ? 'changed' : 'unchanged' : 'unavailable', diff };
   });
-  const header = headerDiff(previous, current, owner);
-  if (!available) return { available: false,
-    reason: old.reason ?? next.reason ?? (duplicates ? 'Edit body labels do not establish unique counterparts.' : 'Routine body comparison is unavailable.'),
-    diff: header && { ...header, bodyComparison: 'unavailable' },
-    ...(editComparisons.length ? { editComparisons } : {}) };
-  const variants = old.bodies.length > 1 || next.bodies.length > 1
-    || [...old.bodies, ...next.bodies].some(body => body.onlineEditType !== undefined);
-  if (!variants) {
-    const compared = bodyComparison(old.bodies[0], next.bodies[0], owner, true);
-    return { available: true, diff: compared.diff && { ...compared.diff, oldRoutine: previous?.data, newRoutine: current?.data },
-      ...(editComparisons.length ? { editComparisons } : {}) };
-  }
+  if (!available) return { available, editComparisons, diff: withoutBody(header), unpairedFBD: compared !== undefined,
+    reason: old.reason ?? next.reason ?? (repeated ? 'Edit body labels do not establish unique counterparts.' : 'Routine body comparison is unavailable.'),
+    failed: [...(identifiable(old) ? [] : ['previous' as const]), ...(identifiable(next) ? [] : ['current' as const])] };
+  if (pairs.length === 1 && editComparisons[0].onlineEditType === undefined) return { available, diff: withBody(header, compared![0]) };
   const changed = editComparisons.some(edit => edit.state === 'changed');
-  const diff: RoutineDiff | undefined = header || changed ? {
-    ...(header ?? { name: (current ?? previous)!.data.name,
-      kind: previous ? current ? 'modified' : 'removed' : 'added', routineType: (current ?? previous)!.data.type }),
-    oldRoutine: previous?.data, newRoutine: current?.data, editComparisons,
-  } : undefined;
-  return { available: true, diff, editComparisons };
+  return { available, editComparisons, diff: withBody({ ...header, editComparisons }, { changed, complete: true }) };
 }
