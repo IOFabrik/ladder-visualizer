@@ -1,13 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FBDDiagram } from '../../src/components';
-import { parseString } from '../../src/parsers';
 import { DARK_THEME, DEFAULT_THEME } from '../../src/types';
 import '../../src/styles/index.css';
 import levelControlFixture from '../fixtures/l5x/fbd-level-control-v35.L5X?raw';
 import elementFixture from '../fixtures/l5x/fbd-render-elements-v35.L5X?raw';
 import { withFunctionElement } from '../fixtures/fbdRenderElements';
 import { createFBDBenchmarkBody } from '../fixtures/fbdBenchmark';
+import { parseController } from '../parse-controller';
 
 const query = new URLSearchParams(window.location.search);
 const fixture = query.get('fixture') ?? 'level-control';
@@ -17,7 +17,7 @@ const body = fixture === 'benchmark'
     const showElements = fixture === 'elements';
     const source = showElements ? withFunctionElement(elementFixture) : levelControlFixture;
     const routineName = showElements ? 'Elements' : 'MainFBD';
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     const parsedBody = result.data?.programs[0]?.routines.find(
       (routine) => routine.name === routineName,
     )?.fbd;
