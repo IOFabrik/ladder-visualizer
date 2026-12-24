@@ -64,7 +64,7 @@ type OperandReferenceRule = 'name' | 'immediate' | readonly string[];
 const lockDirectionOptions = ['NONE', 'IMMEDIATE FORWARD ONLY', 'IMMEDIATEFORWARDONLY', 'IMMEDIATE REVERSE ONLY', 'IMMEDIATEREVERSEONLY', 'POSITION FORWARD ONLY', 'POSITIONFORWARD', 'POSITION REVERSE ONLY', 'POSITIONREVERSE'];
 
 // Source-backed fallback for instructions outside the reviewed runtime subset.
-// Positions follow catalog/allen-bradley/v34/catalog.json operand tables and ST
+// Positions follow the v34 Logix Designer help operand tables and ST
 // signatures. ACL's Yes/No spellings also occur in the native ModbusSlave export.
 const instructionOperandRules: Readonly<Record<string, Readonly<Record<number, OperandReferenceRule>>>> = {
   GSV: { 0: 'name', 1: 'name', 2: 'name' },

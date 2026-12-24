@@ -183,10 +183,6 @@
   font-weight: 600;
 }
 
-.fbd-sheet-tab-name {
-  font-size: 10px;
-}
-
 .fbd-sheet-panel {
   display: flex;
   min-width: 0;
