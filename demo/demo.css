@@ -1,4 +1,4 @@
-.demo { display: flex; flex-direction: column; height: 100%; }
+.demo { display: flex; flex-direction: column; height: 100%; font: 12px var(--lv-font-family); color: var(--ladder-label-color); background: var(--lv-bg-primary); }
 .demo header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 8px 16px; border-bottom: 1px solid var(--lv-border-default); }
 .demo h1 { font-size: 16px; }
 .demo h2 { margin: 8px 0; font-size: 13px; }
@@ -7,7 +7,7 @@
 .demo-body { display: flex; flex: 1; min-height: 0; }
 .demo-items { width: 280px; padding: 0 12px 12px; overflow: auto; border-right: 1px solid var(--lv-border-default); }
 .demo-items button { display: block; width: 100%; padding: 4px 8px; overflow-wrap: anywhere; text-align: left; font: inherit; background: none; border: 0; cursor: pointer; }
-.demo-items button[aria-pressed='true'] { background: var(--table-row-hover-bg); }
+.demo-items button[aria-pressed='true'] { background: var(--ladder-rung-number-bg); }
 .demo-content { flex: 1; min-width: 0; padding: 12px; overflow: auto; }
 .demo-change { margin-bottom: 24px; }
 .demo-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 60vh; }
