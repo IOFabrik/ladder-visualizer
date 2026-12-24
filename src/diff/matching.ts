@@ -4,6 +4,8 @@
  * These are pure helper functions used by the main diffControllers engine.
  */
 
+import type { CorrespondenceIssue, PropertyChange } from './types';
+
 /**
  * Match two arrays of entities by a key extractor function.
  * Retains established changes, matched pairs, and unresolved occurrences.
@@ -18,17 +20,6 @@ export interface MatchResult<T> {
     oldItems: T[];
     newItems: T[];
   }>;
-}
-
-/** Group items in their original order. */
-export function groupBy<K, T>(items: readonly T[], keyFn: (item: T) => K): Map<K, T[]> {
-  const groups = new Map<K, T[]>();
-  for (const item of items) {
-    const key = keyFn(item), group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
-  }
-  return groups;
 }
 
 /**
@@ -124,6 +115,18 @@ export function matchByKey<T>(
   return { added, removed, matched, uncertain };
 }
 
+/** Match entities by name and record the names that do not establish unique counterparts. */
+export function matchEntities<T extends CorrespondenceIssue['oldItems'][number]>(
+  oldItems: T[], newItems: T[], keyFn: (item: T) => string,
+  correspondence: CorrespondenceIssue[], collection: string, owner?: CorrespondenceIssue['owner'],
+) {
+  const result = matchByKey(oldItems, newItems, keyFn);
+  for (const group of result.uncertain) correspondence.push({
+    collection, ...(owner ? { owner } : {}), ...group,
+  });
+  return result;
+}
+
 /**
  * Compare normalized values, ignoring object key order while retaining array order.
  */
@@ -183,8 +186,8 @@ export function diffProperties<T extends Record<string, unknown>>(
   oldObj: T,
   newObj: T,
   properties: string[],
-): import('./types').PropertyChange[] {
-  const changes: import('./types').PropertyChange[] = [];
+): PropertyChange[] {
+  const changes: PropertyChange[] = [];
 
   for (const prop of properties) {
     const oldVal = oldObj[prop];

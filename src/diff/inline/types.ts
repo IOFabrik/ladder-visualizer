@@ -2,13 +2,6 @@ import type { Instruction } from '../../types';
 
 export type InlineDiffState = 'unchanged' | 'added' | 'removed' | 'replaced' | 'text-modified';
 
-export interface InlineInstructionRenderMetadata {
-  label?: string;
-  address?: string;
-  hasLabel: boolean;
-  hasAddress: boolean;
-}
-
 export interface InlineTextChange {
   oldText: string;
   newText: string;
@@ -30,9 +23,6 @@ export interface InlineDiffInstructionNode {
   changedOperandIndex?: number;
   operandTextChanges?: InlineOperandTextChange[];
   labelChange?: InlineTextChange;
-  renderMetadata?: InlineInstructionRenderMetadata;
-  oldRenderMetadata?: InlineInstructionRenderMetadata;
-  newRenderMetadata?: InlineInstructionRenderMetadata;
 }
 
 export interface InlineDiffBranchLeg {

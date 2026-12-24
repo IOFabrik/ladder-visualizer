@@ -1,12 +1,6 @@
 import type { Instruction } from '../../types';
-import { getInstructionLabelAndAddress } from '../../layout/rungLayout';
-import { getInstructionBinding, isContactOrCoil } from '../../layout/instructionPresentation';
-import type {
-  InlineDiffState,
-  InlineInstructionRenderMetadata,
-  InlineOperandTextChange,
-  InlineTextChange,
-} from './types';
+import { getInstructionBinding, isContactOrCoil } from '../../rll/instructionPresentation';
+import type { InlineDiffState, InlineOperandTextChange, InlineTextChange } from './types';
 
 export interface InstructionChangeClassification {
   state: InlineDiffState;
@@ -17,64 +11,8 @@ export interface InstructionChangeClassification {
   changedOperandIndex?: number;
   operandTextChanges?: InlineOperandTextChange[];
   labelChange?: InlineTextChange;
-  renderMetadata?: InlineInstructionRenderMetadata;
-  oldRenderMetadata?: InlineInstructionRenderMetadata;
-  newRenderMetadata?: InlineInstructionRenderMetadata;
   hasStructuralChange: boolean;
   hasTextOnlyChange: boolean;
-}
-
-export function getInstructionRenderMetadata(instruction: Instruction): InlineInstructionRenderMetadata {
-  const { label, address } = getInstructionLabelAndAddress(instruction);
-
-  return {
-    label,
-    address,
-    hasLabel: Boolean(label),
-    hasAddress: Boolean(address),
-  };
-}
-
-function instructionsEqual(oldInstruction: Instruction, newInstruction: Instruction): boolean {
-  if (oldInstruction.mnemonic !== newInstruction.mnemonic) {
-    return false;
-  }
-
-  if (oldInstruction.operands.length !== newInstruction.operands.length) {
-    return false;
-  }
-
-  return oldInstruction.operands.every((operand, index) => operand === newInstruction.operands[index]);
-}
-
-function hasReorderedOrAmbiguousOperandMapping(
-  oldInstruction: Instruction,
-  newInstruction: Instruction,
-  changedOperandIndexes: number[],
-): boolean {
-  if (changedOperandIndexes.length <= 1) {
-    return false;
-  }
-
-  const oldChangedOperands = new Set(
-    changedOperandIndexes.map((index) => oldInstruction.operands[index] ?? ''),
-  );
-
-  return changedOperandIndexes.some((index) => oldChangedOperands.has(newInstruction.operands[index] ?? ''));
-}
-
-function buildOperandTextChanges(
-  oldInstruction: Instruction,
-  newInstruction: Instruction,
-  changedOperandIndexes: number[],
-): InlineOperandTextChange[] {
-  return changedOperandIndexes.map((operandIndex) => ({
-    operandIndex,
-    change: {
-      oldText: oldInstruction.operands[operandIndex] ?? '',
-      newText: newInstruction.operands[operandIndex] ?? '',
-    },
-  }));
 }
 
 /** Source edits can also remap unchanged arguments (for example a JSR count). */
@@ -93,147 +31,30 @@ export function classifyInstructionChange(
   oldInstruction: Instruction,
   newInstruction: Instruction,
 ): InstructionChangeClassification {
-  const oldRenderMetadata = getInstructionRenderMetadata(oldInstruction);
-  const newRenderMetadata = getInstructionRenderMetadata(newInstruction);
-
-  if (instructionsEqual(oldInstruction, newInstruction)) {
-    return {
-      state: 'unchanged',
-      instruction: newInstruction,
-      oldInstruction,
-      newInstruction,
-      renderMetadata: newRenderMetadata,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: false,
-      hasTextOnlyChange: false,
-    };
+  const sides = { oldInstruction, newInstruction };
+  const sameShape = oldInstruction.mnemonic === newInstruction.mnemonic
+    && oldInstruction.operands.length === newInstruction.operands.length;
+  const changes = sameShape ? newInstruction.operands.flatMap<InlineOperandTextChange>((newText, operandIndex) => {
+    const oldText = oldInstruction.operands[operandIndex];
+    return oldText === newText ? [] : [{ operandIndex, change: { oldText, newText } }];
+  }) : [];
+  if (sameShape && !changes.length) {
+    return { ...sides, state: 'unchanged', instruction: newInstruction, hasStructuralChange: false, hasTextOnlyChange: false };
   }
 
+  const single = changes.length === 1 ? changes[0] : undefined;
+  const contactOrCoil = isContactOrCoil(newInstruction);
+  const oldTexts = new Set(changes.map(({ change }) => change.oldText));
+  const reordered = !single && changes.some(({ change }) => oldTexts.has(change.newText));
   // Compare bindings only after exact source equality. Catalog enrichment alone
   // must never create a logical edit, but a real edit must preserve both mappings.
-  if (bindingMapping(oldInstruction) !== bindingMapping(newInstruction)) {
-    return {
-      state: 'replaced',
-      oldInstruction,
-      newInstruction,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: true,
-      hasTextOnlyChange: false,
-    };
+  if (!sameShape || bindingMapping(oldInstruction) !== bindingMapping(newInstruction)
+    || !single && (contactOrCoil || reordered)) {
+    return { ...sides, state: 'replaced', hasStructuralChange: true, hasTextOnlyChange: false };
   }
-
-  if (oldInstruction.mnemonic !== newInstruction.mnemonic || oldInstruction.operands.length !== newInstruction.operands.length) {
-    return {
-      state: 'replaced',
-      oldInstruction,
-      newInstruction,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: true,
-      hasTextOnlyChange: false,
-    };
-  }
-
-  const changedOperandIndexes = oldInstruction.operands.reduce<number[]>((indexes, operand, index) => {
-    if (operand !== newInstruction.operands[index]) {
-      indexes.push(index);
-    }
-    return indexes;
-  }, []);
-
-  if (changedOperandIndexes.length === 0) {
-    return {
-      state: 'unchanged',
-      instruction: newInstruction,
-      oldInstruction,
-      newInstruction,
-      renderMetadata: newRenderMetadata,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: false,
-      hasTextOnlyChange: false,
-    };
-  }
-
-  if (
-    !isContactOrCoil(newInstruction) &&
-    !hasReorderedOrAmbiguousOperandMapping(oldInstruction, newInstruction, changedOperandIndexes)
-  ) {
-    const operandTextChanges = buildOperandTextChanges(
-      oldInstruction,
-      newInstruction,
-      changedOperandIndexes,
-    );
-    const changedOperandIndex = changedOperandIndexes.length === 1 ? changedOperandIndexes[0] : undefined;
-
-    return {
-      state: 'text-modified',
-      instruction: newInstruction,
-      oldInstruction,
-      newInstruction,
-      textChange: changedOperandIndex === undefined ? undefined : operandTextChanges[0]?.change,
-      changedOperandIndex,
-      operandTextChanges,
-      renderMetadata: newRenderMetadata,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: false,
-      hasTextOnlyChange: true,
-    };
-  }
-
-  if (changedOperandIndexes.length !== 1) {
-    return {
-      state: 'replaced',
-      oldInstruction,
-      newInstruction,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: true,
-      hasTextOnlyChange: false,
-    };
-  }
-
-  const changedOperandIndex = changedOperandIndexes[0];
-
-  if (
-    isContactOrCoil(newInstruction) &&
-    changedOperandIndex === 0
-  ) {
-    return {
-      state: 'text-modified',
-      instruction: newInstruction,
-      oldInstruction,
-      newInstruction,
-      labelChange: {
-        oldText: oldRenderMetadata.label ?? oldInstruction.operands[0] ?? '',
-        newText: newRenderMetadata.label ?? newInstruction.operands[0] ?? '',
-      },
-      renderMetadata: newRenderMetadata,
-      oldRenderMetadata,
-      newRenderMetadata,
-      hasStructuralChange: false,
-      hasTextOnlyChange: true,
-    };
-  }
-
   return {
-    state: 'text-modified',
-    instruction: newInstruction,
-    oldInstruction,
-    newInstruction,
-    changedOperandIndex,
-    operandTextChanges: buildOperandTextChanges(oldInstruction, newInstruction, [changedOperandIndex]),
-    textChange: {
-      oldText: oldInstruction.operands[changedOperandIndex] ?? '',
-      newText: newInstruction.operands[changedOperandIndex] ?? '',
-    },
-    renderMetadata: newRenderMetadata,
-    oldRenderMetadata,
-    newRenderMetadata,
-    hasStructuralChange: false,
-    hasTextOnlyChange: true,
+    ...sides, state: 'text-modified', instruction: newInstruction, hasStructuralChange: false, hasTextOnlyChange: true,
+    ...(contactOrCoil && single?.operandIndex === 0 ? { labelChange: single.change }
+      : { operandTextChanges: changes, textChange: single?.change, changedOperandIndex: single?.operandIndex }),
   };
 }

@@ -1,5 +1,5 @@
-import { resolveRLLInstruction } from '../rll';
-import type { RLLInstructionBinding, RLLPresentation, RLLSourceInstruction } from '../rll';
+import { resolveRLLInstruction } from './resolve';
+import type { RLLInstructionBinding, RLLPresentation, RLLSourceInstruction } from './types';
 import { getRLLResolutionContext } from '../types/instruction-registry';
 import type { InstructionContext } from '../types';
 

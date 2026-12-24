@@ -1,7 +1,7 @@
 import type { BranchGroup, Instruction, InstructionContext, NormalizedRung, RungElement } from '../types';
 import { isBranchGroup } from '../types';
 import { calculateBoundBoxDimensions } from './boxLayout';
-import { getInstructionPresentation, isContactOrCoil } from './instructionPresentation';
+import { getInstructionPresentation, isContactOrCoil } from '../rll/instructionPresentation';
 import type {
   BranchGroupLayout,
   Dimensions,

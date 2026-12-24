@@ -24,8 +24,6 @@ import type {
   NormalizedProgram,
   NormalizedProgramParameter,
   NormalizedTask,
-  NormalizedRoutine,
-  NormalizedRung,
   NormalizedTag,
   NormalizedProgramLocalTag,
   NormalizedDataType,
@@ -34,7 +32,6 @@ import type {
   AOIParameter,
   AOILocalTag,
   NormalizedModule,
-  STLine,
 } from '../types';
 
 import type {
@@ -43,8 +40,6 @@ import type {
   ProgramDiff,
   ParameterDiff,
   RoutineDiff,
-  RungDiff,
-  STDiff,
   TagDiff,
   ProgramLocalTagDiff,
   DataTypeDiff,
@@ -56,24 +51,9 @@ import type {
   CorrespondenceIssue,
 } from './types';
 
-import { diffFBD } from './diffFBD';
+import { diffRoutines } from './diffRoutines';
 import { diffTasks } from './diffTasks';
-import { alignSequence as alignRungSequence, exactSequenceAnchors as exactRungAnchors, logicEditCost, logicTokens } from './sequence-alignment';
-
-import { matchByKey, diffProperties, valuesEqual } from './matching';
-
-type CorrespondenceItem = CorrespondenceIssue['oldItems'][number];
-
-function matchEntities<T extends CorrespondenceItem>(
-  oldItems: T[], newItems: T[], keyFn: (item: T) => string,
-  correspondence: CorrespondenceIssue[], collection: string, owner?: CorrespondenceIssue['owner'],
-) {
-  const result = matchByKey(oldItems, newItems, keyFn);
-  for (const group of result.uncertain) correspondence.push({
-    collection, ...(owner ? { owner } : {}), ...group,
-  });
-  return result;
-}
+import { matchEntities, diffProperties, valuesEqual } from './matching';
 
 /** Compare the order of the names in both lists. Order requires unique case-insensitive identities. */
 export function declarationOrder(oldItems: readonly { name: string }[], newItems: readonly { name: string }[], property: string) {
@@ -103,16 +83,31 @@ export function diffControllers(
   oldController: NormalizedController,
   newController: NormalizedController,
 ): L5XDiff {
+  return compareControllers(oldController, newController, (previous, current, owner, correspondence) =>
+    diffRoutines(previous?.routines ?? [], current?.routines ?? [], correspondence, owner));
+}
+
+type RoutineOwner = NormalizedProgram | NormalizedAOI;
+/** Compares the routines of one program or AOI. A missing side was added or removed as a whole. */
+export type CompareRoutines = (previous: RoutineOwner | undefined, current: RoutineOwner | undefined,
+  owner: { kind: 'program' | 'aoi'; name: string }, correspondence: CorrespondenceIssue[]) => RoutineDiff[];
+
+/** Compare two controllers with the caller's own comparison of each owner's routines. */
+export function compareControllers(
+  oldController: NormalizedController,
+  newController: NormalizedController,
+  compareRoutines: CompareRoutines,
+): L5XDiff {
   const correspondence: CorrespondenceIssue[] = [];
   const controllerInfo = diffControllerInfo(oldController, newController);
   const tasks = diffTasks(oldController.tasks ?? [], newController.tasks ?? [], correspondence);
   const programs = diffPrograms(
     oldController.programs, newController.programs,
-    oldController.tasks ?? [], newController.tasks ?? [], correspondence,
+    oldController.tasks ?? [], newController.tasks ?? [], correspondence, compareRoutines,
   );
   const tags = diffTags(oldController.tags, newController.tags, correspondence);
   const dataTypes = diffDataTypes(oldController.dataTypes, newController.dataTypes, correspondence);
-  const aois = diffAOIs(oldController.aois, newController.aois, correspondence);
+  const aois = diffAOIs(oldController.aois, newController.aois, correspondence, compareRoutines);
   const modules = diffModules(oldController.modules, newController.modules, correspondence);
 
   return {
@@ -198,6 +193,7 @@ function diffPrograms(
   oldTasks: NormalizedTask[],
   newTasks: NormalizedTask[],
   correspondence: CorrespondenceIssue[],
+  compareRoutines: CompareRoutines,
 ): ProgramDiff[] {
   const { added, removed, matched } = matchEntities(
     oldPrograms,
@@ -215,7 +211,7 @@ function diffPrograms(
       name: prog.name,
       kind: 'added',
       newProgram: prog,
-      routineDiffs: diffRoutines([], prog.routines, correspondence, { kind: 'program', name: prog.name }),
+      routineDiffs: compareRoutines(undefined, prog, { kind: 'program', name: prog.name }, correspondence),
       tagDiffs: diffTags([], prog.tags, correspondence, { kind: 'program', name: prog.name }),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
       ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
@@ -230,7 +226,7 @@ function diffPrograms(
       name: prog.name,
       kind: 'removed',
       oldProgram: prog,
-      routineDiffs: diffRoutines(prog.routines, [], correspondence, { kind: 'program', name: prog.name }),
+      routineDiffs: compareRoutines(prog, undefined, { kind: 'program', name: prog.name }, correspondence),
       tagDiffs: diffTags(prog.tags, [], correspondence, { kind: 'program', name: prog.name }),
       ...(localTagDiffs.length > 0 ? { localTagDiffs } : {}),
       ...(parameterDiffs.length > 0 ? { parameterDiffs } : {}),
@@ -240,7 +236,7 @@ function diffPrograms(
   // Matched programs — diff routines and tags within them
   for (const { oldItem, newItem } of matched) {
     const owner = { kind: 'program' as const, name: oldItem.name };
-    const routineDiffs = diffRoutines(oldItem.routines, newItem.routines, correspondence, owner);
+    const routineDiffs = compareRoutines(oldItem, newItem, owner, correspondence);
     const tagDiffs = diffTags(oldItem.tags, newItem.tags, correspondence, owner);
     const localTagDiffs = diffProgramLocalTags(oldItem.localTags ?? [], newItem.localTags ?? [], correspondence, owner);
     const parameterDiffs = diffProgramParameters(oldItem.parameters ?? [], newItem.parameters ?? [], correspondence, owner);
@@ -302,188 +298,6 @@ function diffProgramParameters(
     }
   }
   return diffs;
-}
-
-// ============================================================================
-// Routines
-// ============================================================================
-
-const ROUTINE_PROPS = ['description', 'type'];
-
-export function diffRoutines(
-  oldRoutines: NormalizedRoutine[],
-  newRoutines: NormalizedRoutine[],
-  correspondence: CorrespondenceIssue[],
-  owner: NonNullable<CorrespondenceIssue['owner']>,
-): RoutineDiff[] {
-  const { added, removed, matched } = matchEntities(
-    oldRoutines,
-    newRoutines,
-    (r) => r.name, correspondence, 'routines', owner,
-  );
-
-  const diffs: RoutineDiff[] = [];
-
-  for (const routine of added) {
-    diffs.push({
-      name: routine.name,
-      kind: 'added',
-      routineType: routine.type,
-      newRoutine: routine,
-      fbdDiff: routine.fbd ? diffFBD(undefined, routine.fbd) : undefined,
-    });
-  }
-
-  for (const routine of removed) {
-    diffs.push({
-      name: routine.name,
-      kind: 'removed',
-      routineType: routine.type,
-      oldRoutine: routine,
-      fbdDiff: routine.fbd ? diffFBD(routine.fbd, undefined) : undefined,
-    });
-  }
-
-  for (const { oldItem, newItem } of matched) {
-    const propertyChanges = diffProperties(
-      oldItem as unknown as Record<string, unknown>,
-      newItem as unknown as Record<string, unknown>,
-      ROUTINE_PROPS,
-    );
-
-    let rungDiffs: RungDiff[] | undefined;
-    let rungAlignment: RoutineDiff['rungAlignment'];
-    let stDiff: STDiff | undefined;
-
-    if (newItem.type === 'RLL' || oldItem.type === 'RLL') {
-      rungAlignment = alignRungs(oldItem.rungs, newItem.rungs);
-      rungDiffs = diffRungs(rungAlignment);
-    }
-
-    if (newItem.type === 'ST' || oldItem.type === 'ST') {
-      stDiff = diffStructuredText(oldItem.stContent, newItem.stContent);
-    }
-
-    const fbdDiff = oldItem.fbd || newItem.fbd ? diffFBD(oldItem.fbd, newItem.fbd) : undefined;
-    const hasRungChanges = rungDiffs !== undefined && rungDiffs.length > 0;
-    const hasSTChanges = stDiff !== undefined && stDiff.oldText !== stDiff.newText;
-    const hasChanges = propertyChanges.length > 0 || hasRungChanges || hasSTChanges || fbdDiff?.hasChanges;
-
-    if (hasChanges) {
-      diffs.push({
-        name: oldItem.name,
-        kind: 'modified',
-        routineType: newItem.type,
-        rungDiffs: hasRungChanges ? rungDiffs : undefined,
-        rungAlignment,
-        stDiff: hasSTChanges ? stDiff : undefined,
-        fbdDiff: fbdDiff?.hasChanges ? fbdDiff : undefined,
-        propertyChanges: propertyChanges.length > 0 ? propertyChanges : undefined,
-        oldRoutine: oldItem,
-        newRoutine: newItem,
-      });
-    }
-  }
-
-  return diffs;
-}
-
-// ============================================================================
-// Rungs (RLL)
-// ============================================================================
-
-const RUNG_PROPS = ['comment', 'type'];
-
-/** Exported numbers change on insertion. Reserve unchanged sequence anchors first. */
-function alignRungs(
-  oldRungs: NormalizedRung[],
-  newRungs: NormalizedRung[],
-): NonNullable<RoutineDiff['rungAlignment']> {
-  const key = (rung: NormalizedRung) => JSON.stringify([rung.raw, rung.comment, rung.type]);
-  const oldKeys = oldRungs.map(key), newKeys = newRungs.map(key);
-  const newKeySet = new Set(newKeys);
-  // Metadata-only edits at the same logic positions need no sequence search.
-  // Keep exact anchors when an unchanged full rung moved to another position.
-  if (oldRungs.length === newRungs.length && oldRungs.every((rung, index) =>
-    rung.raw === newRungs[index].raw && (oldKeys[index] === newKeys[index] || !newKeySet.has(oldKeys[index])))) {
-    return oldRungs.map((oldRung, index) => ({ oldRung, newRung: newRungs[index] }));
-  }
-  const anchors = oldKeys.some(key => newKeySet.has(key)) ? exactRungAnchors(oldKeys, newKeys) : [];
-  const pairs: NonNullable<RoutineDiff['rungAlignment']> = [];
-  let oldCursor = 0, newCursor = 0;
-  const span = (oldEnd: number, newEnd: number) => {
-    const oldStart = oldCursor, newStart = newCursor;
-    const oldTokens = oldRungs.slice(oldCursor, oldEnd).map(rung => logicTokens(rung.raw));
-    const newTokens = newRungs.slice(newCursor, newEnd).map(rung => logicTokens(rung.raw));
-    const editCost = (i: number, j: number) => oldRungs[i].number - i !== newRungs[j].number - j
-      ? Infinity : logicEditCost(oldTokens[i - oldStart], newTokens[j - newStart]);
-    for (const pair of alignRungSequence(oldStart, oldEnd, newStart, newEnd, editCost)) {
-      pairs.push({ oldRung: pair.oldIndex === undefined ? undefined : oldRungs[pair.oldIndex],
-        newRung: pair.newIndex === undefined ? undefined : newRungs[pair.newIndex] });
-    }
-    oldCursor = oldEnd; newCursor = newEnd;
-  };
-  for (const { oldIndex, newIndex } of anchors) {
-    span(oldIndex, newIndex);
-    pairs.push({ oldRung: oldRungs[oldIndex], newRung: newRungs[newIndex] });
-    oldCursor = oldIndex + 1; newCursor = newIndex + 1;
-  }
-  span(oldRungs.length, newRungs.length);
-  return pairs;
-}
-
-/** Changes keep the alignment order. Old and new rung numbers cannot be sorted together. */
-function diffRungs(alignment: NonNullable<RoutineDiff['rungAlignment']>): RungDiff[] {
-  const diffs: RungDiff[] = [];
-  for (const { oldRung: oldItem, newRung: newItem } of alignment) {
-    if (!oldItem || !newItem) {
-      diffs.push({
-        rungNumber: (newItem ?? oldItem)!.number,
-        kind: newItem ? 'added' : 'removed',
-        oldRung: oldItem,
-        newRung: newItem,
-      });
-      continue;
-    }
-    // Compare rung raw text (the canonical representation of the logic)
-    const rawChanged = oldItem.raw !== newItem.raw;
-    const propertyChanges = diffProperties(
-      oldItem as unknown as Record<string, unknown>,
-      newItem as unknown as Record<string, unknown>,
-      RUNG_PROPS,
-    );
-
-    if (rawChanged || propertyChanges.length > 0) {
-      diffs.push({
-        rungNumber: newItem.number,
-        kind: 'modified',
-        oldRung: oldItem,
-        newRung: newItem,
-        propertyChanges: propertyChanges.length > 0 ? propertyChanges : undefined,
-      });
-    }
-  }
-
-  return diffs;
-}
-
-// ============================================================================
-// Structured Text (ST)
-// ============================================================================
-
-function stLinesToString(lines?: STLine[]): string {
-  if (!lines || lines.length === 0) return '';
-  return lines.map((l) => l.text).join('\n');
-}
-
-function diffStructuredText(
-  oldContent?: STLine[],
-  newContent?: STLine[],
-): STDiff {
-  return {
-    oldText: stLinesToString(oldContent),
-    newText: stLinesToString(newContent),
-  };
 }
 
 // ============================================================================
@@ -750,6 +564,7 @@ function diffAOIs(
   oldAOIs: NormalizedAOI[],
   newAOIs: NormalizedAOI[],
   correspondence: CorrespondenceIssue[],
+  compareRoutines: CompareRoutines,
 ): AOIDiff[] {
   const { added, removed, matched } = matchEntities(
     oldAOIs,
@@ -764,7 +579,7 @@ function diffAOIs(
     diffs.push({ name: aoi.name, kind: 'added', newAOI: aoi,
       parameterDiffs: diffAOIParameters([], aoi.parameters, correspondence, owner),
       localTagDiffs: diffAOILocalTags([], aoi.localTags, correspondence, owner),
-      routineDiffs: diffRoutines([], aoi.routines, correspondence, owner) });
+      routineDiffs: compareRoutines(undefined, aoi, owner, correspondence) });
   }
 
   for (const aoi of removed) {
@@ -772,7 +587,7 @@ function diffAOIs(
     diffs.push({ name: aoi.name, kind: 'removed', oldAOI: aoi,
       parameterDiffs: diffAOIParameters(aoi.parameters, [], correspondence, owner),
       localTagDiffs: diffAOILocalTags(aoi.localTags, [], correspondence, owner),
-      routineDiffs: diffRoutines(aoi.routines, [], correspondence, owner) });
+      routineDiffs: compareRoutines(aoi, undefined, owner, correspondence) });
   }
 
   for (const { oldItem, newItem } of matched) {
@@ -788,7 +603,7 @@ function diffAOIs(
     const localTagDiffs = diffAOILocalTags(oldItem.localTags, newItem.localTags, correspondence, owner);
 
     // Check routines within the AOI
-    const routineDiffs = diffRoutines(oldItem.routines, newItem.routines, correspondence, owner);
+    const routineDiffs = compareRoutines(oldItem, newItem, owner, correspondence);
 
     const hasChanges = propertyChanges.length > 0 || parameterDiffs.length > 0
       || localTagDiffs.length > 0 || routineDiffs.length > 0;

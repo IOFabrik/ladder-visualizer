@@ -27,6 +27,35 @@ describe('existing uniform substitution alignment', () => {
   );
 });
 
+describe('alignment work', () => {
+  it('stays in proportion to the length when no item kept its text', () => {
+    const work = (length: number) => {
+      let calls = 0;
+      const pairs = alignSequence(0, length, 0, length, () => { calls++; return 0.9; });
+      expect(pairs).toEqual(Array.from({ length }, (_, index) => ({ oldIndex: index, newIndex: index })));
+      return calls;
+    };
+    expect(work(4000) / work(1000)).toBeLessThan(8);
+  });
+
+  it('finds the lowest cost that a complete search finds', () => {
+    let seed = 41;
+    const random = (max: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; };
+    for (let example = 0; example < 300; example++) {
+      const oldLength = random(30), newLength = random(30), costs = Array.from({ length: 30 }, () =>
+        Array.from({ length: 30 }, () => [0.25, 0.25, 0.5, 0.75, 1, Infinity][random(6)]));
+      const table = Array.from({ length: oldLength + 1 }, (_, i) => Array.from({ length: newLength + 1 }, (_, j) => i === 0 ? j : i));
+      for (let i = 1; i <= oldLength; i++) for (let j = 1; j <= newLength; j++) {
+        table[i][j] = Math.min(table[i - 1][j] + 1, table[i][j - 1] + 1, table[i - 1][j - 1] + costs[i - 1][j - 1]);
+      }
+      const pairs = alignSequence(0, oldLength, 0, newLength, (i, j) => costs[i][j], 0.25);
+      const total = pairs.reduce((sum, { oldIndex, newIndex }) =>
+        sum + (oldIndex === undefined || newIndex === undefined ? 1 : costs[oldIndex][newIndex]), 0);
+      expect(total).toBe(table[oldLength][newLength]);
+    }
+  });
+});
+
 describe('exact source anchors before the complete-chain optimization', () => {
   it.each([
     { previous: [], current: [], expected: [] },

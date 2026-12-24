@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { diffControllers, diffFBD } from '../../src/diff';
+import * as sequence from '../../src/diff/sequence-alignment';
 import type { NormalizedController, NormalizedFBDBody, NormalizedFBDElement } from '../../src/types';
 import { parseController } from '../parse-controller';
 
@@ -267,6 +268,23 @@ describe('Studio 5000 renumbering', () => {
     expect(diff.programs[0].routineDiffs[0].rungDiffs!.map(rung => [rung.kind, rung.rungNumber, rung.newRung?.comment, rung.newRung?.type]))
       .toEqual(raws.map((_, index) => ['modified', index, 'Updated comment', 'Insert']));
     expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it.each([false, true])('compares a tag renamed in every rung in proportion to the rung count (one rung inserted: %s)', inserted => {
+    const work = (count: number) => {
+      const old = Array.from({ length: count }, (_, index) => `XIC(Start)XIC(Input${index})OTE(Output${index});`);
+      const next = old.map(raw => raw.replace('Start', 'Begin'));
+      if (inserted) next.splice(count / 2, 0, 'NOP();');
+      const cost = vi.spyOn(sequence, 'logicEditCost');
+      try {
+        const { rungDiffs } = diffControllers(controller(old), controller(next)).programs[0].routineDiffs[0];
+        expect(rungDiffs!.filter(rung => rung.kind === 'modified').every(rung =>
+          rung.newRung!.raw === rung.oldRung!.raw.replace('Start', 'Begin'))).toBe(true);
+        expect(rungDiffs!.map(rung => rung.kind).sort()).toEqual([...(inserted ? ['added'] : []), ...old.map(() => 'modified')]);
+        return cost.mock.calls.length;
+      } finally { cost.mockRestore(); }
+    };
+    expect(work(400) / work(100)).toBeLessThan(6);
   });
 
   it('retains source order and multiplicity across repeated insertions and deletions', () => {
