@@ -6,7 +6,7 @@
 .demo [role='alert'] { white-space: pre-wrap; }
 .demo-body { display: flex; flex: 1; min-height: 0; }
 .demo-items { width: 280px; padding: 0 12px 12px; overflow: auto; border-right: 1px solid var(--lv-border-default); }
-.demo-items button { display: block; width: 100%; padding: 4px 8px; overflow-wrap: anywhere; text-align: left; font: inherit; background: none; border: 0; cursor: pointer; }
+.demo-items button { display: block; width: 100%; padding: 4px 8px; overflow-wrap: anywhere; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .demo-items button[aria-pressed='true'] { background: var(--ladder-rung-number-bg); }
 .demo-content { flex: 1; min-width: 0; padding: 12px; overflow: auto; }
 .demo-change { margin-bottom: 24px; }
