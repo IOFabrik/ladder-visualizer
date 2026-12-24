@@ -1,7 +1,6 @@
-import { SaxesParser } from 'saxes';
 import type { PlcResource } from '../types';
 import { indexExplodedPreview, type ExplodedPreviewDeclaration, type ExplodedPreviewIndex, type ExplodedPreviewOwner, type ExplodedPreviewPropertyEntry, type ExplodedPreviewRoutineEntry, type VerifiedExplodedPreviewSource } from '../parsers/exploded-preview/index-exploded-preview';
-import { canonicalPreviewPath, type PreviewDiagnostic } from '../parsers/exploded-preview/inventory';
+import { canonicalPreviewPath, type PreviewDiagnostic, type PreviewSourceEntry } from '../parsers/exploded-preview/inventory';
 import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult } from '../parsers/exploded-preview/load-exploded-preview-declaration';
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
@@ -9,7 +8,7 @@ import { completeAOIParameters } from '../parsers/exploded-preview/selected-owne
 import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources, type ParserResourceLimits } from '../parsers/resource-guards';
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
-import { documentIndex } from '../source-elements';
+import { documentIndex, groupBy } from '../source-elements';
 import { compareRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
 import { declarationOrder, diffControllerInfo, diffDataTypes, taskOwnsProgramDeclaration } from './diffControllers';
@@ -115,7 +114,14 @@ type Limits = ParserResourceLimits & Partial<PreviewResourceLimits>;
 /** A ladder rung needs about 2 XML elements but more than 100 objects. */
 const objectsPerNode = 10;
 
-interface Revision extends BoundedPreviewRevision { source?: VerifiedExplodedPreviewSource; sizes: ReadonlyMap<string, number> }
+interface Revision extends BoundedPreviewRevision, ReturnType<typeof itemLookups> {
+  source?: VerifiedExplodedPreviewSource;
+  /** Every loader receives this one list, so its paths are checked once. */
+  readonly entries: readonly PreviewSourceEntry[];
+  /** Every captured file by canonical path. Its entry keeps the path that the source knows. */
+  readonly files: ReadonlyMap<string, PreviewSourceEntry>;
+}
+const canonical = (path: string) => canonicalPreviewPath(path) ?? path;
 
 async function waitForSource<T>(action: () => Promise<T>, path: string, signal?: AbortSignal): Promise<T> {
   const operation = createPreviewOperation({ signal });
@@ -123,140 +129,108 @@ async function waitForSource<T>(action: () => Promise<T>, path: string, signal?:
   finally { operation.dispose(); }
 }
 
-async function header(source: VerifiedExplodedPreviewSource, path: string, size: number, signal?: AbortSignal) {
-  const bytes = await waitForSource(() => source.readXmlHeader ? source.readXmlHeader(path, Math.min(size, 16 * 1024))
-    : source.readBytes(path, { offset: 0, length: Math.min(size, 16 * 1024) }), path, signal);
-  const parser = new SaxesParser({ xmlns: true });
-  let result: { name: string; attributes: Readonly<Record<string, string>> } | undefined;
-  const done = {};
-  parser.on('opentag', tag => {
-    result = { name: tag.uri ? `{${tag.uri}}${tag.local}` : tag.local,
-      attributes: Object.freeze(Object.fromEntries(Object.values(tag.attributes).filter(attr => !attr.uri).map(attr => [attr.local, attr.value]))) };
-    throw done;
-  });
-  parser.on('doctype', () => { throw new Error('XML directives are unsupported.'); });
-  try { parser.write(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-  catch (error) { if (error !== done) throw error; }
-  return result;
-}
+const projections = ['readXmlHeader', 'readXmlMetadata', 'readXmlSchema', 'readXmlDeclaration', 'readXmlDeclarationSchema', 'readXmlProperties'] as const;
 
-function normalizedSource(input: VerifiedExplodedPreviewSource): VerifiedExplodedPreviewSource {
-  const suppliers = new Map(input.entries.map(entry => [canonicalPreviewPath(entry.path) ?? entry.path, entry.path]));
-  const entries = input.entries.map(entry => Object.freeze({ ...entry, path: canonicalPreviewPath(entry.path) ?? entry.path }));
-  const adapt = <Arguments extends unknown[]>(read: (path: string, ...args: Arguments) => Promise<Uint8Array>) => {
-    const bound = read.bind(input);
-    return (path: string, ...args: Arguments) => bound(suppliers.get(path) ?? path, ...args);
-  };
-  return {
-    entries: Object.freeze(entries), readBytes: adapt(input.readBytes),
-    ...(input.withSignal ? { withSignal: (signal: AbortSignal) => normalizedSource(input.withSignal!(signal)) } : {}),
-    ...(input.readXmlHeader ? { readXmlHeader: adapt(input.readXmlHeader) } : {}),
-    ...(input.readXmlMetadata ? { readXmlMetadata: adapt(input.readXmlMetadata) } : {}),
-    ...(input.readXmlSchema ? { readXmlSchema: adapt(input.readXmlSchema) } : {}),
-    ...(input.readXmlDeclaration ? { readXmlDeclaration: adapt(input.readXmlDeclaration) } : {}),
-    ...(input.readXmlDeclarationSchema ? { readXmlDeclarationSchema: adapt(input.readXmlDeclarationSchema) } : {}),
-    ...(input.readXmlProperties ? { readXmlProperties: adapt(input.readXmlProperties) } : {}),
-  };
+/** The same files with another entry list. Every result passes through `inspect` first. */
+function adaptSource(source: VerifiedExplodedPreviewSource, entries: readonly PreviewSourceEntry[],
+  inspect: (bytes: Uint8Array, path: string, xml: boolean) => Uint8Array = bytes => bytes): VerifiedExplodedPreviewSource {
+  const adapt = <Arguments extends unknown[]>(read: (path: string, ...args: Arguments) => Promise<Uint8Array>, projected: boolean) =>
+    async (path: string, ...args: Arguments) => inspect(await read.call(source, path, ...args), canonical(path), projected || /\.xml$/i.test(path));
+  return { entries, readBytes: adapt(source.readBytes, false), ...Object.fromEntries(projections.flatMap(name => {
+    const read = source[name] as ((path: string, ...args: unknown[]) => Promise<Uint8Array>) | undefined;
+    return read ? [[name, adapt(read, true)]] : [];
+  })) };
 }
 
 async function revision(input: BoundedPreviewRevisionInput, side: string, limits: Limits, signal?: AbortSignal): Promise<Revision> {
-  if (input.state !== 'present') return { state: input.state, items: [], diagnostics: input.state === 'unavailable' ? compact(input.diagnostics) : [], sizes: new Map() };
+  if (input.state !== 'present') return { state: input.state, items: [], entries: [], files: new Map(), ...itemLookups([]),
+    diagnostics: input.state === 'unavailable' ? compact(input.diagnostics) : [] };
   check(false, signal);
-  const source = normalizedSource(signal ? input.source.withSignal?.(signal) ?? input.source : input.source), entries = source.entries;
-  const sizes = new Map(entries.map(entry => [entry.path, entry.sizeBytes]));
+  const source = signal ? input.source.withSignal?.(signal) ?? input.source : input.source;
+  const entries = Object.freeze(source.entries.map(({ path, sizeBytes }) => Object.freeze({ path, sizeBytes })));
+  const files = new Map(entries.map(entry => [canonical(entry.path), entry]));
   // Non-PLC siblings remain physical subjects and exact originals. They cannot
   // prevent supported metadata from supplying the independent navigation tree.
   // The caller already holds every byte, so a large project has no total limit.
-  const index = await indexExplodedPreview({ ...source, entries: source.entries.filter(entry => classifyPath(entry.path).entry.role !== 'unsupported') },
+  const index = await indexExplodedPreview(adaptSource(source, entries.filter(entry => classifyPath(canonical(entry.path)).entry.role !== 'unsupported')),
     { signal, readConcurrency: 1, resourceLimits: { ...limits, maxSourceBytes: Number.MAX_SAFE_INTEGER } });
-  if (!index.available) return { state: 'unavailable', index, items: [], diagnostics: compact(index.diagnostics), sizes };
+  if (!index.available) return { state: 'unavailable', index, items: [], entries, files, ...itemLookups([]), diagnostics: compact(index.diagnostics) };
   const items: BoundedPreviewItem[] = [];
   const add = (kind: BoundedPreviewItem['kind'], path: string, name: string, selection: BoundedPreviewSelection, ownerPath?: string) => {
     items.push(Object.freeze({ id: JSON.stringify([side, kind, path, name, items.length]), kind, path, name, selection, ...(ownerPath ? { ownerPath } : {}) }));
   };
   const protectedPaths = new Set<string>();
   for (const entry of index.propertyEntries ?? []) {
-    check(false, signal);
-    if ((entry.kind === 'aoi' || entry.kind === 'program') && !entry.attributes.Name) {
-      try {
-        const root = await header(source, entry.sourcePath, sizes.get(entry.sourcePath) ?? 0, signal);
-        if (root?.name === 'EncodedData') {
-          protectedPaths.add(entry.sourcePath);
-          add('protected', entry.sourcePath, root.attributes.Name || entry.name, { type: 'protected', attributes: root.attributes });
-          continue;
-        }
-      } catch { check(false, signal); /* An unreadable owner remains unavailable through its indexed identity. */ }
-    }
-    add(entry.kind, entry.sourcePath, entry.name, { type: 'properties', entry });
+    const { protectedAttributes: attributes, sourcePath, name } = entry;
+    if (attributes) protectedPaths.add(sourcePath);
+    add(attributes ? 'protected' : entry.kind, sourcePath, attributes?.Name || name, attributes ? { type: 'protected', attributes } : { type: 'properties', entry });
   }
   for (const entry of index.declarations) add(entry.kind, entry.sourcePath, entry.name, { type: 'declaration', entry }, entry.ownerPath);
   for (const owner of [...index.programs, ...index.aois]) for (const entry of owner.routines) {
     add('routine', entry.sourcePath, entry.name, { type: 'routine', entry, owner }, owner.sourcePath);
   }
-  const represented = new Set(items.flatMap(item => [item.path, ...(item.selection.type === 'routine'
-    ? item.selection.entry.structuredTextSources?.map(source => source.path) ?? [] : [])]));
-  for (const entry of entries) {
-    if (represented.has(entry.path) || ['manifest', 'attributes', 'options'].includes(classifyPath(entry.path).entry.role)) continue;
-    const unnamed = index.diagnostics.some(issue => issue.path === entry.path && issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY');
-    add('file', entry.path, unnamed ? 'Unnamed entry' : entry.path.split('/').pop() ?? entry.path, { type: 'file' });
+  const represented = new Set(items.flatMap(itemPaths));
+  const unnamed = new Set(index.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY').map(issue => issue.path));
+  for (const path of files.keys()) {
+    if (represented.has(path) || ['manifest', 'attributes', 'options'].includes(classifyPath(path).entry.role)) continue;
+    add('file', path, unnamed.has(path) ? 'Unnamed entry' : path.split('/').pop() ?? path, { type: 'file' });
   }
   // Keep the complete bounded index evidence. Truncating it could turn an
   // unavailable declaration scope in a later file into a fabricated absence.
   const diagnostics = Object.freeze(index.diagnostics.filter(issue => !protectedPaths.has(issue.path)));
-  return { state: 'present', index, source, sizes, items: Object.freeze(items), diagnostics };
+  return { state: 'present', index, source, entries, files, items: Object.freeze(items), ...itemLookups(items, index), diagnostics };
 }
 
-function identity(item: BoundedPreviewItem, revision: Revision): string | undefined {
+/** The logical identity that pairs an item with its counterpart in the other revision. */
+function identity(item: BoundedPreviewItem, owner: ExplodedPreviewOwner | undefined): string | undefined {
   // The controller root is the project subject. Loading verifies its properties.
   if (item.kind === 'controller' && item.selection.type === 'properties') return JSON.stringify(['controller']);
   if (!item.name || item.selection.type === 'file') return undefined;
   if (item.selection.type === 'properties' && !item.selection.entry.attributes.Name) return undefined;
   if (item.selection.type === 'routine' && item.selection.owner.nameAvailable === false) return undefined;
-  const owner = item.ownerPath && [...revision.index?.programs ?? [], ...revision.index?.aois ?? []].find(entry => entry.sourcePath === item.ownerPath);
   if (owner && owner.nameAvailable === false) return undefined;
   return JSON.stringify([item.kind, owner ? [owner.kind, owner.name] : null, item.name,
     item.selection.type === 'declaration' ? item.selection.entry.scope : null]);
 }
-function owned(revision: Revision, path: string): BoundedPreviewItem[] {
-  return revision.items.filter(item => item.path === path || item.selection.type === 'routine'
-    && item.selection.entry.structuredTextSources?.some(entry => entry.path === path));
-}
-function groups(revision: Revision) {
-  const result = new Map<string, BoundedPreviewItem[]>();
-  for (const item of revision.items) {
-    const key = identity(item, revision);
-    if (key) result.set(key, [...result.get(key) ?? [], item]);
-  }
-  return result;
+const itemPaths = ({ path, selection }: BoundedPreviewItem) => [...new Set([path, ...(selection.type === 'routine'
+  ? selection.entry.structuredTextSources?.map(source => source.path) ?? [] : [])])];
+function itemLookups(items: readonly BoundedPreviewItem[], index?: ExplodedPreviewIndex) {
+  const owners = new Map([...index?.programs ?? [], ...index?.aois ?? []].map(owner => [owner.sourcePath, owner]));
+  const keys = new Map(items.map(item => [item, identity(item, item.ownerPath === undefined ? undefined : owners.get(item.ownerPath))]));
+  return {
+    byId: new Map(items.map(item => [item.id, item])),
+    byPath: new Map([...groupBy(items.flatMap(item => itemPaths(item).map(path => ({ path, item }))), row => row.path)]
+      .map(([path, rows]) => [path, rows.map(row => row.item)])),
+    keys, byKey: groupBy(items.filter(item => keys.get(item)), item => keys.get(item)!),
+  };
 }
 
 /** Whole originals are compared in fixed-size ranges; comparison summaries never retain them. */
 async function sourceStatus(previous: Revision, current: Revision, oldPath: string, path: string, signal?: AbortSignal): Promise<BoundedPreviewSubject['source']> {
   check(false, signal);
   if (previous.state === 'unavailable' || current.state === 'unavailable') return 'unavailable';
-  const oldSize = previous.sizes.get(oldPath), newSize = current.sizes.get(path);
-  if (oldSize === undefined || newSize === undefined) return oldSize === newSize ? 'identical' : 'different';
-  if (oldSize !== newSize) return 'different';
+  const before = previous.files.get(oldPath), after = current.files.get(path);
+  if (!before || !after) return before === after ? 'identical' : 'different';
+  if (before.sizeBytes !== after.sizeBytes) return 'different';
   const oldSource = signal ? previous.source!.withSignal?.(signal) ?? previous.source! : previous.source!;
   const newSource = signal ? current.source!.withSignal?.(signal) ?? current.source! : current.source!;
   try {
-    for (let offset = 0; offset < oldSize; offset += 64 * 1024) {
+    for (let offset = 0; offset < before.sizeBytes; offset += 64 * 1024) {
       check(false, signal);
-      const length = Math.min(64 * 1024, oldSize - offset);
-      const before = await waitForSource(() => oldSource.readBytes(oldPath, { offset, length }), oldPath, signal);
-      const after = await waitForSource(() => newSource.readBytes(path, { offset, length }), path, signal);
-      if (before.length !== length || after.length !== length) return 'unavailable';
-      if (before.some((byte, index) => byte !== after[index])) return 'different';
+      const length = Math.min(64 * 1024, before.sizeBytes - offset);
+      const oldBytes = await waitForSource(() => oldSource.readBytes(before.path, { offset, length }), oldPath, signal);
+      const newBytes = await waitForSource(() => newSource.readBytes(after.path, { offset, length }), path, signal);
+      if (oldBytes.length !== length || newBytes.length !== length) return 'unavailable';
+      if (oldBytes.some((byte, index) => byte !== newBytes[index])) return 'different';
     }
     return 'identical';
   } catch { check(false, signal); return 'unavailable'; }
 }
 
 /** One detail job shares its source/node allowance across both sides and dependency projections. */
-function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: number; nodes: number }, limits: Limits, signal: AbortSignal | undefined): VerifiedExplodedPreviewSource {
+function boundedSource(source: VerifiedExplodedPreviewSource, entries: readonly PreviewSourceEntry[], budget: { bytes: number; nodes: number }, limits: Limits, signal: AbortSignal): VerifiedExplodedPreviewSource {
   const sourceLimit = 2 * limits.maxSourceBytes, nodeLimit = limits.maxXmlNodes;
-  if (signal) source = source.withSignal?.(signal) ?? source;
-  const count = (bytes: Uint8Array, path: string, xml: boolean) => {
+  return adaptSource(source.withSignal?.(signal) ?? source, entries, (bytes, path, xml) => {
     check(false, signal);
     budget.bytes += bytes.length;
     if (budget.bytes > sourceLimit) throw new PreviewOperationError({ ...createSourceSizeError(sourceLimit), location: { path } });
@@ -269,24 +243,7 @@ function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: n
         location: { ...failure.location, path } });
     }
     return bytes;
-  };
-  const wrap = <Arguments extends unknown[]>(read: (path: string, ...args: Arguments) => Promise<Uint8Array>, xml: boolean) =>
-    async (path: string, ...args: Arguments) => {
-      check(false, signal);
-      return count(await read(path, ...args), path, xml);
-    };
-  return { entries: source.entries,
-    readBytes: async (path, range) => {
-      const request = wrap(source.readBytes.bind(source), /\.xml$/i.test(path));
-      return request(path, range);
-    },
-    ...(source.readXmlHeader ? { readXmlHeader: wrap(source.readXmlHeader.bind(source), true) } : {}),
-    ...(source.readXmlMetadata ? { readXmlMetadata: wrap(source.readXmlMetadata.bind(source), true) } : {}),
-    ...(source.readXmlSchema ? { readXmlSchema: wrap(source.readXmlSchema.bind(source), true) } : {}),
-    ...(source.readXmlDeclaration ? { readXmlDeclaration: wrap(source.readXmlDeclaration.bind(source), true) } : {}),
-    ...(source.readXmlDeclarationSchema ? { readXmlDeclarationSchema: wrap(source.readXmlDeclarationSchema.bind(source), true) } : {}),
-    ...(source.readXmlProperties ? { readXmlProperties: wrap(source.readXmlProperties.bind(source), true) } : {}),
-  };
+  });
 }
 
 function valueModel(value: BoundedPreviewValue | undefined): object | undefined {
@@ -301,17 +258,20 @@ function valueDiagnostics(value: BoundedPreviewValue): readonly PreviewDiagnosti
 }
 const jobDiagnostics = (diagnostics: readonly PreviewDiagnostic[], nodeLimit: number) => diagnostics.map(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED'
   ? { ...issue, message: previewNodeLimitMessage(nodeLimit) } : issue);
-function boundedGraph(value: unknown, nodeLimit: number): boolean {
-  const seen = new Set<object>(), pending = [value];
-  while (pending.length) {
-    const next = pending.pop();
-    if (!next || typeof next !== 'object' || seen.has(next)) continue;
-    seen.add(next);
-    if (seen.size > objectsPerNode * nodeLimit) return false;
-    if (next instanceof Map || next instanceof Set) { for (const entry of next.values()) pending.push(entry); }
-    else for (const entry of Object.values(next)) pending.push(entry);
-  }
-  return true;
+/** Count the objects of each value once, and stop at the limit of the whole detail. */
+function objectBudget(nodeLimit: number): (value: unknown) => void {
+  const seen = new Set<object>();
+  return value => {
+    const pending = [value];
+    while (pending.length) {
+      const next = pending.pop();
+      if (!next || typeof next !== 'object' || seen.has(next)) continue;
+      seen.add(next);
+      if (seen.size > objectsPerNode * nodeLimit) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
+      if (next instanceof Map || next instanceof Set) { for (const entry of next.values()) pending.push(entry); }
+      else for (const entry of Object.values(next)) pending.push(entry);
+    }
+  };
 }
 
 function aoiParameterHeaders(value: BoundedPreviewValue | undefined, index: ExplodedPreviewIndex | undefined) {
@@ -389,7 +349,6 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   const previous = await serial(() => revision(input.previous, `${captureIdentity}:previous`, limits, signal));
   const current = await serial(() => revision(input.current, `${captureIdentity}:current`, limits, signal));
   check(closed, signal);
-  const oldGroups = groups(previous), newGroups = groups(current);
   const summaries: BoundedPreviewSubject[] = [];
   let cached: BoundedPreviewDetail | undefined;
   let detailEpoch = 0;
@@ -399,7 +358,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
     const selection = item.selection;
     if (!context.source || !context.index || selection.type === 'file' || selection.type === 'protected') return { item };
-    const source = boundedSource(context.source, budget, limits, activeSignal);
+    const source = boundedSource(context.source, context.entries, budget, limits, activeSignal);
     // The bounded source above enforces what both sides share.
     const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: limits };
     const loaded: BoundedPreviewValue = selection.type === 'declaration'
@@ -414,7 +373,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     };
     const failure = valueDiagnostics(result).find(issue => /LIMIT_EXCEEDED$/.test(issue.code));
     if (failure) throw new PreviewOperationError({ code: failure.code, message: failure.message, location: { path: failure.path } });
-    if (!boundedGraph(result, nodeLimit)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
+    objectBudget(nodeLimit)(result);
     return result;
   }
 
@@ -425,12 +384,12 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     if (cached?.id === id) return cached;
     cached = undefined;
     const subject = subjects.get(id);
-    const selectedOld = previous.items.find(item => item.id === id), selectedNew = current.items.find(item => item.id === id);
+    const selectedOld = previous.byId.get(id), selectedNew = current.byId.get(id);
     const selected = selectedOld ?? selectedNew;
     if (!subject && !selected) throw new Error('The selected entry does not belong to this captured comparison.');
-    const key = selected && identity(selected, selectedOld ? previous : current);
-    const before = subject?.before ?? (key ? oldGroups.get(key) ?? [] : selectedOld ? [selectedOld] : []);
-    const after = subject?.after ?? (key ? newGroups.get(key) ?? [] : selectedNew ? [selectedNew] : []);
+    const key = selected && (selectedOld ? previous : current).keys.get(selected);
+    const before = subject?.before ?? (key ? previous.byKey.get(key) ?? [] : selectedOld ? [selectedOld] : []);
+    const after = subject?.after ?? (key ? current.byKey.get(key) ?? [] : selectedNew ? [selectedNew] : []);
     const physicalSubjects = subject ? [subject] : [...subjects.values()].filter(candidate =>
       candidate.before.some(item => item === selectedOld) || candidate.after.some(item => item === selectedNew));
     const physicalPaths = new Set(physicalSubjects.map(physical => physical.file.path));
@@ -447,17 +406,17 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     let activeRevision: BoundedPreviewDiagnostic['revision'] = 'shared';
     let unavailable = previous.state === 'unavailable' || current.state === 'unavailable' || subject?.valid === false
       || physicalSubjects.some(physical => physical.source === 'unavailable');
-    const counterpartKnown = (revision: Revision, path: string) => revision.state === 'absent' || revision.state === 'present' && !revision.sizes.has(path);
-    const used = new Set<BoundedPreviewItem>();
+    const counterpartKnown = (revision: Revision, path: string) => revision.state === 'absent' || revision.state === 'present' && !revision.files.has(path);
+    const used = new Set<BoundedPreviewItem>(), beforeItems = new Set(before), afterItems = new Set(after);
+    const countObjects = objectBudget(nodeLimit);
     try {
       for (const item of [...before, ...after]) {
         check(closed, activeSignal);
         if (used.has(item)) continue;
-        const old = before.includes(item), context = old ? previous : current, other = old ? current : previous;
-        const logical = identity(item, context);
-        const opposite = logical ? (old ? after : before).filter(candidate => identity(candidate, other) === logical) : [];
-        const ambiguous = !logical || (old ? oldGroups : newGroups).get(logical)?.length !== 1 || opposite.length > 1
-          || opposite.length === 1 && (old ? newGroups : oldGroups).get(logical)?.length !== 1;
+        const old = beforeItems.has(item), context = old ? previous : current, other = old ? current : previous;
+        const logical = context.keys.get(item), counterparts = logical && other.byKey.get(logical) || [];
+        const opposite = counterparts.filter(candidate => (old ? afterItems : beforeItems).has(candidate));
+        const ambiguous = !logical || context.byKey.get(logical)!.length !== 1 || opposite.length > 0 && counterparts.length > 1;
         const match = ambiguous ? undefined : opposite[0];
         used.add(item); if (match) used.add(match);
         const oldItem = old ? item : match, newItem = old ? match : item;
@@ -492,7 +451,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
         const compared = compare(beforeValue, afterValue, physicalPaths, previous.index, current.index);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
-        if (!boundedGraph(entries, nodeLimit)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
+        countObjects(compared.entry);
       }
       if (!entries.length) unavailable = true;
       check(closed, activeSignal);
@@ -527,11 +486,11 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       const file = Object.freeze({ ...record }), id = JSON.stringify(['subject', captureIdentity, position, file.path]), oldPath = file.oldPath ?? file.path;
       const valid = canonicalPreviewPath(file.path) === file.path && canonicalPreviewPath(oldPath) === oldPath
         && (!['renamed', 'copied'].includes(file.status) || !!file.oldPath);
-      const before = valid ? owned(previous, oldPath) : [], after = valid ? owned(current, file.path) : [];
+      const before = valid ? [...previous.byPath.get(oldPath) ?? []] : [], after = valid ? [...current.byPath.get(file.path) ?? []] : [];
       const physical = (path: string, side: string): BoundedPreviewItem => ({ id: JSON.stringify([side, 'file', path]), kind: 'file', path,
         name: path.split('/').pop() ?? path, selection: { type: 'file' } });
-      if (valid && !before.length && previous.sizes.has(oldPath)) before.push(physical(oldPath, 'previous'));
-      if (valid && !after.length && current.sizes.has(file.path)) after.push(physical(file.path, 'current'));
+      if (valid && !before.length && previous.files.has(oldPath)) before.push(physical(oldPath, 'previous'));
+      if (valid && !after.length && current.files.has(file.path)) after.push(physical(file.path, 'current'));
       const source = valid ? await serial(() => sourceStatus(previous, current, oldPath, file.path, signal)) : 'unavailable';
       subjects.set(id, { file, source, before, after, valid });
       const prepared = await serial(() => detail(id));
