@@ -420,15 +420,15 @@ export async function loadExplodedPreviewRoutine(
         sourceElementPath: root.decoded.sourceElements[0]?.sourcePath, sourceIndexComplete: false };
       if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
       if (type === 'ST') {
+        // The export writes the lines of each body to its own file, also when the body is empty.
+        const bodies = ensureArray(grouped.STContent).filter(content => typeof content === 'string' || content.Line === undefined);
         for (const sidecar of structuredTextSources ?? []) {
           if (!await read(sidecar.path)) return { ...paths, diagnostics, references };
           const text = restoreStructuredTextBody(snapshot, root, sidecar.path, state, sidecar.onlineEditType);
           if (text === undefined) return { ...paths, diagnostics, references };
           if (structuredTextSources?.length === 1) structuredText = text;
         }
-        // The export writes the lines of each body to its own file, also when the body is empty.
-        const missing = ensureArray(grouped.STContent).find(content => typeof content === 'string' || content.Line === undefined);
-        if (missing !== undefined) {
+        if (bodies.length > (structuredTextSources?.length ?? 0)) {
           fail('MISSING_PREVIEW_ST', sourcePath, 'The Structured Text file of this routine is missing from the preview.');
           return { ...paths, diagnostics, references };
         }
