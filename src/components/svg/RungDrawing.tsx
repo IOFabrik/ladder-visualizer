@@ -66,7 +66,8 @@ function InstructionDrawing({ layout, theme }: { layout: InstructionLayout; them
           <Label layout={layout} x={width / 2} color={change?.line ?? theme.labelColor} theme={theme} />
           <Wire from={0} to={symbolStart} color={wire} />
           <Wire from={symbolStart + SYMBOL_WIDTH} to={width} color={wire} />
-          <InstructionDiagnosticMarker diagnostics={binding.diagnostics} x={width - 3} y={-SYMBOL_HEIGHT / 2 - 8}
+          {/* The symbol says everything, also when this version has no reviewed operand details. */}
+          <InstructionDiagnosticMarker diagnostics={binding.diagnostics.filter(({ severity }) => severity === 'warning')} x={width - 3} y={-SYMBOL_HEIGHT / 2 - 8}
             color={change?.line ?? theme.labelColor} />
           <g transform={`translate(${symbolStart} ${-SYMBOL_HEIGHT / 2})`}>
             <Symbol mnemonic={mnemonic} color={change?.line

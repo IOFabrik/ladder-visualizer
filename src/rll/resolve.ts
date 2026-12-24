@@ -2,7 +2,7 @@ import { RLL_BUILT_IN_DEFINITIONS } from './catalog.generated';
 import { getRLLControllerFamily as controllerFamily } from './controllers';
 import type {
   RLLAOIDefinition, RLLBoundOperand, RLLDiagnostic, RLLInstructionBinding,
-  RLLInstructionDefinition, RLLOperandDefinition, RLLProvenance,
+  RLLInstructionDefinition, RLLOperandDefinition, RLLPresentation, RLLProvenance,
   RLLResolutionContext, RLLSignature, RLLSourceInstruction,
 } from './types';
 
@@ -99,6 +99,15 @@ function rawOperands(instruction: RLLSourceInstruction): RLLBoundOperand[] {
   }));
 }
 
+/** Relay instructions have the same symbol in every version and on every controller. */
+const RELAY_SYMBOLS: Partial<Record<string, Pick<RLLPresentation, 'symbolType' | 'category'>>> = {
+  XIC: { symbolType: 'contact', category: 'input' },
+  XIO: { symbolType: 'contact', category: 'input' },
+  OTE: { symbolType: 'coil', category: 'output' },
+  OTL: { symbolType: 'coil', category: 'output' },
+  OTU: { symbolType: 'coil', category: 'output' },
+};
+
 function finish(
   instruction: RLLSourceInstruction,
   operands: RLLBoundOperand[],
@@ -108,14 +117,14 @@ function finish(
 ): RLLInstructionBinding {
   const partial = !!definition && (diagnostics.some((d) => d.severity === 'warning') || operands.some((o) => !o.operandId));
   // Contacts/coils have one display slot. Preserve every raw argument for malformed calls.
-  const compact = !!definition && definition.symbolType !== 'box' && operands.length === 1;
+  const relay = operands.length === 1 ? RELAY_SYMBOLS[instruction.mnemonic] : undefined;
   return freeze({
     status: definition ? partial ? 'partial' : 'resolved' : 'unavailable',
     ...(definition ? { definition } : {}), operands, diagnostics,
     provenance: definition?.provenance ?? candidateProvenance ?? [],
     presentation: {
-      symbolType: compact ? definition!.symbolType : 'box',
-      category: compact || definition?.symbolType === 'box' ? definition!.category : 'other',
+      symbolType: relay?.symbolType ?? 'box',
+      category: relay?.category ?? (definition?.symbolType === 'box' ? definition.category : 'other'),
       displayName: definition?.displayName ?? instruction.mnemonic,
       rows: operands.map((operand) => ({
         sourceIndex: operand.sourceIndex, label: operand.label ?? `Param ${operand.sourceIndex + 1}`,

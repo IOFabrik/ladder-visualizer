@@ -42,7 +42,7 @@ createRoot(document.getElementById('root')!).render(
       <section data-rll-preview="comparison">
         <InlineDiffRung model={buildInlineDiffModel({ oldRung, newRung })} width={1398} />
       </section>
-      <h2>Metadata unavailable: generic blocks with raw arguments</h2>
+      <h2>Metadata unavailable: standard contact, generic block with raw arguments</h2>
       <section data-rll-preview="fallback">
         <VirtualizedLadderDiagram rungs={fallback} width={1398} height={120} />
       </section>

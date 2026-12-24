@@ -16,14 +16,28 @@ describe('strict contextual RLL resolution', () => {
     [{ softwareRevision: '34.01' }, 'missing-controller'],
     [{ softwareRevision: '34.01', processorType: '1756-L999' }, 'unsupported-controller'],
   ] as const)('preserves single-argument source without unsupported hints (%j)', (context, reason) => {
-    const binding = resolveRLLInstruction(call('XIC', ['Motor.Ready']), context);
+    const binding = resolveRLLInstruction(call('EQU', ['Motor.Speed']), context);
     expect(binding.status).toBe('unavailable');
     expect(binding.definition).toBeUndefined();
     expect(binding.presentation).toEqual({
-      symbolType: 'box', category: 'other', displayName: 'XIC',
-      rows: [{ sourceIndex: 0, label: 'Param 1', value: 'Motor.Ready' }],
+      symbolType: 'box', category: 'other', displayName: 'EQU',
+      rows: [{ sourceIndex: 0, label: 'Param 1', value: 'Motor.Speed' }],
     });
     expect(binding.diagnostics[0]).toMatchObject({ code: 'RLL_METADATA_UNAVAILABLE', reason });
+  });
+
+  it.each([
+    ['XIC', 'contact', 'input'], ['XIO', 'contact', 'input'],
+    ['OTE', 'coil', 'output'], ['OTL', 'coil', 'output'], ['OTU', 'coil', 'output'],
+  ])('gives %s its symbol in every version, without operand details that were not reviewed', (mnemonic, symbolType, category) => {
+    for (const context of [undefined, { softwareRevision: '17.00' }, { ...v34, softwareRevision: '35.00' }, { ...v34, processorType: 'Unknown' }, v34, v38]) {
+      const binding = resolveRLLInstruction(call(mnemonic, ['Motor.Ready']), context);
+      expect(binding.presentation).toMatchObject({ symbolType, category, rows: [{ value: 'Motor.Ready' }] });
+      const reviewed = context === v34 || context === v38;
+      expect(binding.status).toBe(reviewed ? 'resolved' : 'unavailable');
+      expect(binding.operands[0].operandId !== undefined).toBe(reviewed);
+      expect(resolveRLLInstruction(call(mnemonic, []), context).presentation.symbolType).toBe('box');
+    }
   });
 
   it('does not use a known operand type to bypass source version qualification', () => {
