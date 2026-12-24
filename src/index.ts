@@ -29,43 +29,62 @@
  *   <VirtualizedLadderDiagram routine={routine} />
  * </div>
  * ```
- * 
- * Or pass theme props directly:
- * ```tsx
- * import { VirtualizedLadderDiagram, DARK_THEME } from 'ladder-visualizer';
- * 
- * <VirtualizedLadderDiagram 
- *   routine={routine} 
- *   theme={DARK_THEME}
- * />
- * ```
  */
 
-// Export all types (including theme types)
-export * from './types';
+// Only the names that an application uses are public.
+
+// Project model and theme types
+export { clearAOIs, createEmptyInstructionRegistry } from './types';
+export type {
+  AOILocalTag, AOIParameter, Instruction, InstructionContext, LadderDiagramTheme, ModuleConnection,
+  NormalizedAOI, NormalizedArrayTagValue, NormalizedController, NormalizedDataType, NormalizedDataTypeMember,
+  NormalizedDecoratedTagValue, NormalizedFBDAttachment, NormalizedFBDBody, NormalizedFBDConnection,
+  NormalizedFBDElement, NormalizedModule, NormalizedProgram, NormalizedProgramLocalTag,
+  NormalizedProgramParameter, NormalizedRoutine, NormalizedRoutineType, NormalizedRung, NormalizedTag,
+  NormalizedTagComment, NormalizedTagData, NormalizedTask, NormalizedTrend, NormalizedTrendPen, PlcDocument,
+  PlcEncodedData, PlcResource, PlcSourceElement, PlcSourceMapping, PlcVendorFragment,
+} from './types';
 export { findSourceElement } from './source-elements';
-export { buildModuleHierarchy, type ModuleHierarchyNode } from './module-hierarchy';
+export { buildModuleHierarchy } from './module-hierarchy';
+export type { ModuleHierarchyNode } from './module-hierarchy';
 
-// Export parsers
-export * from './parsers';
+// Parsers
+export {
+  createInstructionContextFromController, hasUnavailableOwnerDeclarations, indexExplodedPreview,
+  loadExplodedPreviewDeclaration, loadExplodedPreviewProperties, loadExplodedPreviewRoutine,
+  parseDocumentString, registerAOIsFromController,
+} from './parsers';
+export type {
+  ExplodedPreviewDeclaration, ExplodedPreviewDeclarationResult, ExplodedPreviewIndex, ExplodedPreviewOwner,
+  ExplodedPreviewPropertyEntry, ExplodedPreviewPropertyResult, ExplodedPreviewRoutineEntry,
+  ExplodedPreviewRoutineResult, ParseLocation, ParseResult, ParseStatus, PreviewDiagnostic,
+  VerifiedExplodedPreviewSource,
+} from './parsers';
 
-// Evidence-backed RLL catalog and binding API, independent of React.
-export * from './rll';
+// Comparison
+export {
+  buildInlineDiffModel, diffControllers, diffDocuments, diffFBD, prepareBoundedPreviewComparison,
+  valuesEqual,
+} from './diff';
+export type {
+  AOIDiff, BoundedPreviewComparison, BoundedPreviewDetail, BoundedPreviewDetailEntry, BoundedPreviewItem,
+  BoundedPreviewRevisionInput, BoundedPreviewSubject, BoundedPreviewValue, ChangeKind, CorrespondenceIssue,
+  DataTypeMemberDiff, DocumentDiff, DocumentRevisionInput, GitPreviewFileChange, InlineDiffRungModel,
+  L5XDiff, ParameterDiff, PreviewResourcePair, ProgramDiff, ProgramLocalTagDiff, PropertyChange, RoutineDiff,
+  RungDiff, TagDiff, TaskDiff,
+} from './diff';
 
-// Studio 5000 reference definitions, independent of any parsed controller.
-export { createPredefinedDataTypes, withPredefinedDataTypes } from './data-types/predefined';
+// Ladder layout
+export {
+  buildInlineDiffRungLayout, calculateInlineDiffRungMinWidth, calculateMinDiagramWidth, calculateRungLayouts,
+  MIN_RUNG_HEIGHT, RAIL_VISUAL_WIDTH,
+} from './layout';
 
-// Export conflict visualization contracts
-export * from './conflict';
-
-// Export diff engine
-export * from './diff';
-
-// Export shared ladder layout helpers
-export * from './layout';
-
-// Export React components
-export * from './components';
-
-// Export CSS defaults for programmatic theming
-export { cssDefaults, ladderDefaults, tableDefaults, badgeDefaults, navigatorDefaults, controllerInfoDefaults, structuredTextDefaults, uiDefaults } from './styles/cssDefaults';
+// React components
+export {
+  AttributeTable, ComparisonPropertyGrid, ComparisonSequence, ConfigurationTable, ContinuousTable,
+  ControllerInfo, FBDDiagram, InlineDiffRung, MetadataTable, ModuleInfoTable, RawRoutineViewer,
+  SourceAttributeInspector, StructuredTextComparison, StructuredTextViewer, TagTable, useMetadataRows,
+  VirtualizedLadderDiagram,
+} from './components';
+export type { ContinuousColumn, FBDDiagramDiagnostic, VirtualizedLadderDiagramProps } from './components';

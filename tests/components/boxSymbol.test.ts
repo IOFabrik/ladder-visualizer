@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BoxSymbol, calculateBoxDimensions } from '../../src/components/svg/BoxSymbol';
+import { BoxSymbol } from '../../src/components/svg/BoxSymbol';
+import { calculateInstructionDimensions } from '../../src/layout';
 import {
   createInstructionRegistry,
   globalInstructionRegistry,
@@ -14,9 +15,10 @@ afterEach(() => {
   globalInstructionRegistry.remove(CUSTOM_MNEMONIC);
 });
 
-describe('calculateBoxDimensions', () => {
+describe('BoxSymbol', () => {
   it('uses registry metadata instead of hardcoded box label maps', () => {
-    const fallback = calculateBoxDimensions(CUSTOM_MNEMONIC, ['DestTag']);
+    const instruction = { mnemonic: CUSTOM_MNEMONIC, operands: ['DestTag'], category: 'other' as const };
+    const fallback = calculateInstructionDimensions(instruction);
 
     globalInstructionRegistry.register({
       mnemonic: CUSTOM_MNEMONIC,
@@ -26,7 +28,7 @@ describe('calculateBoxDimensions', () => {
       symbolType: 'box',
     });
 
-    const registryBacked = calculateBoxDimensions(CUSTOM_MNEMONIC, ['DestTag']);
+    const registryBacked = calculateInstructionDimensions(instruction);
 
     expect(registryBacked.width).toBeGreaterThan(fallback.width);
   });

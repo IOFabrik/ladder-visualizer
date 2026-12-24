@@ -64,7 +64,6 @@ export type NormalizedFBDDiagnosticCode =
   | 'FBD_MISSING_VISIBLE_PINS'
   | 'FBD_DUPLICATE_VISIBLE_PIN'
   | 'FBD_UNKNOWN_VISIBLE_PIN'
-  | 'FBD_MISSING_REQUIRED_ARRAY'
   | 'FBD_UNKNOWN_AOI';
 
 export interface NormalizedFBDDiagnostic {

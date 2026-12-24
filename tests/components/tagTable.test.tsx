@@ -8,9 +8,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TagTable, type ColumnDefinition } from '../../src/components';
-import { parseString } from '../../src/parsers';
 import type { NormalizedDataType, NormalizedTag } from '../../src/types';
 import { createPredefinedDataTypes } from '../../src/data-types/predefined';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const versions = ['33', '34', '35'] as const;
@@ -22,7 +22,7 @@ beforeAll(() => {
 
 function fixtureTags(version: string): NormalizedTag[] {
   const source = readFileSync(join(fixtureDirectory, `tag-values-v${version}.L5X`), 'utf-8');
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   expect(result.success).toBe(true);
   return result.data!.tags;
 }
@@ -169,7 +169,7 @@ describe('TagTable', () => {
 
   it.each(versions)('expands v%s raw-only UDT arrays from the declared type catalog', async (version) => {
     const source = readFileSync(join(fixtureDirectory, `raw-udt-array-v${version}.L5X`), 'utf8');
-    const controller = parseString(source, 'l5x').data!;
+    const controller = parseController(source).data!;
     const raw = controller.programs[0].tags.find((tag) => tag.name === 'RawEvents')!;
     const { container, root } = await renderInteractive([raw], undefined, controller.dataTypes);
 
@@ -196,7 +196,7 @@ describe('TagTable', () => {
 
   it('keeps decorated values authoritative when a declared catalog is also available', async () => {
     const source = readFileSync(join(fixtureDirectory, 'raw-udt-array-v33.L5X'), 'utf8');
-    const controller = parseString(source, 'l5x').data!;
+    const controller = parseController(source).data!;
     const decorated = controller.programs[0].tags.find((tag) => tag.name === 'DecoratedEvents')!;
     const { container, root } = await renderInteractive([decorated], undefined, controller.dataTypes);
 

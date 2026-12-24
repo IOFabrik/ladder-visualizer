@@ -5,89 +5,27 @@
 
 // Controller
 export type {
-  NormalizedController,
-  NormalizedAOI,
-  NormalizedModule,
-  ModuleUsage,
-  ModuleCategory,
-  ModulePort,
-  ModuleConnection,
-  EKeyState,
-  PortType,
-  PLCVendor,
-  SourceFormat,
-  AOIParameter,
-  AOILocalTag,
-  AOIParameterUsage,
-  AOIClass,
+  NormalizedController, NormalizedAOI, NormalizedModule, ModuleUsage, ModuleCategory, ModulePort,
+  ModuleConnection, PortType, AOIParameter, AOILocalTag, AOIParameterUsage, AOIClass,
 } from './controller';
 
 // Program
 export type {
-  NormalizedProgram,
-  NormalizedProgramParameter,
-  NormalizedProgramLocalTag,
-  ProgramParameterUsage,
-  NormalizedProgramType,
-  NormalizedProgramInitialState,
-  NormalizedProgramNotImplementedAction,
-  NormalizedProgramLossOfCommunicationCommand,
-  NormalizedProgramExternalRequestAction,
+  NormalizedProgram, NormalizedProgramParameter, NormalizedProgramLocalTag, ProgramParameterUsage,
 } from './program';
 
 // Task
-export type {
-  NormalizedTask,
-  NormalizedTaskType,
-  NormalizedTaskClass,
-  NormalizedTaskEvent,
-} from './task';
+export type { NormalizedTask, NormalizedTaskType, NormalizedTaskClass } from './task';
 
 // Trends and quick-watch lists
-export type {
-  NormalizedTrend,
-  NormalizedTrendPen,
-  NormalizedTrendCaptureSizeType,
-  NormalizedTrendTriggerType,
-  NormalizedTrendTriggerTargetType,
-  NormalizedTrendSampleType,
-  NormalizedTrendLogicalOperation,
-  NormalizedTrendPenType,
-  NormalizedQuickWatchList,
-  NormalizedWatchTag,
-} from './trend';
+export type { NormalizedTrend, NormalizedTrendPen, NormalizedQuickWatchList } from './trend';
 
 // Routine
 export type {
-  NormalizedRoutine,
-  NormalizedRoutineSource,
-  NormalizedRoutineType,
-  STLine,
-  NormalizedFBDOrientation,
-  NormalizedFBDMetadataSource,
-  NormalizedFBDMetadataValue,
-  NormalizedFBDPosition,
-  NormalizedFBDPlaceholderReason,
-  NormalizedFBDDiagnosticCode,
-  NormalizedFBDDiagnostic,
-  NormalizedFBDReference,
-  NormalizedFBDConnector,
-  NormalizedFBDBlockArray,
-  NormalizedFBDPort,
-  NormalizedFBDArrayRequirement,
-  NormalizedFBDBlock,
-  NormalizedFBDAOIBinding,
-  NormalizedFBDAOI,
-  NormalizedFBDFunction,
-  NormalizedFBDRoutineControl,
-  NormalizedFBDTextBox,
-  NormalizedFBDPlaceholder,
-  NormalizedFBDElement,
-  NormalizedFBDConnectionEndpoint,
-  NormalizedFBDConnection,
-  NormalizedFBDAttachment,
-  NormalizedFBDSheet,
-  NormalizedFBDBody,
+  NormalizedRoutine, NormalizedRoutineType, STLine, NormalizedFBDPosition, NormalizedFBDPlaceholderReason,
+  NormalizedFBDDiagnostic, NormalizedFBDConnector, NormalizedFBDPort, NormalizedFBDBlock,
+  NormalizedFBDPlaceholder, NormalizedFBDElement, NormalizedFBDConnection, NormalizedFBDAttachment,
+  NormalizedFBDSheet, NormalizedFBDBody,
 } from './routine';
 
 // Rung
@@ -95,37 +33,16 @@ export type { NormalizedRung } from './rung';
 
 // Tag
 export type {
-  NormalizedTag,
-  NormalizedTagType,
-  TagScope,
-  ExternalAccess,
-  NormalizedLocalizedText,
-  NormalizedTagComment,
-  NormalizedTagForceData,
-  NormalizedAtomicTagValue,
-  NormalizedArrayElement,
-  NormalizedArrayTagValue,
-  NormalizedStructureTagValue,
-  NormalizedAlarmMessage,
-  NormalizedAlarmTagValue,
-  NormalizedConfigurationTagValue,
-  NormalizedDecoratedTagValue,
-  NormalizedTagData,
+  NormalizedTag, NormalizedTagType, TagScope, ExternalAccess, NormalizedTagComment, NormalizedTagForceData,
+  NormalizedAtomicTagValue, NormalizedArrayElement, NormalizedArrayTagValue, NormalizedStructureTagValue,
+  NormalizedAlarmTagValue, NormalizedConfigurationTagValue, NormalizedDecoratedTagValue, NormalizedTagData,
 } from './tag';
 
 // Data Type
-export type {
-  NormalizedDataType,
-  NormalizedDataTypeMember,
-  DataTypeClass,
-  DataTypeCategory,
-  DataTypeResolution,
-  DataTypeUsage,
-} from './data-type';
+export type { NormalizedDataType, NormalizedDataTypeMember, DataTypeClass, DataTypeUsage } from './data-type';
 
 export type {
   PlcDocument, PlcResource, PlcResourceData, PlcResourceRole, PlcExportTarget,
   PlcVendorFragment, PlcSourceMapping, PlcSourceElement, ParsedXmlValue, PlcEncodedData,
-  PlcSourceQuery, PlcSourceOrigin, PlcSourceLookup,
 } from './document';
 export type { NormalizedControllerProperties, NormalizedProgramProperties, NormalizedAOIProperties } from './properties';

@@ -4,7 +4,7 @@ import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import * as publicAPI from '../../src';
-import type { STLine } from '../../src';
+import type { STLine } from '../../src/types';
 
 interface ComparisonProps { previous?: readonly STLine[]; current?: readonly STLine[]; className?: string }
 const lines = (...texts: string[]): STLine[] => texts.map((text, number) => ({ number, text }));

@@ -54,5 +54,3 @@ export function ContactSymbol({
     </g>
   );
 }
-
-export default ContactSymbol;

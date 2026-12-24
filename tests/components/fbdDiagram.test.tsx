@@ -8,14 +8,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildFBDFlowModel, FBDDiagram } from '../../src/components/fbd/FBDDiagram';
 import { buildFBDSheetLayout } from '../../src/layout';
-import { parseString } from '../../src/parsers';
 import { DARK_THEME, DEFAULT_THEME, type NormalizedFBDBody } from '../../src/types';
 import { withFunctionElement } from '../fixtures/fbdRenderElements';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 
 function fixtureBody(fixture: string, routineName: string): NormalizedFBDBody {
-  const result = parseString(readFileSync(join(fixtureDirectory, fixture), 'utf8'), 'l5x');
+  const result = parseController(readFileSync(join(fixtureDirectory, fixture), 'utf8'));
   const body = result.data?.programs[0]?.routines.find((routine) => routine.name === routineName)?.fbd;
   if (!body) throw new Error('expected normalized level-control FBD body');
   return body;
@@ -27,7 +27,7 @@ function renderElementsBody(): NormalizedFBDBody {
     join(fixtureDirectory, 'fbd-render-elements-v35.L5X'),
     'utf8',
   ));
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   const body = result.data?.programs[0]?.routines.find(
     (routine) => routine.name === 'Elements',
   )?.fbd;
@@ -83,7 +83,6 @@ describe('FBDDiagram', () => {
     expect(rendered.querySelector('.fbd-binding-value')?.getAttribute('fill')).toBe('#000000');
     expect(rendered.querySelector('.fbd-instruction-title[aria-label="DEDT"]')?.getAttribute('aria-label')).toBe('DEDT');
     expect(rendered.querySelector('.fbd-instruction-subtitle[aria-label="DEDT_01"]')?.getAttribute('aria-label')).toBe('DEDT_01');
-    expect(markup).toContain('--fbd-node-background:color-mix(in srgb, #f0f0f0 50%, #ffffff)');
     expect(markup).toContain('fill="color-mix(in srgb, #f0f0f0 50%, #ffffff)"');
     expect(markup).toContain('data-connector-relationship-count="1"');
     expect(markup).toContain('class="react-flow');
@@ -430,7 +429,7 @@ describe('FBDDiagram', () => {
         '<GSV ID="9" X="20" Y="420" Object="WallClockTime" />',
         '<FutureBlock ID="9" X="20" Y="420" />',
       );
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     const body = result.data?.programs[0]?.routines.find(
       (routine) => routine.name === 'Elements',
     )?.fbd;

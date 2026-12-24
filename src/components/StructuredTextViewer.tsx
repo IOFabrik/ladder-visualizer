@@ -158,5 +158,3 @@ export function StructuredTextViewer({
     </div>
   );
 }
-
-export default StructuredTextViewer;

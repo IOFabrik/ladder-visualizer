@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { parseString } from '../../src/parsers';
-import { parseRungDetailed } from '../../src/parsers/rung-parser';
+import { boundRung } from '../bound-rung';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
 import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
 import type { RLLAOIDefinition, RLLResolutionContext } from '../../src/rll';
 import type { NormalizedRung } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 interface EvidenceCase {
   id: string;
@@ -32,9 +32,9 @@ function contextFor(source: EvidenceCase): RLLResolutionContext {
 }
 
 function parseEvidence(source: EvidenceCase): NormalizedRung {
-  const parsed = parseRungDetailed(source.raw, contextFor(source));
-  expect(parsed.diagnostics).toEqual([]);
-  return { number: 0, raw: source.raw, ...parsed };
+  const rung = boundRung(source.raw, contextFor(source));
+  expect(rung.diagnostics).toEqual([]);
+  return rung;
 }
 
 function findCase(mnemonic: string): EvidenceCase {
@@ -112,7 +112,7 @@ describe('actual v34 SDK RLL call evidence', () => {
     const parameters = aoi.parameters.map(parameter => `<Parameter Name="${parameter.name}" TagType="Base" DataType="${parameter.dataType}" Usage="${parameter.usage}" Required="${parameter.required}" Visible="${parameter.visible}"/>`).join('');
     // Composite envelope; the raw rung and parameter properties come from the evidence corpus.
     const xml = `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="${source.context.softwareRevision}" TargetName="Evidence" TargetType="Controller"><Controller Name="Evidence" ProcessorType="${source.context.processorType}"><AddOnInstructionDefinitions><AddOnInstructionDefinition Name="T_LES"><Parameters>${parameters}</Parameters><LocalTags/><Routines/></AddOnInstructionDefinition></AddOnInstructionDefinitions><Programs><Program Name="P"><Routines><Routine Name="R" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text><![CDATA[${source.raw}]]></Text></Rung></RLLContent></Routine></Routines></Program></Programs></Controller></RSLogix5000Content>`;
-    const result = parseString(xml, 'l5x');
+    const result = parseController(xml);
     expect(result.success).toBe(true);
     const rung = result.data!.programs[0].routines[0].rungs[0];
     expect(rung.raw).toBe(source.raw);

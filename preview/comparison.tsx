@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AttributeTable, ComparisonPropertyGrid, ComparisonSequence, diffDocuments, findSourceElement,
-  type ChangeKind, type ComparisonPropertyRow, type DocumentRevision, type DocumentRevisionInput,
+  type ChangeKind, type DocumentRevisionInput,
 } from '../src';
+import type { ComparisonPropertyRow } from '../src/components/comparison/ComparisonPropertyGrid';
+import type { DocumentRevision } from '../src/diff/diffDocuments';
 import '../src/styles/index.css';
 import taskFixture from '../tests/fixtures/l5x/task-scheduling-v35.L5X?raw';
 import parameterFixture from '../tests/fixtures/l5x/program-parameters-v35.L5X?raw';
@@ -156,8 +158,8 @@ body { margin: 0; }
 .comparison-workspace nav section + section { margin-top: 24px; }
 .comparison-workspace nav h2 { display: flex; gap: 10px; align-items: center; }
 .comparison-workspace nav button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 4px 0; overflow-wrap: anywhere; }
-.comparison-workspace nav button[aria-pressed=true] { background: var(--navigator-item-selected-bg); border-color: var(--navigator-item-selected-border); }
-.comparison-workspace small { margin-left: auto; color: var(--lv-text-secondary); }
+.comparison-workspace nav button[aria-pressed=true] { background: var(--table-row-hover-bg); border-color: var(--table-header-border); }
+.comparison-workspace small { margin-left: auto; color: var(--lv-text-muted); }
 .comparison-inspector { min-width: 0; padding: 16px; }
 .comparison-raw { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
 .comparison-raw pre { max-height: 320px; overflow: auto; padding: 12px; border: 1px solid var(--lv-border-default); font-size: 11px; }

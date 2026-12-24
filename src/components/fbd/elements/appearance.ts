@@ -2,7 +2,6 @@ import type { LadderDiagramTheme } from '../../../types';
 
 export const FBD_FONT_FAMILY = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
 
-/** Shared node surface for the regular and comparison viewers. */
 export function fbdNodeBackground(theme: Required<LadderDiagramTheme>): string {
   return `color-mix(in srgb, ${theme.rungNumberBg} 50%, ${theme.boxBgColor})`;
 }

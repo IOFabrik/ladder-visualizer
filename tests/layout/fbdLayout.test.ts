@@ -14,7 +14,6 @@ import {
   routeFBDConnection,
   type FBDPortLayout,
 } from '../../src/layout';
-import { parseString } from '../../src/parsers';
 import type {
   NormalizedFBDConnector,
   NormalizedFBDBody,
@@ -22,13 +21,13 @@ import type {
   NormalizedFBDSheet,
 } from '../../src/types';
 import { withFunctionElement } from '../fixtures/fbdRenderElements';
+import { parseController } from '../parse-controller';
 
 const fixturePath = join(__dirname, '../fixtures/l5x/fbd-level-control-v35.L5X');
 
 function fixtureBody(fixture: string, routineName: string): NormalizedFBDBody {
-  const result = parseString(
+  const result = parseController(
     readFileSync(join(__dirname, `../fixtures/l5x/${fixture}`), 'utf8'),
-    'l5x',
   );
   const body = result.data?.programs[0]?.routines.find(
     (routine) => routine.name === routineName,
@@ -38,7 +37,7 @@ function fixtureBody(fixture: string, routineName: string): NormalizedFBDBody {
 }
 
 function levelControlBody(): NormalizedFBDBody {
-  const result = parseString(readFileSync(fixturePath, 'utf8'), 'l5x');
+  const result = parseController(readFileSync(fixturePath, 'utf8'));
   expect(result).toMatchObject({ success: true, status: 'complete' });
   const body = result.data?.programs[0]?.routines.find((routine) => routine.name === 'MainFBD')?.fbd;
   if (!body) throw new Error('expected normalized level-control FBD body');
@@ -50,7 +49,7 @@ function renderElementsBody(): NormalizedFBDBody {
     join(__dirname, '../fixtures/l5x/fbd-render-elements-v35.L5X'),
     'utf8',
   ));
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   const body = result.data?.programs[0]?.routines.find(
     (routine) => routine.name === 'Elements',
   )?.fbd;
@@ -238,9 +237,8 @@ describe('FBD layout', () => {
   });
 
   it('centers implicit reference and connector terminals on the element edge', () => {
-    const result = parseString(
+    const result = parseController(
       readFileSync(join(__dirname, '../fixtures/l5x/fbd-v35.L5X'), 'utf8'),
-      'l5x',
     );
     const basicBody = result.data?.programs[0]?.routines.find((routine) => routine.name === 'FBDLogic')?.fbd;
     if (!basicBody) throw new Error('expected basic FBD body');
@@ -388,7 +386,7 @@ describe('FBD layout', () => {
       'Type="HLL" ID="4"',
       'Type="HLL" ID="4" AutotuneTag="TuneRef"',
     );
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     const elements = result.data?.programs[0]?.routines[0]?.fbd?.sheets
       .flatMap((sheet) => sheet.elements) ?? [];
     const hll = elements.find(

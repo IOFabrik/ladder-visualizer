@@ -187,5 +187,3 @@ export function InlineDiffRung({
     </svg>
   );
 }
-
-export default InlineDiffRung;

@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { FBDDiagram, parseString, DARK_THEME, DEFAULT_THEME } from '../src';
+import { FBDDiagram, parseDocumentString } from '../src';
+import { DARK_THEME, DEFAULT_THEME } from '../src/types';
 import type { FBDDiagramDiagnostic, NormalizedFBDBody } from '../src';
 import '../src/styles/index.css';
 import './fbd.css';
@@ -14,10 +15,10 @@ type ThemeId = 'light' | 'dark';
 function fixtureBody(fixture: FixtureId): NormalizedFBDBody {
   const source = fixture === 'elements' ? withFunctionElement(elementFixture) : levelControlFixture;
   const routineName = fixture === 'elements' ? 'Elements' : 'MainFBD';
-  const result = parseString(source, 'l5x');
-  const body = result.data?.programs[0]?.routines.find(
-    (routine) => routine.name === routineName,
-  )?.fbd;
+  const routine = parseDocumentString(source).data?.resources.find(
+    (resource) => resource.kind === 'routine' && resource.data.name === routineName,
+  );
+  const body = routine?.kind === 'routine' ? routine.data.fbd : undefined;
   if (!body) throw new Error(`The ${routineName} fixture did not produce an FBD body.`);
   return body;
 }

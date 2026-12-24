@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { NormalizedFBDBody } from '../../src/types';
-import { parseString } from '../../src/parsers';
 
 let flowProps: Record<string, unknown> = {};
 let controlsProps: Record<string, unknown> = {};
@@ -29,13 +28,14 @@ vi.mock('@xyflow/react', async () => {
 });
 
 import { FBDDiagram } from '../../src/components/fbd/FBDDiagram';
+import { parseController } from '../parse-controller';
 
 function levelControlBody(): NormalizedFBDBody {
   const source = readFileSync(
     join(__dirname, '../fixtures/l5x/fbd-level-control-v35.L5X'),
     'utf8',
   );
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   const body = result.data?.programs[0]?.routines.find(
     (routine) => routine.name === 'MainFBD',
   )?.fbd;

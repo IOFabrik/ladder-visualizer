@@ -4,7 +4,7 @@ import { tableStyles } from './table/tableStyles';
 
 export interface ControllerInfoProps extends Pick<SourceAttributeInspectorProps, 'tableOnly' | 'pinName'> {
   controller: NormalizedController;
-  /** Enables exact exported attributes; omitted for JSON/legacy models. */
+  /** Enables exact exported attributes. */
   document?: PlcDocument;
   className?: string;
 }
@@ -29,5 +29,3 @@ export function ControllerInfo({ controller, document, className = '', ...inspec
     <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector {...inspectorOptions} document={document} value={controller} /></div>
   </section>;
 }
-
-export default ControllerInfo;

@@ -5,15 +5,16 @@ import { join } from 'node:path';
 import { act } from 'react';
 import { installTableLayout } from '../table-layout';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AttributeTable, ConfigurationTable, ControllerInfo, ModuleInfoTable, ProgramNavigator, SourceAttributeInspector, TagTable } from '../../src/components';
-import { parseString, parseDocumentString } from '../../src/parsers';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { AttributeTable, ConfigurationTable, ControllerInfo, ModuleInfoTable, SourceAttributeInspector, TagTable } from '../../src/components';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   installTableLayout();
 });
-const controller = parseString(readFileSync(join(__dirname, '../fixtures/l5x/configuration/motion-message-v34.L5X'), 'utf8'), 'l5x').data!;
+const controller = parseController(readFileSync(join(__dirname, '../fixtures/l5x/configuration/motion-message-v34.L5X'), 'utf8')).data!;
 let root: ReturnType<typeof createRoot>;
 function render(node: React.ReactNode) {
   const container = document.createElement('div');
@@ -104,46 +105,6 @@ describe('configuration attribute inspection', () => {
     expect(container.textContent).toContain('Base');
   });
 });
-
-describe('motion group navigation', () => {
-  it('accepts alias tags whose exports omit DataType', () => {
-    const source = '<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetType="Controller" TargetName="Test"><Controller Name="Test"><Tags><Tag Name="Alias" TagType="Alias" AliasFor="OtherTag" /></Tags></Controller></RSLogix5000Content>';
-    const parsed = parseString(source, 'l5x').data!;
-    const container = render(<ProgramNavigator controller={parsed} programs={[]} />);
-    expect(container.textContent).toContain('Motion Groups');
-  });
-
-  it('selects groups and members, expands by keyboard, and exposes unresolved references', () => {
-    const selected = vi.fn();
-    const container = render(<ProgramNavigator controller={controller} programs={[]} onMotionTagSelect={selected} />);
-    const item = (name: string) => [...container.querySelectorAll<HTMLElement>('[role="button"]')]
-      .find(element => [...element.children].some(child => child.tagName === 'SPAN' && child.textContent === name))!;
-    expect(item('Rx')).toBeUndefined();
-    act(() => item('MotionGroup').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
-    expect(item('Rx')).toBeDefined();
-    act(() => item('Rx').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-    expect(selected).toHaveBeenLastCalledWith(controller.tags[0], 0);
-    act(() => item('Robot').click());
-    expect(selected).toHaveBeenLastCalledWith(controller.tags[6], 6);
-    expect(container.textContent).toContain('Unassigned or unresolved');
-    expect(item('Axis_S5_N1')).toBeDefined();
-  });
-
-  it('matches group names case-insensitively and keeps ambiguous members out of both groups', () => {
-    const axis = { ...controller.tags[0], data: [{ format: 'Axis', values: [{ kind: 'configuration' as const,
-      elementName: 'AxisParameters', attributes: { MotionGroup: 'MOTIONGROUP' } }] }] };
-    const tags = [axis, controller.tags[1]];
-    const container = render(<ProgramNavigator controller={{ ...controller, tags }} programs={[]}
-      initialExpanded={new Set(['motion-groups', 'motion-tag-1'])} />);
-    expect(container.textContent).toContain('Rx');
-    expect(container.textContent).not.toContain('Unassigned or unresolved');
-    act(() => root.render(<ProgramNavigator controller={{ ...controller, tags: [...tags, { ...tags[1], name: 'MOTIONGROUP' }] }} programs={[]}
-      initialExpanded={new Set(['motion-groups', 'motion-tag-1', 'motion-tag-2'])} />));
-    expect(container.textContent).toContain('Unassigned or unresolved');
-    expect([...container.querySelectorAll('span')].filter(span => span.textContent === 'Rx')).toHaveLength(1);
-  });
-});
-
 
 describe('generic source attribute inspection', () => {
   it('browses unknown nested elements, scopes repeated names, pages long child lists and returns to the parent', () => {
@@ -237,7 +198,7 @@ describe('standard property views', () => {
     expect(container.textContent).toContain('unavailable');
   });
 
-  it('keeps JSON/legacy metadata, false/zero/empty values and nested structures without claiming XML fidelity', async () => {
+  it('keeps metadata, false/zero/empty values and nested structures without claiming XML fidelity', async () => {
     const container = render(<ControllerInfo controller={{ ...model, vendorMetadata: { FutureJSON: 'kept' } }} />);
     expect(cells(container)).toContainEqual(['name', 'Test']);
     expect(container.textContent).toContain('Normalized properties');

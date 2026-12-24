@@ -7,7 +7,7 @@ import type {
   NormalizedStructureTagValue,
   NormalizedTag,
 } from '../types';
-import type { ColumnDefinition } from './table';
+import type { ColumnDefinition } from './table/GenericTable';
 import {
   combineStyles,
   getRowStyle as getDefaultRowStyle,
@@ -111,8 +111,7 @@ function atomicRow(
   value: Extract<NormalizedDecoratedTagValue, { kind: 'atomic' }>,
   tag: NormalizedTag,
   parentPath: string,
-  depth: number,
-  inheritedStyle?: string
+  depth: number
 ): TagTableRow {
   const path = memberPath(parentPath, value.name);
   return {
@@ -122,7 +121,7 @@ function atomicRow(
     depth,
     value: value.value,
     forceMask: value.forceValue,
-    style: value.radix ?? inheritedStyle,
+    style: value.radix,
     dataType: value.dataType,
     description: firstCommentText(tag, path),
     topLevel: false,
@@ -528,5 +527,3 @@ export function TagTable({
       </tr>;
     }} />;
 }
-
-export default TagTable;

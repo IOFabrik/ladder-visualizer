@@ -1100,13 +1100,6 @@ export type L5XLocalizedDescription =
 // ============================================
 
 /**
- * Type guard helpers
- */
-export function isArray<T>(value: T | T[] | undefined): value is T[] {
-  return Array.isArray(value);
-}
-
-/**
  * Ensure value is an array (wrap single values)
  */
 export function ensureArray<T>(value: T | T[] | undefined): T[] {
@@ -1159,9 +1152,8 @@ export function extractText(desc: L5XDescription | L5XDescription[] | undefined)
 /**
  * Parse boolean string ('true'/'false') to boolean
  */
-export function parseBoolean(value: string | undefined, defaultValue = false): boolean {
-  if (value === undefined) return defaultValue;
-  return value.toLowerCase() === 'true';
+export function parseBoolean(value: string | undefined): boolean {
+  return value?.toLowerCase() === 'true';
 }
 
 /**

@@ -79,7 +79,7 @@ export function SourceAttributeInspector({ document, sourceElements, value, init
 }
 
 
-/** JSON/legacy models expose normalized values, never invented XML attributes.
+/** Predefined types have no exported XML, so they show normalized values, never invented XML attributes.
  * Nested collections mount only when opened, so large controllers stay cheap.
  */
 function NormalizedProperties({ value, className, pinName }: { value: object; className?: string } & Pick<AttributeTableProps, 'pinName'>) {

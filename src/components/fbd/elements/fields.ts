@@ -126,6 +126,6 @@ export function getFBDFields(layout: FBDElementLayout): FBDField[] {
   }
   return result;
 }
-export function portKey(port: FBDPortLayout): string {
+function portKey(port: FBDPortLayout): string {
   return `${port.port.direction}:${port.port.id}`;
 }

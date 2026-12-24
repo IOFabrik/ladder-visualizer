@@ -60,7 +60,7 @@ export interface GenericTableProps<T> {
 
 /**
  * Generic reusable table component with filtering, sorting, and row selection.
- * Used as the base for TagTable, AOILocalTagTable, and AOIParameterTable.
+ * Used by AttributeTable.
  */
 export function GenericTable<T>({
   data,

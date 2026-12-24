@@ -18,17 +18,14 @@
   
   /* Power rails */
   --ladder-power-rail-color: #3366cc;
-  --ladder-power-rail-width: 4px;
   
   /* Wires and connections */
   --ladder-wire-color: #333333;
-  --ladder-wire-width: 1px;
   --ladder-branch-connector-color: #333333;
   
   /* Rung numbers */
   --ladder-rung-number-bg: #f0f0f0;
   --ladder-rung-number-color: #666666;
-  --ladder-rung-number-font-size: 11px;
   
   /* Contact symbols */
   --ladder-contact-color: #333333;
@@ -36,13 +33,11 @@
   
   /* Coil symbols */
   --ladder-coil-color: #333333;
-  --ladder-coil-fill: none;
   
   /* Box symbols (instructions) */
   --ladder-box-border-color: #666666;
   --ladder-box-bg-color: #ffffff;
   --ladder-box-text-color: #000000;
-  --ladder-box-label-color: #333333;
   
   /* Element label text */
   --ladder-label-color: #333333;
@@ -80,8 +75,6 @@
   --table-cell-border-right: #e8e8e8;
   --table-row-alt-bg: #f5f5f5;
   --table-row-hover-bg: #cce8ff;
-  --table-row-selected-bg: #0078d4;
-  --table-row-selected-text: #ffffff;
   
   /* Filter input */
   --table-filter-bg: #ffffff;
@@ -91,50 +84,7 @@
   /* Table container */
   --table-container-border: #a0a0a0;
   --table-count-text: #444444;
-  
-  /* Badge colors */
-  --badge-input-bg: #dff0d8;
-  --badge-input-text: #3c763d;
-  --badge-input-border: #b2dba1;
-  --badge-output-bg: #f2dede;
-  --badge-output-text: #a94442;
-  --badge-output-border: #dca7a7;
-  --badge-inout-bg: #d9edf7;
-  --badge-inout-text: #31708f;
-  --badge-inout-border: #9acfea;
-  
-  /* ============================================
-   * NAVIGATOR COLORS
-   * ============================================ */
-  
-  /* Tree view */
-  --navigator-bg: #ffffff;
-  --navigator-text: #1e1e1e;
-  --navigator-text-secondary: #666666;
-  --navigator-border: #e0e0e0;
-  --navigator-item-hover-bg: #f5f5f5;
-  --navigator-item-selected-bg: #e8f4fc;
-  --navigator-item-selected-border: #0078d4;
-  
-  /* Badge */
-  --navigator-badge-bg: #f0f0f0;
-  --navigator-badge-text: #666666;
-  
-  /* Header */
-  --navigator-header-bg: #1e3f6f;
-  --navigator-header-text: #ffffff;
-  --navigator-header-border: #2b579a;
-  
-  /* ============================================
-   * CONTROLLER INFO COLORS
-   * ============================================ */
-  
-  --controller-info-bg: #ffffff;
-  --controller-info-border: #e0e0e0;
-  --controller-info-title-color: #1e1e1e;
-  --controller-info-label-color: #333333;
-  --controller-info-value-color: #000000;
-  
+
   /* ============================================
    * STRUCTURED TEXT VIEWER COLORS
    * ============================================ */
@@ -162,8 +112,6 @@
   
   /* Backgrounds */
   --lv-bg-primary: #ffffff;
-  --lv-bg-secondary: #f5f5f5;
-  --lv-bg-elevated: #ffffff;
   --lv-bg-row-even: #ffffff;
   --lv-bg-row-odd: #fafafa;
   --lv-bg-cell-even: #f0f0f0;
@@ -171,20 +119,15 @@
   
   /* Text */
   --lv-text-primary: #1e1e1e;
-  --lv-text-secondary: #666666;
   --lv-text-muted: #999999;
   
   /* Borders */
   --lv-border-default: #e0e0e0;
-  --lv-border-strong: #c0c0c0;
-  --lv-border-subtle: #444444;
   
   /* Typography */
   --lv-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --lv-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --lv-font-size-sm: 11px;
   --lv-font-size-base: 12px;
-  --lv-font-size-md: 13px;
 }
 
 /* Dark theme preset (consumers can use or override) */
@@ -199,7 +142,6 @@
   --ladder-box-border-color: #888888;
   --ladder-box-bg-color: #2d2d2d;
   --ladder-box-text-color: #e0e0e0;
-  --ladder-box-label-color: #cccccc;
   --ladder-label-color: #cccccc;
   --ladder-address-color: #aaaaaa;
   --ladder-rung-number-bg: #2a2a2a;
@@ -227,48 +169,12 @@
   --table-cell-border-right: #2d2d2d;
   --table-row-alt-bg: #252525;
   --table-row-hover-bg: #3a3a3a;
-  --table-row-selected-bg: #264f78;
-  --table-row-selected-text: #ffffff;
   --table-filter-bg: #2d2d2d;
   --table-filter-border: #555555;
   --table-filter-text: #e0e0e0;
   --table-container-border: #555555;
   --table-count-text: #aaaaaa;
-  
-  /* Badge colors (dark mode) */
-  --badge-input-bg: #1e3a2e;
-  --badge-input-text: #6fcc7f;
-  --badge-input-border: #3d6b4c;
-  --badge-output-bg: #3a2020;
-  --badge-output-text: #e08080;
-  --badge-output-border: #7a4545;
-  --badge-inout-bg: #1e3a4a;
-  --badge-inout-text: #6fb8e0;
-  --badge-inout-border: #3d6b8a;
-  
-  /* Navigator */
-  --navigator-bg: #1e1e1e;
-  --navigator-text: #e0e0e0;
-  --navigator-text-secondary: #aaaaaa;
-  --navigator-border: #3a3a3a;
-  --navigator-item-hover-bg: #2d2d2d;
-  --navigator-item-selected-bg: #264f78;
-  --navigator-item-selected-border: #4a9eff;
-  --navigator-badge-bg: #3a3a3a;
-  --navigator-badge-text: #aaaaaa;
-  
-  /* Header */
-  --navigator-header-bg: #1a3050;
-  --navigator-header-text: #e0e0e0;
-  --navigator-header-border: #2a4a70;
-  
-  /* Controller Info */
-  --controller-info-bg: #1e1e1e;
-  --controller-info-border: #3a3a3a;
-  --controller-info-title-color: #e0e0e0;
-  --controller-info-label-color: #aaaaaa;
-  --controller-info-value-color: #e0e0e0;
-  
+
   /* Structured Text Viewer */
   --st-bg: #1e1e1e;
   --st-text: #e0e0e0;
@@ -288,16 +194,11 @@
   
   /* General UI */
   --lv-bg-primary: #1e1e1e;
-  --lv-bg-secondary: #252525;
-  --lv-bg-elevated: #2d2d2d;
   --lv-bg-row-even: #1e1e1e;
   --lv-bg-row-odd: #252525;
   --lv-bg-cell-even: #2a2a2a;
   --lv-bg-cell-odd: #252525;
   --lv-text-primary: #e0e0e0;
-  --lv-text-secondary: #aaaaaa;
   --lv-text-muted: #777777;
   --lv-border-default: #3a3a3a;
-  --lv-border-strong: #555555;
-  --lv-border-subtle: #666666;
 }

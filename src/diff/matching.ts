@@ -125,17 +125,6 @@ export function matchByKey<T>(
 }
 
 /**
- * Match entities by a numeric key (e.g., rung number, module id).
- */
-export function matchByNumericKey<T>(
-  oldItems: T[],
-  newItems: T[],
-  keyFn: (item: T) => number,
-): MatchResult<T> {
-  return matchByKey(oldItems, newItems, (item) => String(keyFn(item)));
-}
-
-/**
  * Compare normalized values, ignoring object key order while retaining array order.
  */
 export function valuesEqual(a: unknown, b: unknown): boolean {

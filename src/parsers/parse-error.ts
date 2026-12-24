@@ -1,9 +1,4 @@
 /**
- * Severity level for parse issues
- */
-export type ParseIssueSeverity = 'error' | 'warning' | 'info';
-
-/**
  * Location within the source file where an issue occurred
  */
 export interface ParseLocation {
@@ -83,12 +78,7 @@ export function createParseWarning(
  * Error codes for common parse errors
  */
 export const ParseErrorCodes = {
-  // Format detection errors
-  UNKNOWN_FORMAT: 'UNKNOWN_FORMAT',
-  UNSUPPORTED_FORMAT: 'UNSUPPORTED_FORMAT',
-  
-  // JSON errors
-  INVALID_JSON: 'INVALID_JSON',
+  // Document structure errors
   MISSING_REQUIRED_FIELD: 'MISSING_REQUIRED_FIELD',
   INVALID_FIELD_TYPE: 'INVALID_FIELD_TYPE',
   
@@ -97,8 +87,6 @@ export const ParseErrorCodes = {
   MISSING_L5X_TARGET: 'MISSING_L5X_TARGET',
   AMBIGUOUS_L5X_TARGET: 'AMBIGUOUS_L5X_TARGET',
   UNSUPPORTED_FBD_ONLINE_EDIT: 'UNSUPPORTED_FBD_ONLINE_EDIT',
-  MISSING_ROOT_ELEMENT: 'MISSING_ROOT_ELEMENT',
-  UNSUPPORTED_SCHEMA_VERSION: 'UNSUPPORTED_SCHEMA_VERSION',
   SOURCE_BYTE_LIMIT_EXCEEDED: 'SOURCE_BYTE_LIMIT_EXCEEDED',
   XML_NODE_LIMIT_EXCEEDED: 'XML_NODE_LIMIT_EXCEEDED',
   XML_DEPTH_LIMIT_EXCEEDED: 'XML_DEPTH_LIMIT_EXCEEDED',
@@ -106,14 +94,6 @@ export const ParseErrorCodes = {
   PARSE_CANCELLED: 'PARSE_CANCELLED',
   PARSE_TIMEOUT: 'PARSE_TIMEOUT',
   
-  // Rung parsing errors
-  INVALID_RUNG_SYNTAX: 'INVALID_RUNG_SYNTAX',
-  UNKNOWN_INSTRUCTION: 'UNKNOWN_INSTRUCTION',
-  MISMATCHED_BRACKETS: 'MISMATCHED_BRACKETS',
-  
   // General errors
-  FILE_READ_ERROR: 'FILE_READ_ERROR',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 } as const;
-
-export type ParseErrorCode = typeof ParseErrorCodes[keyof typeof ParseErrorCodes];

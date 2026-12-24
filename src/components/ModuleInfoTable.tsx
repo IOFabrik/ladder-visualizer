@@ -19,5 +19,3 @@ export function ModuleInfoTable({ module, document, className = '', ...inspector
     <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector {...inspectorOptions} document={document} value={module} /></div>
   </section>;
 }
-
-export default ModuleInfoTable;

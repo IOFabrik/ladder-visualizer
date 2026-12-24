@@ -48,11 +48,7 @@ export function resolveResourceLimits(options?: ParseOptions): ParserResourceLim
  * already too long. UTF-8 is never shorter than the original UTF-16 string,
  * so String.length is a safe first rejection test.
  */
-export function exceedsSourceByteLimit(input: string | ArrayBuffer, maxBytes: number): boolean {
-  if (typeof input !== 'string') {
-    return input.byteLength > maxBytes;
-  }
-
+export function exceedsSourceByteLimit(input: string, maxBytes: number): boolean {
   return input.length > maxBytes || new TextEncoder().encode(input).byteLength > maxBytes;
 }
 

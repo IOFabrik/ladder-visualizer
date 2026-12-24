@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
 import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
-import { parseRungDetailed } from '../../src/parsers/rung-parser';
+import { boundRung } from '../bound-rung';
 import { DARK_THEME, DEFAULT_THEME } from '../../src/types';
 import type { NormalizedRung } from '../../src/types';
 import type { RLLResolutionContext } from '../../src/rll';
@@ -17,8 +17,7 @@ const context: RLLResolutionContext = {
   ] }],
 };
 function rung(number: number, raw: string, resolution?: RLLResolutionContext): NormalizedRung {
-  const parsed = parseRungDetailed(raw, resolution);
-  return { number, raw, elements: parsed.elements, instructions: parsed.instructions };
+  return boundRung(raw, resolution, number);
 }
 const verified = [
   rung(0, 'XIC(StartPermissive)OTE(MotorCommand);', context),

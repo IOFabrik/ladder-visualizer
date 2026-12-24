@@ -104,9 +104,6 @@ export const FBD_FUNCTION_METADATA: readonly FBDInstructionMetadata[] = [
   fbdFunction('GRT', ['SourceA', 'SourceB'], ['Dest']),
 ];
 
-/** @deprecated Use FBD_FUNCTION_METADATA. Block metadata is no longer catalog-driven. */
-export const FBD_INSTRUCTION_METADATA = FBD_FUNCTION_METADATA;
-
 function softwareMajor(revision: string | undefined): number | undefined {
   const match = revision?.match(/^(\d+)/);
   return match ? Number(match[1]) : undefined;
@@ -195,11 +192,4 @@ export function resolveBuiltInFBDFunctionMetadata(
   request: FBDFunctionMetadataRequest
 ): FBDMetadataResolution {
   return resolveFBDInstructionMetadata(FBD_FUNCTION_METADATA, { ...request, form: 'function' });
-}
-
-/** @deprecated Use resolveBuiltInFBDFunctionMetadata. */
-export function resolveBuiltInFBDInstructionMetadata(
-  request: FBDMetadataRequest
-): FBDMetadataResolution {
-  return resolveFBDInstructionMetadata(FBD_INSTRUCTION_METADATA, request);
 }

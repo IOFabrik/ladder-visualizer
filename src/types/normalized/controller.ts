@@ -6,16 +6,6 @@ import type { NormalizedTask } from './task';
 import type { NormalizedQuickWatchList, NormalizedTrend } from './trend';
 
 /**
- * Supported PLC vendors
- */
-export type PLCVendor = 'rockwell' | 'siemens' | 'mitsubishi' | 'omron' | 'beckhoff' | 'other';
-
-/**
- * Source format that was used to create this normalized controller
- */
-export type SourceFormat = 'json' | 'l5x' | 'l5k' | 'xml' | 'other';
-
-/**
  * AOI Parameter usage direction
  */
 export type AOIParameterUsage = 'Input' | 'Output' | 'InOut';
@@ -304,10 +294,6 @@ export interface NormalizedController {
   quickWatchLists: NormalizedQuickWatchList[];
 
   // ---- Source Information ----
-  /** Original vendor */
-  vendor?: PLCVendor;
-  /** Source file format */
-  sourceFormat?: SourceFormat;
   /** Any vendor-specific metadata that doesn't fit normalized model */
   vendorMetadata?: Record<string, unknown>;
 }

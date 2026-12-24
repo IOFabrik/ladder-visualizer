@@ -33,14 +33,6 @@
     "react": "^18.0.0",
     "react-dom": "^18.0.0"
   },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": false
-    },
-    "react-dom": {
-      "optional": false
-    }
-  },
   "scripts": {
     "dev": "vite",
     "preview:fbd": "vite --open /preview/fbd.html",
@@ -51,8 +43,6 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:conformance": "vitest run tests/parsers/l5x-conformance.test.ts",
-    "test:preview-corpus": "node scripts/exploded-preview-corpus.mjs",
-    "test:preview-comparison-corpus": "node scripts/exploded-preview-comparison-corpus.mjs",
     "test:visual": "playwright test --config playwright.config.ts",
     "build:performance": "vite build --config vite.performance.config.ts",
     "preview:performance": "vite preview --config vite.performance.config.ts --host 127.0.0.1 --port 4174",
