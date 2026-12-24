@@ -1,5 +1,9 @@
 import type { NormalizedAOIProperties, NormalizedControllerProperties, NormalizedModule, NormalizedProgramProperties, NormalizedTask, PlcSourceElement } from '../../types';
-import { normalizeAOIProperties, normalizeControllerProperties, normalizeModule, normalizeProgramProperties, normalizeTask } from '../l5x/l5x-to-normalized';
+import { normalizeAOIProperties } from '../l5x/aois';
+import { normalizeControllerProperties } from '../l5x/controller';
+import { normalizeModule } from '../l5x/modules';
+import { normalizeProgramProperties } from '../l5x/programs';
+import { normalizeTask } from '../l5x/tasks';
 import { collectPropertyNumericWarnings } from '../l5x/l5x-property-warnings';
 import { ensureArray, type L5XAddOnInstruction, type L5XContent, type L5XModule, type L5XProgram, type L5XTask } from '../l5x/l5x-types';
 import type { XmlNode } from '../l5x/read-xml';

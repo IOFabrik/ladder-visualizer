@@ -22,7 +22,7 @@ import {
   type L5XArray,
   type L5XArrayMember,
 } from './l5x-types';
-import { l5xToNormalized } from './l5x-to-normalized';
+import { l5xToNormalized } from './controller';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import type { DecodedXml } from './read-xml';
 import { parseSFCRoutineSources } from './l5x-sfc-source';

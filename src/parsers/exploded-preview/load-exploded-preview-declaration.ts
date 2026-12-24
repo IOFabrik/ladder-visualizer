@@ -1,6 +1,9 @@
 import { createPredefinedDataType } from '../../data-types/predefined';
 import type { AOILocalTag, AOIParameter, NormalizedDataType, NormalizedProgramLocalTag, NormalizedProgramParameter, NormalizedTag, PlcSourceElement } from '../../types';
-import { createAOIDataType, normalizeAOILocalTag, normalizeAOIParameter, normalizeDataType, normalizeProgramLocalTags, normalizeProgramParameters, normalizeTag } from '../l5x/l5x-to-normalized';
+import { createAOIDataType, normalizeDataType } from '../l5x/data-types';
+import { normalizeAOILocalTag, normalizeAOIParameter } from '../l5x/aois';
+import { normalizeProgramLocalTags, normalizeProgramParameters } from '../l5x/programs';
+import { normalizeTag } from '../l5x/tags';
 import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, type L5XTag, type L5XTagData } from '../l5x/l5x-types';
 import { readConfigurationData } from '../l5x/l5x-configuration';
 import { readXml, type XmlNode } from '../l5x/read-xml';

@@ -3,7 +3,7 @@ import { createInstructionRegistry, getRLLResolutionContext, type InstructionCon
 import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
-import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { normalizeRoutine } from '../l5x/routines';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';

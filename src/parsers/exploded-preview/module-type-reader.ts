@@ -1,5 +1,5 @@
 import type { NormalizedDataType } from '../../types';
-import { createModuleDataTypeCatalog } from '../l5x/l5x-to-normalized';
+import { createModuleDataTypeCatalog } from '../l5x/data-types';
 import type { L5XModule } from '../l5x/l5x-types';
 import type { ExplodedPreviewDeclaration, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import type { PreviewDiagnostic, PreviewFile } from './inventory';
