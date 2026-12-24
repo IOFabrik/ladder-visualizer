@@ -51,7 +51,10 @@ describe('document-scoped RLL bindings', () => {
       const rung = result.data!.programs[0].routines[0].rungs[0];
       expect(rung.diagnostics).toEqual([]);
       expect(rung.instructions.every(instruction => instruction.binding?.status === 'unavailable')).toBe(true);
-      expect(rung.instructions.every(instruction => instruction.binding?.presentation.symbolType === 'box')).toBe(true);
+      for (const { binding } of rung.instructions) binding!.presentation.rows.forEach((row, index) => {
+        expect(row.label).toBe(`Param ${index + 1}`);
+        expect(row.memberReference).toBeUndefined();
+      });
     }
   });
 
