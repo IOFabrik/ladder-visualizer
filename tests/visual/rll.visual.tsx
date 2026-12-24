@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
-import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
+import { InlineDiffRung } from '../../src/components/svg/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
 import { boundRung } from '../bound-rung';
 import type { NormalizedRung } from '../../src/types';

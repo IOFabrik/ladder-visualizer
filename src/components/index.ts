@@ -1,5 +1,6 @@
 // Ladder and function block diagrams
-export { InlineDiffRung, VirtualizedLadderDiagram, type VirtualizedLadderDiagramProps } from './svg';
+export { InlineDiffRung } from './svg/InlineDiffRung';
+export { VirtualizedLadderDiagram, type VirtualizedLadderDiagramProps } from './svg/VirtualizedLadderDiagram';
 export { FBDDiagram, type FBDDiagramDiagnostic } from './fbd';
 
 // Tag Table

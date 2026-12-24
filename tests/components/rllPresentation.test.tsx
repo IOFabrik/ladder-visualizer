@@ -1,13 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BoxSymbol } from '../../src/components/svg/BoxSymbol';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
-import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
+import { InlineDiffRung } from '../../src/components/svg/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
-import { calculateInstructionDimensions, calculateBoundBoxDimensions, getBoxRows, getInstructionBinding } from '../../src/layout';
-import { prepareInlineDiffRungRenderLayout } from '../../src/layout/diffLayoutAdapters';
+import { buildRungModel, layoutRung } from '../../src/layout';
 import { resolveRLLInstruction } from '../../src/rll';
-import type { Instruction, NormalizedRung } from '../../src/types';
+import { getInstructionBinding } from '../../src/rll/instructionPresentation';
+import type { Instruction, InstructionContext, NormalizedRung } from '../../src/types';
 import { createInstructionRegistry } from '../../src/types';
 import { verifiedRLLContext, withVerifiedRLLBinding } from '../fixtures/rllContext';
 
@@ -17,6 +16,12 @@ function rung(instruction: Instruction): NormalizedRung {
 
 function bound(mnemonic: string, operands: string[]): Instruction {
   return withVerifiedRLLBinding({ mnemonic, operands, category: 'other' });
+}
+
+/** Width of the first instruction in the layout. */
+function measuredWidth(model: Parameters<typeof layoutRung>[0], context?: InstructionContext): number {
+  const { conditions, operations } = layoutRung(model, 0, context);
+  return [...conditions.parts, ...operations.parts][0].width;
 }
 
 function boxWidth(markup: string): number {
@@ -44,14 +49,14 @@ describe('RLL presentation across layout and rendering', () => {
         expect(markup).toContain('data-rll-diagnostic="true"');
       }
       expect(boxWidth(ordinary)).toBe(boxWidth(comparison));
-      expect(calculateInstructionDimensions(instruction).width).toBe(boxWidth(ordinary));
+      expect(measuredWidth(buildRungModel(rung(instruction)))).toBe(boxWidth(ordinary));
     }
   });
 
   it('uses the same verified rows and measured box width in ordinary and comparison SVG', () => {
     const instruction = bound('ADD', ['SourceOne', 'SourceTwo', 'Destination']);
     const binding = getInstructionBinding(instruction);
-    const dimensions = calculateInstructionDimensions(instruction);
+    const width = measuredWidth(buildRungModel(rung(instruction)));
     const ordinary = renderToStaticMarkup(<VirtualizedLadderDiagram rungs={[rung(instruction)]} />);
     const comparison = renderToStaticMarkup(<InlineDiffRung model={buildInlineDiffModel({ oldRung: rung(instruction), newRung: rung(instruction) })} />);
     expect(binding.status).toBe('resolved');
@@ -59,14 +64,14 @@ describe('RLL presentation across layout and rendering', () => {
       expect(ordinary).toContain(row.label);
       expect(comparison).toContain(row.label);
     }
-    expect(boxWidth(ordinary)).toBe(dimensions.width);
-    expect(boxWidth(comparison)).toBe(dimensions.width);
+    expect(boxWidth(ordinary)).toBe(width);
+    expect(boxWidth(comparison)).toBe(width);
   });
 
   it('keeps timer placeholders separate from independently proven member references and measures both', () => {
     const instruction = bound('TON', ['TimerTag', '?', '?']);
     const binding = getInstructionBinding(instruction);
-    const markup = renderToStaticMarkup(<BoxSymbol mnemonic="TON" operands={instruction.operands} binding={binding} />);
+    const markup = renderToStaticMarkup(<InlineDiffRung model={buildRungModel(rung(instruction))} />);
     const references = binding.presentation.rows.filter(({ memberReference }) => memberReference);
     expect(binding.status).toBe('resolved');
     expect(references).toHaveLength(2);
@@ -74,22 +79,18 @@ describe('RLL presentation across layout and rendering', () => {
     expect(markup.match(/>\?<\/text>/g)).toHaveLength(2);
     expect(markup).toContain('TimerTag.PRE');
     expect(markup).toContain('TimerTag.ACC');
-    expect(getBoxRows(binding.presentation).filter(({ memberBaselineY }) => memberBaselineY !== undefined)).toHaveLength(2);
-    expect(boxWidth(markup)).toBe(calculateBoundBoxDimensions('TON', binding.presentation).width);
+    expect(boxWidth(markup)).toBe(measuredWidth(buildRungModel(rung(instruction))));
   });
 
   it('keeps raw source indexes for count-delimited JSR operand highlights', () => {
     const before = bound('JSR', ['SubRoutine', '1', 'OldInput', 'ReturnTag']);
     const after = bound('JSR', ['SubRoutine', '1', 'LongUpdatedInputTag', 'ReturnTag']);
     const model = buildInlineDiffModel({ oldRung: rung(before), newRung: rung(after) });
-    const prepared = prepareInlineDiffRungRenderLayout(model);
     const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
     expect(markup).toContain('data-inline-diff-operand-index="2"');
     expect(markup).toContain('LongUpdatedInputTag');
     expect(markup).toContain('OldInput');
-    const node = [...prepared.layout.lines[0].conditions, ...prepared.layout.lines[0].operations][0];
-    expect(node.kind).toBe('instruction');
-    expect(boxWidth(markup)).toBe(node.dimensions.width);
+    expect(boxWidth(markup)).toBe(measuredWidth(model));
     expect(markup).not.toContain('NaN');
   });
 
@@ -97,11 +98,9 @@ describe('RLL presentation across layout and rendering', () => {
     const before = bound('ADD', ['AnExtremelyLongPreviousSourceArgument', 'B', 'Dest']);
     const after = bound('ADD', ['A', 'B', 'Dest']);
     const model = buildInlineDiffModel({ oldRung: rung(before), newRung: rung(after) });
-    const prepared = prepareInlineDiffRungRenderLayout(model);
     const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-    const node = prepared.layout.lines[0].operations[0];
-    expect(boxWidth(markup)).toBe(node.dimensions.width);
-    expect(node.dimensions.width).toBeGreaterThan(calculateInstructionDimensions(after).width);
+    expect(boxWidth(markup)).toBe(measuredWidth(model));
+    expect(measuredWidth(model)).toBeGreaterThan(measuredWidth(buildRungModel(rung(after))));
   });
 
   it('renders unresolved v38 timer positions neutrally with the same local explanation in both views', () => {
@@ -124,10 +123,11 @@ describe('RLL presentation across layout and rendering', () => {
     expect(boxWidth(ordinary)).toBe(boxWidth(comparison));
   });
 
-  it('adapts direct component callers through verified context without changing their props', () => {
+  it('labels instructions without a binding from the context', () => {
     const instructionContext = { instructionRegistry: createInstructionRegistry(verifiedRLLContext), rll: verifiedRLLContext };
-    const markup = renderToStaticMarkup(<BoxSymbol mnemonic="ADD" operands={['A', 'B', 'Dest']} instructionContext={instructionContext} />);
+    const model = buildRungModel(rung({ mnemonic: 'ADD', operands: ['A', 'B', 'Dest'], category: 'math' }));
+    const markup = renderToStaticMarkup(<InlineDiffRung model={model} instructionContext={instructionContext} />);
     expect(markup).not.toContain('Param 1');
-    expect(boxWidth(markup)).toBe(calculateInstructionDimensions({ mnemonic: 'ADD', operands: ['A', 'B', 'Dest'], category: 'math' }, instructionContext).width);
+    expect(boxWidth(markup)).toBe(measuredWidth(model, instructionContext));
   });
 });
