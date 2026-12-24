@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchByKey, matchByNumericKey, diffProperties, valuesEqual } from '../../src/diff/matching';
+import { matchByKey, diffProperties, valuesEqual } from '../../src/diff/matching';
 
 describe('matchByKey', () => {
   it('reserves duplicate matches by source rather than nested RLL bindings and categories', () => {
@@ -109,21 +109,6 @@ describe('matchByKey', () => {
     expect(result.added).toHaveLength(0);
     expect(result.removed).toHaveLength(1);
     expect(result.matched).toHaveLength(0);
-  });
-});
-
-describe('matchByNumericKey', () => {
-  it('should match items by numeric key', () => {
-    const old = [{ number: 0 }, { number: 1 }, { number: 2 }];
-    const nu = [{ number: 0 }, { number: 2 }, { number: 3 }];
-
-    const result = matchByNumericKey(old, nu, (i) => i.number);
-
-    expect(result.added).toHaveLength(1);
-    expect(result.added[0].number).toBe(3);
-    expect(result.removed).toHaveLength(1);
-    expect(result.removed[0].number).toBe(1);
-    expect(result.matched).toHaveLength(2);
   });
 });
 

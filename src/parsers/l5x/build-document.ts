@@ -25,7 +25,7 @@ import {
 import { l5xToNormalized } from './l5x-to-normalized';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import type { DecodedXml } from './read-xml';
-import { parseSFCRoutineSources, type SFCRoutineSourceResolver } from './l5x-sfc-source';
+import { parseSFCRoutineSources } from './l5x-sfc-source';
 import { readConfigurationData } from './l5x-configuration';
 import { finalizeController } from '../aoi-registration';
 import {
@@ -35,7 +35,7 @@ import {
 } from '../resource-guards';
 
 /** Build one logical L5X tree after all of its declarations have been assembled. */
-export function buildDocument(decoded: DecodedXml, options?: ParseOptions, routineSource?: SFCRoutineSourceResolver): ParseResult<PlcDocument> {
+export function buildDocument(decoded: DecodedXml, options?: ParseOptions): ParseResult<PlcDocument> {
   options = withParseDeadline(options);
   const executionError = checkParseExecution(options);
   if (executionError) return createFailureResult([executionError]);
@@ -48,7 +48,7 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions, routi
   try {
     const { controller, context } = finalizeController(l5xToNormalized(xml));
     const document = l5xToDocument(xml, controller, encodedData, sourceElements);
-    const sourceError = parseSFCRoutineSources(document, content, options, routineSource);
+    const sourceError = parseSFCRoutineSources(document, content, options);
     if (sourceError) return createFailureResult([sourceError]);
     const tagWarnings = collectUnsupportedTagWarnings(xml);
     const taskWarnings = collectTaskWarnings(xml, controller);

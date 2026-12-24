@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
-import { openExplodedPreview } from '../../src';
 import { parseDocumentString } from '../../src/parsers';
 import { diffParsedDocuments } from '../../src/diff/diffParsedDocuments';
 import type { L5XDiff } from '../../src/diff/types';
@@ -126,27 +124,11 @@ describe('source-aware native document comparison views', () => {
     expect(JSON.stringify(current.data)).toBe(before);
   });
 
-  it('binds foreign nested declarations through captured producer-normalized attribute values', async () => {
-    const root = 'RSLogix5000Content', options = `${root}/export-options.yaml`, skeleton = `${root}/${root}.xml`;
-    const encode = (text: string) => new TextEncoder().encode(text), hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-    const open = async (member: string) => {
-      const files: Record<string, Uint8Array> = {
-        [options]: encode('schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n'),
-        [skeleton]: encode(envelope(`<Tags/><Programs/><AddOnInstructionDefinitions/><DataTypes><DataType Name="T"><Members>${member}</Members></DataType></DataTypes>`)),
-      };
-      files['manifest.json'] = encode(JSON.stringify({ schemaVersion: 2, fixture: { testGenerated: true }, source: { path: 'Controlled.ACD', sizeBytes: 0, sha256: hash(new Uint8Array()) },
-        generator: { helperVersion: 'controlled', vendorRevision: '923a9675a53637515c8a5088ff7eed41a9b3eb82', formatVersion: 2, configurationSha256: hash(files[options]) },
-        files: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength, sha256: hash(bytes) })) }));
-      return openExplodedPreview({ entries: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength })), readBytes: async path => files[path] });
-    };
-    const previous = await open('<Member xmlns="urn:foreign" Name="  Hidden  " DataType="DINT"/>'), current = await open('<Member Name="New" DataType="DINT"/>');
-    expect(previous.parseResult.success).toBe(true);
-    const type = previous.parseResult.data!.resources.find(resource => resource.kind === 'dataType')!;
-    if (type.kind !== 'dataType') throw new Error('Controlled type missing');
-    expect(type.data.members[0].name).toBe('Hidden');
-    expect(previous.parseResult.data!.sourceElements!.find(header => header.name === 'Member')!.attributes.Name).toBe('  Hidden  ');
-    const result = compare(previous.parseResult, current.parseResult);
-    expect(result.typed?.dataTypes[0].memberDiffs).toMatchObject([{ name: 'New', kind: 'added' }]);
-    expect(result.typed?.dataTypes[0].memberDiffs).toHaveLength(1);
+  it('does not match a member in another XML namespace with a native member', () => {
+    const type = (member: string) => parsed(`<DataTypes><DataType Name="T"><Members>${member}</Members></DataType></DataTypes>`);
+    const previous = type('<Member xmlns="urn:foreign" Name="  Hidden  " DataType="DINT"/>'), current = type('<Member Name="New" DataType="DINT"/>');
+    const { memberDiffs } = compare(previous, current).typed!.dataTypes[0];
+    expect(memberDiffs).toMatchObject([{ name: 'New', kind: 'added' }]);
+    expect(memberDiffs).toHaveLength(1);
   });
 });

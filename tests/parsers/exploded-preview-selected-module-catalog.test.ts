@@ -5,11 +5,9 @@ import { installTableLayout } from '../table-layout';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  indexExplodedPreview, loadExplodedPreviewDeclaration, parseString, TagTable,
-  type NormalizedDataType,
-} from '../../src';
+import { indexExplodedPreview, loadExplodedPreviewDeclaration, TagTable, type NormalizedDataType } from '../../src';
 import { element, preview, root } from './selected-declaration-fixtures';
+import { parseController } from '../parse-controller';
 
 const template = readFileSync(resolve(process.cwd(), 'tests/fixtures/l5x/data-type-catalog-v35.L5X'), 'utf8');
 const moduleType = 'AB:1756_SOE_FIFO:I:0';
@@ -134,7 +132,7 @@ describe('required selected module-defined member catalog', () => {
 
   it('matches eager module schema while transferring only the required bounded schema', async () => {
     const input = await indexedModule();
-    const eager = parseString(template.replace('<Tags>', `<Tags>${rawTag}`), 'l5x');
+    const eager = parseController(template.replace('<Tags>', `<Tags>${rawTag}`));
     expect(eager.success).toBe(true);
     const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
     expect(result.model).toEqual({ kind: 'tag', value: eager.data!.tags.find(tag => tag.name === 'Buffer') });

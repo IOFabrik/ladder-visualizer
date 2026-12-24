@@ -398,19 +398,12 @@ describe('verified exploded preview Organizer index', () => {
 });
 
 const samplesRoot = process.env.AB_SAMPLES_ROOT;
-describe.runIf(!!samplesRoot)('pinned AB-samples Organizer parity', () => {
+describe.runIf(!!samplesRoot)('project tree of real previews', () => {
   for (const sample of ['Add_On_Instructions_Samples', 'SOE_Module_FIFOExtract', 'PLC5_status', 'Smart_Belt']) {
-    it(`matches the eager verified tree for ${sample}`, async () => {
-      const directory = join(samplesRoot!, 'ACD files', 'v34', `${sample}.preview`);
-      const source = fixtureSource(directory);
-      const index = await api.indexExplodedPreview(source);
-      const eager = await api.openExplodedPreview({
-        entries: source.entries,
-        readBytes: path => source.readBytes(path, { offset: 0, length: source.entries.find(entry => entry.path === path)!.sizeBytes }),
-      });
-      expect(eager.parseResult.success, JSON.stringify(eager.diagnostics)).toBe(true);
+    it(`lists the tasks, programs, AOIs and routines of ${sample} as its L5X file does`, async () => {
+      const index = await api.indexExplodedPreview(fixtureSource(join(samplesRoot!, 'ACD files', 'v34', `${sample}.preview`)));
       expect(index.diagnostics).toEqual([]);
-      const resources = eager.parseResult.data!.resources;
+      const { resources } = api.parseDocumentString(readFileSync(join(samplesRoot!, `${sample}.L5X`), 'utf8')).data!;
       const controller = resources.find(resource => resource.kind === 'controller')!;
       expect(index.tasks.map(task => [task.name, task.scheduledPrograms]).sort()).toEqual(
         controller.data.tasks.map(task => [task.name, task.scheduledProgramNames]).sort(),

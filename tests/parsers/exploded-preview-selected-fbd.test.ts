@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { indexExplodedPreview, loadExplodedPreviewRoutine, parseString, type VerifiedExplodedPreviewSource } from '../../src';
+import { indexExplodedPreview, loadExplodedPreviewRoutine, type VerifiedExplodedPreviewSource } from '../../src';
 import cases from '../fixtures/exploded-preview/fbd-context/cases.json';
+import { parseController } from '../parse-controller';
 
 const root = 'RSLogix5000Content';
 const programPath = `${root}/Programs/ProcessSimulation/Routines/MainFBD.xml`;
@@ -39,12 +40,12 @@ function preview(files: Record<string, string>, projected = true) {
 }
 
 const fixture = (id: string) => cases.find(test => test.id === id)!.files;
-const oracle = (id: string) => parseString(readFileSync(new URL(`../fixtures/exploded-preview/fbd-context/oracles/${id}.L5X`, import.meta.url), 'utf8'), 'l5x').data!;
+const oracle = (id: string) => parseController(readFileSync(new URL(`../fixtures/exploded-preview/fbd-context/oracles/${id}.L5X`, import.meta.url), 'utf8')).data!;
 
 describe('selected exploded-preview FBD loading', () => {
   it.each([17, 33, 34, 35])('preserves existing static FBD semantics and context for software v%i', async major => {
     const xml = readFileSync(new URL(`../fixtures/l5x/fbd-v${major === 17 ? 33 : major}.L5X`, import.meta.url), 'utf8');
-    const expected = parseString(xml, 'l5x').data!.programs[0];
+    const expected = parseController(xml).data!.programs[0];
     const routineXml = xml.match(/<Routine\b[\s\S]*?<\/Routine>/)![0];
     const path = `${root}/Programs/P/Routines/Logic.xml`;
     const files = {

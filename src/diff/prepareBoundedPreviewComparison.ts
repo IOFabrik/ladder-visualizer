@@ -12,8 +12,7 @@ import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources, indexRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
 import { declarationOrder, diffControllerInfo, diffDataTypes, taskOwnsProgramDeclaration } from './diffControllers';
-import type { GitPreviewFileChange } from './compareExplodedPreviews';
-import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, PropertyChange, RoutineDiff } from './types';
+import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, GitPreviewFileChange, PropertyChange, RoutineDiff } from './types';
 
 /** Inputs belong to one immutable, verified capture. Projections never replace originals. */
 export type BoundedPreviewRevisionInput =

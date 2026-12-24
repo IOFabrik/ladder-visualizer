@@ -4,14 +4,14 @@ import { collectEncodedData } from '../l5x/l5x-encoded-data';
 import type { DecodedXml, OrderedXmlNode } from '../l5x/read-xml';
 import { createParseError } from '../parse-error';
 import type { PreviewSnapshot } from './inventory';
-import type { PreviewController } from './v2/controller';
-import type { PreviewFileOrigin } from './v2/shared/read-xml-collection';
+import type { StructuredTextFileOrigin, XmlFileOrigin } from './v2/shared/read-xml-collection';
 
 /** Final logical occurrence headers; physical headers/payloads are never rewritten. */
 export function rebasePreviewSource(snapshot: Pick<PreviewSnapshot, 'operation'>,
-  assembly: Pick<PreviewController, 'files' | 'decoded' | 'origins' | 'textOrigins'>): {
-  decoded: DecodedXml; origins: ReadonlyMap<string, PreviewFileOrigin>;
-} {
+  assembly: {
+    files: ReadonlyMap<string, DecodedXml>; decoded: DecodedXml;
+    origins: ReadonlyMap<OrderedXmlNode, XmlFileOrigin>; textOrigins: ReadonlyMap<OrderedXmlNode, StructuredTextFileOrigin>;
+  }): DecodedXml {
   const payloads = new Map<PlcSourceElement, PlcEncodedData>();
   const incomplete = (path: string) => {
     snapshot.operation.stop(createParseError('The captured opaque XML evidence is incomplete.', {
@@ -31,7 +31,6 @@ export function rebasePreviewSource(snapshot: Pick<PreviewSnapshot, 'operation'>
     if (file.encodedData.length && index !== file.encodedData.length) incomplete(path);
   }
   const sourceElements: PlcSourceElement[] = [], encodedData: PlcEncodedData[] = [];
-  const origins = new Map<string, PreviewFileOrigin>();
   const visit = (nodes: OrderedXmlNode[], parentPath?: string) => {
     const counts = new Map<string, number>();
     for (const node of nodes) {
@@ -43,7 +42,6 @@ export function rebasePreviewSource(snapshot: Pick<PreviewSnapshot, 'operation'>
       const count = (counts.get(name) ?? 0) + 1;
       counts.set(name, count);
       const sourcePath = parentPath ? `${parentPath}/${name}[${count}]` : `/${name}`;
-      origins.set(sourcePath, origin);
       sourceElements.push({ sourcePath, ...(parentPath ? { parentPath } : {}), name, attributes: readSourceAttributes(node[':@']) });
       if ('kind' in origin) { visit(children as OrderedXmlNode[], sourcePath); continue; }
       let payload = payloads.get(origin.sourceElement);
@@ -64,6 +62,6 @@ export function rebasePreviewSource(snapshot: Pick<PreviewSnapshot, 'operation'>
       visit(children as OrderedXmlNode[], sourcePath);
     }
   };
-  visit(assembly.decoded!.ordered);
-  return { decoded: { ...assembly.decoded!, sourceElements, encodedData }, origins };
+  visit(assembly.decoded.ordered);
+  return { ...assembly.decoded, sourceElements, encodedData };
 }

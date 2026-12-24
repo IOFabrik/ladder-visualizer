@@ -6,9 +6,8 @@ import {
 } from '../resource-guards';
 import { readXml, type DecodedXml } from '../l5x/read-xml';
 
-/** maxXmlNodes also bounds derived AOI dependency-edge visits in a preview. */
 export interface PreviewResourceLimits extends ParserResourceLimits {
-  /** Includes the manifest; the pinned corpus needs at most 262 observed files. */
+  /** Includes the manifest. */
   maxFiles: number;
 }
 export interface PreviewOperationOptions extends ParseOptions {
@@ -127,21 +126,6 @@ export class PreviewOperation {
     }
   }
 
-  /** Conservative pre-read gate for accepted supplier hints; never charges actual byte usage. */
-  checkByteHints(entries: readonly { path: string; sizeBytes: number }[]): void {
-    let hinted = this.counts.bytes;
-    for (const entry of entries) {
-      this.check(entry.path);
-      if (typeof entry.sizeBytes === 'number' && entry.sizeBytes >= 0) hinted += entry.sizeBytes;
-      if (hinted > this.limits.maxSourceBytes) {
-        this.stop(createParseError('The preview reader size hints exceed the configured byte limit before reading.', {
-          code: ParseErrorCodes.SOURCE_BYTE_LIMIT_EXCEEDED,
-        }), entry.path);
-        this.check(entry.path);
-      }
-    }
-  }
-
   /** Call before allocating ST Lines or additional native CDATA sections. */
   chargeGeneratedLines(count: number, path: string): void {
     this.chargeNodes(count, path);
@@ -158,7 +142,7 @@ export class PreviewOperation {
     }
   }
 
-  decodeXml(input: string | ArrayBuffer, path: string): ParseResult<DecodedXml> {
+  decodeXml(input: string, path: string): ParseResult<DecodedXml> {
     try {
       this.check(path);
       const result = readXml(input, { ...this.options, resourceLimits: {

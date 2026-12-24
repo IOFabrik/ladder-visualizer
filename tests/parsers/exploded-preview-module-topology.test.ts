@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildModuleHierarchy, indexExplodedPreview, parseString, type ModuleHierarchyNode } from '../../src';
+import { buildModuleHierarchy, indexExplodedPreview, type ModuleHierarchyNode } from '../../src';
 import { preview, root } from './selected-declaration-fixtures';
+import { parseController } from '../parse-controller';
 
 const path = (name: string) => `${root}/Modules/${name}.xml`;
 const module = (name: string, attributes = '', ports = '') => `<Module Name="${name}" ${attributes}>${ports ? `<Ports>${ports}</Ports>` : ''}</Module>`;
@@ -51,7 +52,7 @@ describe('bounded module topology in the public preview index', () => {
       ]],
     ]);
     const document = `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="${revision}" TargetType="Controller" TargetName="Fixture"><Controller Name="Fixture"><Modules>${modules.join('')}</Modules></Controller></RSLogix5000Content>`;
-    const l5x = parseString(document, 'l5x');
+    const l5x = parseController(document);
     expect(l5x.success).toBe(true);
     expect(actual).toEqual(shape(buildModuleHierarchy(l5x.data!.modules)));
     expect(entries.find(entry => entry.name === 'Adapter')?.moduleTopology).toMatchObject({

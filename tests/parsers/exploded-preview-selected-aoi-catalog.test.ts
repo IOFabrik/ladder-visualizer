@@ -6,11 +6,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SaxesParser } from 'saxes';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  indexExplodedPreview, loadExplodedPreviewDeclaration, parseString, TagTable,
-  type NormalizedDataType,
-} from '../../src';
+import { indexExplodedPreview, loadExplodedPreviewDeclaration, TagTable, type NormalizedDataType } from '../../src';
 import { element, ownerPath, preview, root } from './selected-declaration-fixtures';
+import { parseController } from '../parse-controller';
 
 // Authored reductions of the existing schema-backed data-type-catalog-v35
 // fixture compare the selected consumer with the canonical eager AOI provider.
@@ -71,7 +69,7 @@ function eagerCatalog(aoi = definition(), version = 35, tag = rawTag(), program 
   const withAOI = template.replace(originalAOI, aoi).replace('SoftwareRevision="35.01"', `SoftwareRevision="${version}.01"`);
   const xml = program ? withAOI.replace('</Controller>', `<Programs><Program Name="ValveAOI"><Tags>${tag}</Tags><Routines/></Program></Programs></Controller>`)
     : withAOI.replace('<Tags>', `<Tags>${tag}`);
-  const parsed = parseString(xml, 'l5x');
+  const parsed = parseController(xml);
   expect(parsed.success).toBe(true);
   const controller = parsed.data!;
   return { controller, tag: program ? controller.programs[0].tags[0] : controller.tags.find(value => value.name === 'Instances')!,

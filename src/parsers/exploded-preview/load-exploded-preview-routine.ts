@@ -410,7 +410,7 @@ export async function loadExplodedPreviewRoutine(
     const indexed = indexPreviewEntries(entries, operation);
     for (const entry of indexed.entries) inventory.set(entry.path, entry);
     if (await read(sourcePath)) {
-      const root = readXmlFile(snapshot, sourcePath, state, 5);
+      const root = readXmlFile(snapshot, sourcePath, state);
       const grouped = root?.grouped as L5XRoutine | undefined;
       const attributes = root && readRootAttributes(root, snapshot, ['Name', 'Type']);
       if (!root || root.name !== 'Routine' || !grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type || !attributes) {
@@ -456,7 +456,7 @@ export async function loadExplodedPreviewRoutine(
         const path = declaration.sourcePath;
         if (declaration.inline || !await read(path)) return undefined;
         try {
-          const detail = readXmlFile(snapshot, path, state, 3);
+          const detail = readXmlFile(snapshot, path, state);
           const grouped = detail?.grouped as L5XDataType | undefined;
           return detail?.name === 'DataType' && grouped?.['@_Name'] === declaration.name ? grouped : undefined;
         } finally {

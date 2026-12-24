@@ -1,10 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { diffControllers, diffFBD } from '../../src/diff';
-import { parseString } from '../../src/parsers';
-import { buildFBDSheetLayout } from '../../src/layout';
-import { buildFBDDiffArtwork } from '../../src/components/fbd/fbdDiffLayout';
 import type { NormalizedController, NormalizedFBDBody, NormalizedFBDElement } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 function controller(logic: string[]): NormalizedController {
   return {
@@ -302,19 +300,18 @@ describe('Studio 5000 renumbering', () => {
     expect(diff.rungAlignment!.at(-1)?.newRung?.number).toBe(1001);
   });
 
-  it('renders renumbered existing elements and connections with unchanged colors', () => {
-    const old = parseString(readFileSync(new URL('../fixtures/l5x/fbd-level-control-v35.L5X', import.meta.url), 'utf8'), 'l5x')
+  it('keeps renumbered existing elements, connections and attachments unchanged', () => {
+    const old = parseController(readFileSync(new URL('../fixtures/l5x/fbd-level-control-v35.L5X', import.meta.url), 'utf8'))
       .data!.programs[0].routines[0].fbd!;
     const next = renumberedBody(old);
     const added = next.sheets[0].elements[0];
     added.id = '0';
     added.position = { x: '2000', y: '2000' };
     const comparison = diffFBD(old, next).sheets[0];
-    const artwork = buildFBDDiffArtwork(buildFBDSheetLayout(old.sheets[0]), buildFBDSheetLayout(next.sheets[0]), comparison);
-    expect(artwork.outlines.filter(outline => outline.tone === 'neutral')).toHaveLength(old.sheets[0].elements.length);
-    expect(artwork.outlines.filter(outline => outline.tone === 'newer')).toHaveLength(1);
-    expect(artwork.outlines.filter(outline => outline.tone === 'older')).toHaveLength(0);
-    expect(artwork.paths).toHaveLength(old.sheets[0].connections.length + old.sheets[0].attachments.length);
-    expect(artwork.paths.every(path => path.tone === 'neutral')).toBe(true);
+    expect(comparison.elements.filter(element => element.kind === 'unchanged')).toHaveLength(old.sheets[0].elements.length);
+    expect(comparison.elements.filter(element => element.kind !== 'unchanged').map(element => element.kind)).toEqual(['added']);
+    expect(comparison.connections).toHaveLength(old.sheets[0].connections.length);
+    expect(comparison.attachments).toHaveLength(old.sheets[0].attachments.length);
+    expect([...comparison.connections, ...comparison.attachments].every(item => item.kind === 'unchanged')).toBe(true);
   });
 });

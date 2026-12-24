@@ -1,15 +1,16 @@
 import { expectNoTypedChanges } from './expect-records';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { diffControllers, parseString } from '../../src';
+import { diffControllers } from '../../src';
+import { parseController } from '../parse-controller';
 
 const fixture = (version = '35') => readFileSync(
   new URL(`../fixtures/l5x/program-local-tags-v${version}.L5X`, import.meta.url), 'utf8',
 );
 
 function compare(before: string, after: string) {
-  const oldResult = parseString(before, 'l5x');
-  const newResult = parseString(after, 'l5x');
+  const oldResult = parseController(before);
+  const newResult = parseController(after);
   expect(oldResult.status).toBe('complete');
   expect(newResult.status).toBe('complete');
   return diffControllers(oldResult.data!, newResult.data!);
