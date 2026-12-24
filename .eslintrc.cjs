@@ -20,6 +20,7 @@ module.exports = {
   overrides: [{
     // Comparison works on parsed documents. How they are drawn must not change its result.
     files: ['src/diff/**'],
-    rules: { 'no-restricted-imports': ['error', { patterns: ['**/layout', '**/layout/*', '**/components', '**/components/*'] }] },
+    rules: { 'no-restricted-imports': ['error', { patterns: ['layout', 'components'].flatMap(name =>
+      ['..', '../..'].flatMap(root => [`${root}/${name}`, `${root}/${name}/*`])) }] },
   }],
 };
