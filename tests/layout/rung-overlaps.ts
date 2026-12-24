@@ -1,3 +1,5 @@
+import { parseDocumentString } from '../../src/parsers';
+import type { NormalizedRung } from '../../src/types';
 import { COMMENT_LINE_HEIGHT, RAIL_WIDTH, rowStarts, type RowLayout, type RungLayout } from '../../src/layout/rungLayout';
 
 interface Area { name: string; left: number; right: number; top: number; bottom: number }
@@ -41,3 +43,7 @@ export function findOverlaps(layout: RungLayout): string[] {
   });
   return problems;
 }
+
+/** Every rung of an export once. A rung can be a resource of its own and part of its routine. */
+export const rungsOf = (source: string): NormalizedRung[] => [...new Set((parseDocumentString(source).data?.resources ?? [])
+  .flatMap(resource => resource.kind === 'routine' ? resource.data.rungs : resource.kind === 'rung' ? [resource.data] : []))];
