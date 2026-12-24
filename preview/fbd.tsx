@@ -1,7 +1,6 @@
 import { StrictMode, useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FBDDiagram, parseDocumentString } from '../src';
-import { DARK_THEME, DEFAULT_THEME } from '../src/types';
 import type { FBDDiagramDiagnostic, NormalizedFBDBody } from '../src';
 import '../src/styles/index.css';
 import './fbd.css';
@@ -30,13 +29,12 @@ function Preview() {
   const [showMiniMap, setShowMiniMap] = useState(false);
   const [diagnostics, setDiagnostics] = useState<readonly FBDDiagramDiagnostic[]>([]);
   const body = useMemo(() => fixtureBody(fixture), [fixture]);
-  const theme = themeId === 'dark' ? DARK_THEME : DEFAULT_THEME;
   const handleDiagnostics = useCallback((next: readonly FBDDiagramDiagnostic[]) => {
     setDiagnostics(next);
   }, []);
 
   return (
-    <main className="preview-shell">
+    <main className={`preview-shell ${themeId === 'dark' ? 'ladder-visualizer-dark' : ''}`}>
       <header className="preview-header">
         <div className="preview-heading">
           <h1>React Flow FBD Preview</h1>
@@ -74,7 +72,6 @@ function Preview() {
             body={body}
             width="100%"
             height="100%"
-            theme={theme}
             showControls
             showBackground={showGrid}
             showMiniMap={showMiniMap}

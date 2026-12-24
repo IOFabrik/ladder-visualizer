@@ -4,7 +4,6 @@ import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLa
 import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
 import { boundRung } from '../bound-rung';
-import { DARK_THEME, DEFAULT_THEME } from '../../src/types';
 import type { NormalizedRung } from '../../src/types';
 import type { RLLResolutionContext } from '../../src/rll';
 import '../../src/styles/index.css';
@@ -30,26 +29,26 @@ const fallback = [rung(4, 'XIC(StartPermissive)CUSTOM_BLOCK(FirstRawValue,Second
 const partial = [rung(5, 'TON(HighResolutionTimer,?,?);', {
   softwareRevision: '38.00', processorType: '1756-L85E', lookupOperandType: () => 'TIMER_T',
 })];
-const theme = new URLSearchParams(window.location.search).get('theme') === 'dark' ? DARK_THEME : DEFAULT_THEME;
+const dark = new URLSearchParams(window.location.search).get('theme') === 'dark';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <main id="stage" style={{ background: theme.bgPrimary, color: theme.labelColor }}>
+    <main id="stage" className={dark ? 'ladder-visualizer-dark' : ''} style={{ background: 'var(--lv-bg-primary)', color: 'var(--ladder-label-color)' }}>
       <h1>RLL instruction bindings</h1>
       <h2>Verified v34 controller metadata</h2>
       <section data-rll-preview="verified">
-        <VirtualizedLadderDiagram rungs={verified} width={1398} height={330} theme={theme} />
+        <VirtualizedLadderDiagram rungs={verified} width={1398} height={330} />
       </section>
       <h2>Comparison preserves raw argument position 2</h2>
       <section data-rll-preview="comparison">
-        <InlineDiffRung model={buildInlineDiffModel({ oldRung, newRung })} width={1398} theme={theme} />
+        <InlineDiffRung model={buildInlineDiffModel({ oldRung, newRung })} width={1398} />
       </section>
       <h2>Metadata unavailable: generic blocks with raw arguments</h2>
       <section data-rll-preview="fallback">
-        <VirtualizedLadderDiagram rungs={fallback} width={1398} height={120} theme={theme} />
+        <VirtualizedLadderDiagram rungs={fallback} width={1398} height={120} />
       </section>
       <h2>v38 TIMER_T: independently established fields and unresolved positions</h2>
       <section data-rll-preview="partial">
-        <VirtualizedLadderDiagram rungs={partial} width={1398} height={160} theme={theme} />
+        <VirtualizedLadderDiagram rungs={partial} width={1398} height={160} />
       </section>
     </main>
   </StrictMode>,

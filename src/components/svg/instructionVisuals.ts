@@ -9,7 +9,6 @@ export interface InstructionVisualColors {
   labelColor: string;
   addressColor: string;
   contactColor: string;
-  contactNCColor: string;
   coilColor: string;
   boxBorderColor: string;
   boxBgColor: string;
@@ -28,7 +27,6 @@ export function getInstructionVisualColors(
       labelColor: theme.diffAddedBorderColor,
       addressColor: theme.diffAddedBorderColor,
       contactColor: theme.diffAddedBorderColor,
-      contactNCColor: theme.diffAddedBorderColor,
       coilColor: theme.diffAddedBorderColor,
       boxBorderColor: theme.diffAddedBorderColor,
       boxBgColor: 'transparent',
@@ -44,7 +42,6 @@ export function getInstructionVisualColors(
       labelColor: theme.diffRemovedBorderColor,
       addressColor: theme.diffRemovedBorderColor,
       contactColor: theme.diffRemovedBorderColor,
-      contactNCColor: theme.diffRemovedBorderColor,
       coilColor: theme.diffRemovedBorderColor,
       boxBorderColor: theme.diffRemovedBorderColor,
       boxBgColor: 'transparent',
@@ -59,7 +56,6 @@ export function getInstructionVisualColors(
     labelColor: theme.labelColor,
     addressColor: theme.addressColor,
     contactColor: theme.contactColor,
-    contactNCColor: theme.contactNCColor,
     coilColor: theme.coilColor,
     boxBorderColor: theme.boxBorderColor,
     boxBgColor: theme.boxBgColor,

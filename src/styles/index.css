@@ -30,7 +30,7 @@
   font-family: var(--lv-font-mono);
 }
 .st-comparison:focus-visible {
-  outline: 2px solid var(--fbd-focus);
+  outline: 2px solid var(--ladder-power-rail-color);
   outline-offset: -2px;
 }
 .st-comparison-table {
@@ -107,14 +107,6 @@
   min-width: 1em;
   padding-right: 4px;
   text-align: left;
-}
-
-/* Base styles for ladder-visualizer components */
-.ladder-visualizer {
-  font-family: var(--lv-font-family);
-  font-size: var(--lv-font-size-base);
-  color: var(--lv-text-primary);
-  background: var(--lv-bg-primary);
 }
 
 /* Container for ladder diagrams */
@@ -279,6 +271,10 @@
   z-index: 2;
   outline: 3px solid var(--fbd-focus);
   outline-offset: -3px;
+}
+
+.fbd-react-flow .react-flow__attribution {
+  background: transparent;
 }
 
 .fbd-react-flow .react-flow__minimap {

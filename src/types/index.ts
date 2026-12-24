@@ -32,6 +32,5 @@ export type { LadderDiagramTheme } from './theme';
 
 export {
   DEFAULT_THEME,
-  DARK_THEME,
   mergeTheme,
 } from './theme';
