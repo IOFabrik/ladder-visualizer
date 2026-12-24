@@ -119,6 +119,5 @@ describe('actual v34 SDK RLL call evidence', () => {
     expect(rung.instructions.find(item => item.mnemonic === 'T_LES')!.binding!.operands.map(operand => operand.label)).toEqual(['Instance', 'Ref_DT1', 'Ref_DT2']);
     const output = rung.instructions.find(item => item.mnemonic === 'OTE')!;
     expect(output.binding!.presentation.symbolType).toBe('coil');
-    expect(result.context).toBeDefined();
   });
 });

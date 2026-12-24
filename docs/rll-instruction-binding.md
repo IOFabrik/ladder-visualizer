@@ -83,9 +83,7 @@ is retained in the annotations rather than applied across versions.
 
 `Instruction.binding` contains the selected definition, stable operand identities,
 raw source argument indexes, types and roles where established, diagnostics, and a
-presentation shared by every RLL rendering path. `provenance` names the source of a
-definition that comes from an exported AOI or from the caller. It is empty for
-built-in definitions. Original
+presentation shared by every RLL rendering path. Original
 `operands`, `source`, `sourceSpan`, and `operandSpans` remain unchanged.
 
 The following are distinct:
@@ -121,15 +119,15 @@ remaining labels. If the applicable invocation rule cannot establish a mapping,
 the corresponding argument remains unresolved.
 
 Exported AOI evidence can remain usable when built-in help metadata is unavailable
-for that controller's version. Each parsed controller owns its own context and
+for that controller's version. Each parsed controller owns its own
 bindings. A previous revision's AOI interface cannot leak into the current
 revision.
 
 ## Public APIs
 
 L5X parsing completes the bindings after it has read the controller and its AOI
-interfaces. Pass the returned `context` to the viewers. On-demand preview routines
-return the same information as `instructionContext`.
+interfaces. On-demand preview routines are bound in the same way. The viewers read
+the binding from each instruction and need no other input.
 
 ## Diagnostics and comparison
 
@@ -138,7 +136,7 @@ where available. A subtle instruction-local marker provides an accessible
 explanation; no dedicated diagnostics panel is added. Raw source remains usable
 when metadata is missing, ambiguous, or inconsistent with the argument count.
 
-Logical comparison remains source based. Binding provenance, diagnostic changes,
+Logical comparison remains source based. Diagnostic changes,
 presentation categories, and catalog updates do not create rung changes by
-themselves. Source argument indexes drive operand highlights. Different revision
-contexts can render different verified labels without rewriting either revision.
+themselves. Source argument indexes drive operand highlights. Different revisions
+can render different verified labels without rewriting either revision.

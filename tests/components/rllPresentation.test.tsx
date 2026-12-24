@@ -6,8 +6,7 @@ import { buildInlineDiffModel } from '../../src/diff';
 import { buildRungModel, layoutRung } from '../../src/layout';
 import { resolveRLLInstruction } from '../../src/rll';
 import { getInstructionBinding } from '../../src/rll/instructionPresentation';
-import type { Instruction, InstructionContext, NormalizedRung } from '../../src/types';
-import { createInstructionRegistry } from '../../src/types';
+import type { Instruction, NormalizedRung } from '../../src/types';
 import { boundRung } from '../bound-rung';
 import { verifiedRLLContext, withVerifiedRLLBinding } from '../fixtures/rllContext';
 
@@ -20,8 +19,8 @@ function bound(mnemonic: string, operands: string[]): Instruction {
 }
 
 /** Width of the first instruction in the layout. */
-function measuredWidth(model: Parameters<typeof layoutRung>[0], context?: InstructionContext): number {
-  const { conditions, operations } = layoutRung(model, 0, context);
+function measuredWidth(model: Parameters<typeof layoutRung>[0]): number {
+  const { conditions, operations } = layoutRung(model, 0);
   return [...conditions.parts, ...operations.parts][0].width;
 }
 
@@ -118,13 +117,5 @@ describe('RLL presentation across layout and rendering', () => {
       expect(markup).not.toContain('TimerTag.ACC');
     }
     expect(boxWidth(ordinary)).toBe(boxWidth(comparison));
-  });
-
-  it('labels instructions without a binding from the context', () => {
-    const instructionContext = { instructionRegistry: createInstructionRegistry(verifiedRLLContext), rll: verifiedRLLContext };
-    const model = buildRungModel(rung({ mnemonic: 'ADD', operands: ['A', 'B', 'Dest'], category: 'math' }));
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} instructionContext={instructionContext} />);
-    expect(markup).not.toContain('Param 1');
-    expect(boxWidth(markup)).toBe(measuredWidth(model, instructionContext));
   });
 });

@@ -1,41 +1,18 @@
-/** Controller finalization and legacy opt-in AOI registration. */
+/** Attach the resolved meaning of every ladder instruction to the parsed controller. */
 import type {
   NormalizedController, NormalizedAOI, NormalizedProgram, NormalizedRoutine,
 } from '../types/normalized';
-import {
-  createInstructionRegistry, globalInstructionRegistry,
-  registerAOI as registerAOIToRegistry,
-  getRLLResolutionContext,
-  type AOIRegistrationInfo, type InstructionContext, type InstructionRegistry, type RegistrationOptions,
-} from '../types/instruction-registry';
 import { isBranchGroup, type Instruction, type RungElement } from '../types/instructions';
 import { resolveRLLInstruction, type RLLInstructionBinding, type RLLResolutionContext } from '../rll';
 
-function normalizedAOIToRegistrationInfo(aoi: NormalizedAOI): AOIRegistrationInfo {
-  return {
-    name: aoi.name, description: aoi.description,
-    parameters: aoi.parameters.map(parameter => ({
-      name: parameter.name, usage: parameter.usage, dataType: parameter.dataType,
-      required: parameter.required, visible: parameter.visible,
-    })),
-  };
-}
-
-function registerControllerAOIs(controller: NormalizedController, registry: InstructionRegistry, options: RegistrationOptions): void {
-  for (const aoi of controller.aois ?? []) registerAOIToRegistry(registry, normalizedAOIToRegistrationInfo(aoi), options);
-}
-
-export interface FinalizedController { controller: NormalizedController; context: InstructionContext }
-
 /** Source software version is distinct from the controller firmware revision. */
-export function createInstructionContextFromController(controller: NormalizedController): InstructionContext {
+function resolutionContext(controller: NormalizedController): RLLResolutionContext {
   const metadata = controller.vendorMetadata;
-  const rll: RLLResolutionContext = {
+  return {
     softwareRevision: typeof metadata?.softwareRevision === 'string' ? metadata.softwareRevision : undefined,
     processorType: controller.processorType ?? (typeof metadata?.processorType === 'string' ? metadata.processorType : undefined),
-    aois: controller.aois.map(normalizedAOIToRegistrationInfo),
+    aois: controller.aois,
   };
-  return { instructionRegistry: createInstructionRegistry(rll), rll };
 }
 
 interface TypedDeclaration { name: string; dataType: string; aliasFor?: string }
@@ -107,21 +84,10 @@ export function bindRoutineInstructions(routine: NormalizedRoutine, resolution: 
   }
 }
 
-export function applyInstructionContextToController(controller: NormalizedController, context: InstructionContext): void {
-  const base = getRLLResolutionContext(context);
+export function bindControllerInstructions(controller: NormalizedController): void {
+  const base = resolutionContext(controller);
   for (const owner of [...controller.programs, ...controller.aois]) {
     const resolution = { ...base, lookupOperandType: operandTypeLookup(controller, owner) };
     for (const routine of owner.routines) bindRoutineInstructions(routine, resolution);
   }
-}
-
-export function finalizeController(controller: NormalizedController): FinalizedController {
-  const context = createInstructionContextFromController(controller);
-  applyInstructionContextToController(controller, context);
-  return { controller, context };
-}
-
-/** @deprecated Pass the isolated parse context to renderers instead. */
-export function registerAOIsFromController(controller: NormalizedController, options: RegistrationOptions = { overwrite: true }): void {
-  registerControllerAOIs(controller, globalInstructionRegistry, options);
 }

@@ -44,10 +44,9 @@ describe('selected RLL AOI evidence', () => {
     expect(input.files[routinePath]).toContain('XIC(Instance.Command);');
   });
 
-  it.each(brokenParameters)('withholds an incomplete called AOI from instruction context: %s', async extra => {
+  it.each(brokenParameters)('withholds an incomplete called AOI from the binding: %s', async extra => {
     const { result } = await load(extra, 'A(Instance,Command,Running);');
     expect(result.routine?.rungs[0].raw).toBe('A(Instance,Command,Running);');
-    expect(result.instructionContext?.rll?.aois).toEqual([]);
     expect(result.routine?.rungs[0].instructions[0].binding?.status).toBe('unavailable');
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_PREVIEW_AOI_CONTEXT', path: aoiPath }));
   });
@@ -57,10 +56,9 @@ describe('selected RLL AOI evidence', () => {
     expect(member.result.references).toContainEqual(expect.objectContaining({ operand: 'Instance.Command', dataType: 'BOOL' }));
     expect(member.result.diagnostics).toEqual([]);
     const called = await load('', 'A(Instance,Command,Running);', version);
-    expect(called.result.instructionContext?.rll?.aois).toEqual([{ name: 'A', parameters: [
-      { name: 'Command', dataType: 'BOOL', usage: 'Input', visible: true, required: undefined },
-      { name: 'Running', dataType: 'BOOL', usage: 'Output', visible: true, required: undefined },
-    ] }]);
+    expect(called.result.routine?.rungs[0].instructions[0].binding?.definition).toMatchObject({ mnemonic: 'A', category: 'aoi' });
+    expect(called.result.references).toEqual(expect.arrayContaining(['Command', 'Running'].map(operand => expect.objectContaining({ operand }))));
+    expect(called.result.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_AOI_CONTEXT')).toEqual([]);
   });
 
   it('keeps the existing incomplete-interface FBD fallback', async () => {
@@ -72,7 +70,7 @@ describe('selected RLL AOI evidence', () => {
   it('keeps complete RLL context when an unrelated AOI local tag has no name', async () => {
     const definitions = { [aoiPath]: aoi(undefined, '<LocalTag DataType="DINT"/>') };
     const called = await load('', 'A(Instance,Command,Running);', 35, 'RLL', definitions);
-    expect(called.result.instructionContext?.rll?.aois[0]?.parameters.map(parameter => parameter.name)).toEqual(['Command', 'Running']);
+    expect(called.result.routine?.rungs[0].instructions[0].binding?.definition).toMatchObject({ mnemonic: 'A', category: 'aoi' });
     const member = await load('', 'XIC(Instance.Command);', 35, 'RLL', definitions);
     expect(member.result.references).toContainEqual(expect.objectContaining({ operand: 'Instance.Command', dataType: 'BOOL' }));
     expect(member.result.diagnostics).toEqual([]);
@@ -89,7 +87,6 @@ describe('selected RLL AOI evidence', () => {
       const { result } = await load('', 'A(Instance,Command,Running);', 35, type, definitions);
       expect(result.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_AOI_CONTEXT').map(issue => issue.path)).toEqual(paths);
       if (type === 'RLL') {
-        expect(result.instructionContext?.rll?.aois).toEqual([]);
         expect(result.routine?.rungs[0].instructions[0].binding?.status).toBe('unavailable');
       } else expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('placeholder');
     }
@@ -99,7 +96,7 @@ describe('selected RLL AOI evidence', () => {
     const other = `${root}/AddOnInstructionDefinitions/B/B.xml`;
     const { result } = await load('', 'A(Instance,Command,Running);', 35, type, { [aoiPath]: aoi(''), [other]: aoi() });
     expect(result.diagnostics).toEqual([]);
-    if (type === 'RLL') expect(result.instructionContext?.rll?.aois.map(definition => definition.name)).toEqual(['A']);
+    if (type === 'RLL') expect(result.routine?.rungs[0].instructions[0].binding?.definition?.mnemonic).toBe('A');
     else expect(result.routine?.fbd?.sheets[0].elements[0].kind).toBe('add-on-instruction');
   });
 

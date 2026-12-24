@@ -34,9 +34,8 @@
 // Only the names that an application uses are public.
 
 // Project model and theme types
-export { clearAOIs, createEmptyInstructionRegistry } from './types';
 export type {
-  AOILocalTag, AOIParameter, Instruction, InstructionContext, LadderDiagramTheme, ModuleConnection,
+  AOILocalTag, AOIParameter, Instruction, LadderDiagramTheme, ModuleConnection,
   NormalizedAOI, NormalizedArrayTagValue, NormalizedController, NormalizedDataType, NormalizedDataTypeMember,
   NormalizedDecoratedTagValue, NormalizedFBDAttachment, NormalizedFBDBody, NormalizedFBDConnection,
   NormalizedFBDElement, NormalizedModule, NormalizedProgram, NormalizedProgramLocalTag,
@@ -50,9 +49,9 @@ export type { ModuleHierarchyNode } from './module-hierarchy';
 
 // Parsers
 export {
-  createInstructionContextFromController, hasUnavailableOwnerDeclarations, indexExplodedPreview,
+  hasUnavailableOwnerDeclarations, indexExplodedPreview,
   loadExplodedPreviewDeclaration, loadExplodedPreviewProperties, loadExplodedPreviewRoutine,
-  parseDocumentString, registerAOIsFromController,
+  parseDocumentString,
 } from './parsers';
 export type {
   ExplodedPreviewDeclaration, ExplodedPreviewDeclarationResult, ExplodedPreviewIndex, ExplodedPreviewOwner,

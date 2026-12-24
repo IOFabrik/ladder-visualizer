@@ -68,7 +68,7 @@ describe('on-demand exploded preview routines', () => {
     expect(result.routine?.type).toBe(type);
     if (type === 'RLL') {
       expect(result.routine?.rungs[0].raw).toBe('XIC(Status.Ready)XIC(Missing)OTE(Count);');
-      expect(result.instructionContext).toBeDefined();
+      expect(result.routine?.rungs[0].instructions[0].binding?.status).toBe('resolved');
     } else {
       expect(result.routine?.stContent).toEqual([{ number: 0, text: 'Count := Status.Ready;' }]);
       expect(result.structuredText).toBe('Count := Status.Ready;');
@@ -89,7 +89,6 @@ describe('on-demand exploded preview routines', () => {
       signal: controller.signal, ...(failure === 'node limit' ? { resourceLimits: { maxXmlNodes: 6 } } : {}),
     });
     expect(result.routine).toBeUndefined();
-    expect(result.instructionContext).toBeUndefined();
     expect(result.diagnostics).toContainEqual(expect.objectContaining({
       code: failure === 'node limit' ? 'XML_NODE_LIMIT_EXCEEDED' : 'PARSE_CANCELLED',
       path: failure === 'node limit' ? dataType : ladder,
@@ -131,7 +130,6 @@ describe('on-demand exploded preview routines', () => {
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNRESOLVED_PREVIEW_REFERENCE', path: ladder, message: expect.stringContaining('Missing') }));
     expect(result.routine!.rungs[0].instructions[1].operands).toEqual(['Missing']);
     expect(result.routine!.rungs[1].instructions[0].binding?.definition?.category).toBe('aoi');
-    expect(result.instructionContext).toBeDefined();
     expect(reads.map(({ path }) => path)).toEqual([ladder, dataType]);
 
     reads.length = 0;
@@ -428,9 +426,6 @@ describe('on-demand exploded preview routines', () => {
     );
     if (type === 'RLL') {
       expect(result.routine!.rungs[0].raw).toBe(text);
-      expect(result.instructionContext?.rll?.lookupOperandType?.('s:FS', 0)).toBe('BOOL');
-      expect(result.instructionContext?.rll?.lookupOperandType?.('S:Z', 0)).toBe('BOOL');
-      expect(result.instructionContext?.rll?.lookupOperandType?.('S:Unknown', 0)).toBeUndefined();
     } else expect(result.structuredText).toBe(text);
     expect(reads.map(read => read.path)).toEqual(type === 'RLL' ? [ladder] : [st, stSidecar]);
   });
@@ -503,7 +498,6 @@ describe('on-demand exploded preview routines', () => {
     expect(invalid.sourcePath).toBe(malformed);
     expect(invalid.diagnostics).toContainEqual(expect.objectContaining({ code: 'INVALID_XML', path: malformed }));
     expect(invalid.diagnostics.every(issue => issue.path === malformed)).toBe(true);
-    expect(invalid.instructionContext).toBeUndefined();
   });
 
   it('tells an ST call from a reference across comments and at the end of the text', async () => {

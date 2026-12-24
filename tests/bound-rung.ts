@@ -1,4 +1,4 @@
-import { bindRoutineInstructions } from '../src/parsers/aoi-registration';
+import { bindRoutineInstructions } from '../src/parsers/bind-instructions';
 import { parseRungSyntax } from '../src/parsers/rung-parser';
 import type { RLLResolutionContext } from '../src/rll';
 import type { NormalizedRung, ParsedRung } from '../src/types';
