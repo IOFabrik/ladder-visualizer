@@ -5,11 +5,10 @@ import { buildInlineDiffModel } from '../../src/diff';
 import { buildRungModel, layoutRung } from '../../src/layout';
 import { rowStarts, type BranchLayout, type InstructionLayout, type RungLayout } from '../../src/layout/rungLayout';
 import { textWidth, wrapText } from '../../src/layout/text';
-import { parseDocumentString } from '../../src/parsers';
 import type { NormalizedRung } from '../../src/types';
 import { boundRung } from '../bound-rung';
 import { verifiedRLLContext } from '../fixtures/rllContext';
-import { findOverlaps } from './rung-overlaps';
+import { findOverlaps, rungsOf } from './rung-overlaps';
 
 const rung = (raw: string, comment?: string): NormalizedRung => ({ ...boundRung(raw, verifiedRLLContext), comment });
 const plain = (raw: string, width?: number, comment?: string) => layoutRung(buildRungModel(rung(raw, comment)), width);
@@ -104,18 +103,13 @@ describe('rung layout', () => {
 
   it('keeps everything apart in every fixture rung, plain and compared', () => {
     const root = join(__dirname, '../fixtures');
-    let count = 0;
-    for (const file of globSync('**/*.L5X', { cwd: root })) {
-      const { data } = parseDocumentString(readFileSync(join(root, file), 'utf8'));
-      const controller = data?.controller;
-      const routines = [...controller?.programs ?? [], ...controller?.aois ?? []].flatMap(owner => owner.routines);
-      const rungs = routines.flatMap(routine => routine.rungs);
-      rungs.forEach((newRung, index) => {
-        for (const model of [buildRungModel(newRung), buildInlineDiffModel({ oldRung: rungs[index - 1], newRung })])
-          for (const width of [0, 1000]) expect(findOverlaps(layoutRung(model, width)), `${file} rung ${index}`).toEqual([]);
-        count += 1;
-      });
-    }
-    expect(count).toBeGreaterThan(100);
+    const exports = globSync('**/*.L5X', { cwd: root }).map(file => [file, rungsOf(readFileSync(join(root, file), 'utf8'))] as const);
+    const calls: { raw: string }[] = JSON.parse(readFileSync(join(root, 'rll/sdk-v34.json'), 'utf8')).cases;
+    exports.push(['rll/sdk-v34.json', calls.map(({ raw }) => rung(raw))]);
+    expect(exports.flatMap(([, rungs]) => rungs).length).toBeGreaterThan(40 + calls.length);
+    for (const [file, rungs] of exports) rungs.forEach((newRung, index) => {
+      for (const model of [buildRungModel(newRung), buildInlineDiffModel({ oldRung: rungs[index - 1], newRung })])
+        for (const width of [0, 1000]) expect(findOverlaps(layoutRung(model, width)), `${file} rung ${index}`).toEqual([]);
+    });
   });
 });

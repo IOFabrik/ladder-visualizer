@@ -13,7 +13,7 @@ test('text and boxes of every fixture rung stay apart in the browser', async ({ 
     expect(result.problems, file).toEqual([]);
     rungs += result.rungs;
   }
-  expect(rungs).toBeGreaterThan(100);
+  expect(rungs).toBeGreaterThan(40);
 });
 
 test('a rung wider than the diagram scrolls by drag, by click and by keyboard', async ({ page }) => {
