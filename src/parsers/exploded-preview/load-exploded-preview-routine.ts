@@ -420,23 +420,21 @@ export async function loadExplodedPreviewRoutine(
       paths = { ...paths, sourceElements: file.sourceElements, sourceElementPath: file.sourceElements[0].sourcePath, sourceIndexComplete: false };
       if (type === 'RLL') numberRungs(file.root);
       if (type === 'ST') {
+        // The export writes the lines of each body to its own file, also when the body is empty.
+        const bodies = ensureArray(grouped.STContent).filter(content => typeof content === 'string' || content.Line === undefined);
         for (const sidecar of structuredTextSources ?? []) {
           const bytes = await read(sidecar.path);
           const text = bytes && restoreStructuredText(file.root, bytes, sidecar.onlineEditType, sidecar.path, operation, fail);
           if (text === undefined) return { ...paths, diagnostics, references };
           if (structuredTextSources?.length === 1) structuredText = text;
         }
-      }
-      const complete = type === 'FBD' ? file : { ...file, ...groupXml(file.root, file.content) };
-      grouped = complete.xml.Routine as L5XRoutine;
-      if (type === 'ST') {
-        // The export writes the lines of each body to its own file, also when the body is empty.
-        const missing = ensureArray(grouped.STContent).find(content => typeof content === 'string' || content.Line === undefined);
-        if (missing !== undefined) {
+        if (bodies.length > (structuredTextSources?.length ?? 0)) {
           fail('MISSING_PREVIEW_ST', sourcePath, 'The Structured Text file of this routine is missing from the preview.');
           return { ...paths, diagnostics, references };
         }
       }
+      const complete = type === 'FBD' ? file : { ...file, ...groupXml(file.root, file.content) };
+      grouped = complete.xml.Routine as L5XRoutine;
       const body = type === 'RLL' ? grouped.RLLContent : type === 'ST' ? grouped.STContent : grouped.FBDContent;
       if (body === undefined) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
