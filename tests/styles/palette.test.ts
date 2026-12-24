@@ -33,6 +33,7 @@ function contrast(front: Color, back: Color) {
 const text: [string, string, string?][] = [
   ...['box-text', 'address', 'contact-nc', 'label', 'diff-old-text', 'diff-new-text']
     .map((name): [string, string] => [`--ladder-${name}-color`, '--lv-bg-primary']),
+  ['--lv-text-muted', '--lv-bg-primary'],
   ['--ladder-box-text-color', '--ladder-box-bg-color'],
   ['--ladder-rung-number-color', '--ladder-rung-number-bg'],
   ['--ladder-diff-added-border-color', '--ladder-diff-added-fill-color', '--lv-bg-primary'],

@@ -26,6 +26,7 @@ export interface LadderDiagramTheme {
   rowOddBg?: string;
   bgPrimary?: string;
   borderColor?: string;
+  textMuted?: string;
 }
 
 export const DEFAULT_THEME: Required<LadderDiagramTheme> = {
@@ -54,6 +55,7 @@ export const DEFAULT_THEME: Required<LadderDiagramTheme> = {
   rowOddBg: 'var(--lv-bg-row-odd)',
   bgPrimary: 'var(--lv-bg-primary)',
   borderColor: 'var(--lv-border-default)',
+  textMuted: 'var(--lv-text-muted)',
 };
 
 export function mergeTheme(theme?: LadderDiagramTheme): Required<LadderDiagramTheme> {

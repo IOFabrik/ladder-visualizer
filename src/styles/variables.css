@@ -110,6 +110,9 @@
   --lv-bg-row-even: #ffffff;
   --lv-bg-row-odd: #fafafa;
   
+  /* Text */
+  --lv-text-muted: #6a6a6a;
+
   /* Borders */
   --lv-border-default: #c0c0c0;
   
@@ -179,5 +182,6 @@
   --lv-bg-primary: #1e1e1e;
   --lv-bg-row-even: #1e1e1e;
   --lv-bg-row-odd: #252525;
+  --lv-text-muted: #a0a0a0;
   --lv-border-default: #555555;
 }
