@@ -9,8 +9,6 @@ licenses.
   <https://github.com/TanStack/virtual>
 - `@tanstack/virtual-core` 3.13.18, MIT License,
   <https://github.com/TanStack/virtual>
-- `@xyflow/react` 12.12.0 — MIT License —
-  <https://github.com/xyflow/xyflow>
 - `fast-xml-parser` 5.11.1 — MIT License —
   <https://github.com/NaturalIntelligence/fast-xml-parser>
 - `saxes` 6.0.0 — ISC License —

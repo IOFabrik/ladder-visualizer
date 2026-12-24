@@ -77,15 +77,6 @@ input {
   border-radius: 5px;
 }
 
-.preview-check {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding-bottom: 6px;
-  color: #c6d0df;
-  font-size: 12px;
-}
-
 .preview-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;

@@ -988,7 +988,7 @@ export function buildFBDSheetLayout(sheet: NormalizedFBDSheet): FBDSheetLayout {
     attachments,
     diagnostics,
     bounds,
-    viewBox: `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`,
+    elementBounds: baseBounds,
   };
 }
 

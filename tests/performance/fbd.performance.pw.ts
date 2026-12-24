@@ -1,16 +1,14 @@
 import { expect, test } from '@playwright/test';
 
-for (const onlyRenderVisibleElements of [false, true]) {
-  test(`renders the production FBD workload within budget with culling ${onlyRenderVisibleElements ? 'on' : 'off'}`, async ({ page }) => {
-    await page.goto(`/tests/visual/fbd.html?fixture=benchmark&cull=${onlyRenderVisibleElements ? '1' : '0'}`);
-    await expect(page.locator('html')).toHaveAttribute('data-fbd-ready', 'true');
-    const renderMs = Number(await page.locator('html').getAttribute('data-fbd-render-ms'));
+test('renders the production FBD workload within budget', async ({ page }) => {
+  await page.goto('/tests/visual/fbd.html?fixture=benchmark');
+  await expect(page.locator('html')).toHaveAttribute('data-fbd-ready', 'true');
+  const renderMs = Number(await page.locator('html').getAttribute('data-fbd-render-ms'));
 
-    expect(await page.locator('.react-flow__node').count()).toBe(150);
-    console.info(`FBD render (culling ${onlyRenderVisibleElements ? 'on' : 'off'}): ${renderMs.toFixed(1)} ms`);
-    expect(renderMs).toBeLessThan(200);
-  });
-}
+  expect(await page.locator('.fbd-element').count()).toBe(150);
+  console.info(`FBD render: ${renderMs.toFixed(1)} ms`);
+  expect(renderMs).toBeLessThan(200);
+});
 
 test('keeps cached sheet switching and active viewport interaction within budget', async ({ page }) => {
   await page.goto('/tests/visual/fbd.html?fixture=benchmark');
@@ -24,7 +22,7 @@ test('keeps cached sheet switching and active viewport interaction within budget
     tabs[0].click();
     await new Promise<void>((resolve) => {
       const check = () => {
-        if (document.querySelectorAll('.react-flow__node').length === 150) resolve();
+        if (document.querySelectorAll('.fbd-element').length === 150) resolve();
         else requestAnimationFrame(check);
       };
       requestAnimationFrame(check);
@@ -35,16 +33,16 @@ test('keeps cached sheet switching and active viewport interaction within budget
   expect(switchMs).toBeLessThan(150);
 
   const viewportPerformance = await page.evaluate(async () => {
-    const pane = document.querySelector('.react-flow__pane');
-    const viewport = document.querySelector<HTMLElement>('.react-flow__viewport');
-    if (!pane) throw new Error('expected React Flow pane');
-    if (!viewport) throw new Error('expected React Flow viewport');
+    const pane = document.querySelector('.fbd-sheet');
+    const viewport = document.querySelector('.fbd-sheet-content');
+    if (!pane) throw new Error('expected sheet');
+    if (!viewport) throw new Error('expected sheet content');
     const startedAt = performance.now();
     let changedFrames = 0;
-    let lastTransform = viewport.style.transform;
+    let lastTransform = viewport.getAttribute('transform');
     await new Promise<void>((resolve) => {
       const step = () => {
-        const currentTransform = viewport.style.transform;
+        const currentTransform = viewport.getAttribute('transform');
         if (currentTransform !== lastTransform) {
           changedFrames += 1;
           lastTransform = currentTransform;

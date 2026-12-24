@@ -91,7 +91,8 @@ export interface FBDSheetLayout {
   attachments: FBDAttachmentLayout[];
   diagnostics: FBDLayoutDiagnostic[];
   bounds: FBDRect;
-  viewBox: string;
+  /** The elements alone, without the space around them and without wires that leave it. */
+  elementBounds: FBDRect;
 }
 
 export interface FBDConnectorLocation {

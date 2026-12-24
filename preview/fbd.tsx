@@ -25,8 +25,6 @@ function fixtureBody(fixture: FixtureId): NormalizedFBDBody {
 function Preview() {
   const [fixture, setFixture] = useState<FixtureId>('level-control');
   const [themeId, setThemeId] = useState<ThemeId>('light');
-  const [showGrid, setShowGrid] = useState(true);
-  const [showMiniMap, setShowMiniMap] = useState(false);
   const [diagnostics, setDiagnostics] = useState<readonly FBDDiagramDiagnostic[]>([]);
   const body = useMemo(() => fixtureBody(fixture), [fixture]);
   const handleDiagnostics = useCallback((next: readonly FBDDiagramDiagnostic[]) => {
@@ -37,7 +35,7 @@ function Preview() {
     <main className={`preview-shell ${themeId === 'dark' ? 'ladder-visualizer-dark' : ''}`}>
       <header className="preview-header">
         <div className="preview-heading">
-          <h1>React Flow FBD Preview</h1>
+          <h1>Function block diagram preview</h1>
           <p>Pan, zoom, inspect ports, and compare the supported element families.</p>
         </div>
         <div className="preview-controls">
@@ -55,14 +53,6 @@ function Preview() {
               <option value="dark">Dark</option>
             </select>
           </label>
-          <label className="preview-check">
-            <input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
-            Grid
-          </label>
-          <label className="preview-check">
-            <input type="checkbox" checked={showMiniMap} onChange={(event) => setShowMiniMap(event.target.checked)} />
-            Minimap
-          </label>
         </div>
       </header>
       <div className="preview-workspace">
@@ -72,9 +62,6 @@ function Preview() {
             body={body}
             width="100%"
             height="100%"
-            showControls
-            showBackground={showGrid}
-            showMiniMap={showMiniMap}
             onDiagnostics={handleDiagnostics}
           />
         </section>
