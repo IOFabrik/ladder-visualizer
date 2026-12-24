@@ -177,4 +177,15 @@ describe('inline diff layout adapter', () => {
     );
     expect(layout.lines[0].wireY).toBeGreaterThan(layout.comment?.height ?? 0);
   });
+
+  it('keeps compared instructions in execution order', () => {
+    const elements = (tag: string): RungElement[] => [
+      instruction('XIC', 'input', ['A']), instruction('MOV', 'move', ['Source', 'Dest']),
+      instruction('XIC', 'input', [tag]), instruction('OTE', 'output', ['C']),
+    ];
+    const model = buildInlineDiffModel({ oldRung: rung(3, elements('B')), newRung: rung(3, elements('Changed')) });
+    const [line] = buildLayout(model).lines;
+    expect([line.conditions.length, line.operations.length]).toEqual([3, 1]);
+    expect([...line.conditions, ...line.operations].map(node => node.id)).toEqual(model.nodes.map(node => node.id));
+  });
 });

@@ -32,6 +32,8 @@ import {
   calculateElementVerticalClearance,
   calculateInstructionDimensions,
   getRungCommentWidth,
+  isOperation,
+  splitTrailingOperations,
   wrapRungComment,
 } from './rungLayout';
 
@@ -189,26 +191,12 @@ interface MeasuredInlineDiffRung {
   lineMetrics: { height: number; aboveWire: number };
 }
 
-function isOperationInstruction(instruction: Instruction, instructionContext?: InstructionContext): boolean {
-  const category = getInstructionPresentation(instruction, instructionContext).category;
-  return category !== 'input' && category !== 'compare';
-}
-
 function nodeContainsOnlyOperations(node: InlineDiffNode, instructionContext?: InstructionContext): boolean {
   if (node.kind === 'instruction') {
     const representative = node.instruction ?? node.newInstruction ?? node.oldInstruction;
-    return representative ? isOperationInstruction(representative, instructionContext) : false;
+    return representative ? isOperation(representative, instructionContext) : false;
   }
   return node.legs.every((leg) => leg.nodes.length > 0 && leg.nodes.every((childNode) => nodeContainsOnlyOperations(childNode, instructionContext)));
-}
-
-function separateNodes(nodes: InlineDiffNode[], instructionContext?: InstructionContext): { conditions: InlineDiffNode[]; operations: InlineDiffNode[] } {
-  const conditions: InlineDiffNode[] = [];
-  const operations: InlineDiffNode[] = [];
-  for (const node of nodes) {
-    (nodeContainsOnlyOperations(node, instructionContext) ? operations : conditions).push(node);
-  }
-  return { conditions, operations };
 }
 
 function estimateInlineTextWidth(text: string): number {
@@ -492,7 +480,7 @@ function measureInlineDiffRung(
   model: InlineDiffRungModel,
   instructionContext?: InstructionContext,
 ): MeasuredInlineDiffRung {
-  const { conditions, operations } = separateNodes(model.nodes, instructionContext);
+  const { conditions, operations } = splitTrailingOperations(model.nodes, (node) => nodeContainsOnlyOperations(node, instructionContext));
   const measuredConditions = conditions.map((node) => measureInlineDiffNode(node, instructionContext));
   const measuredOperations = operations.map((node) => measureInlineDiffNode(node, instructionContext));
   const contentWidth = calculateMeasuredNodesWidth(measuredConditions)
