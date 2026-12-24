@@ -1,5 +1,14 @@
 export interface SequencePair { oldIndex?: number; newIndex?: number }
 
+/** Names and instructions in ladder text, for estimating how much of it an edit kept. */
+export const logicTokens = (text: string): ReadonlySet<string> => new Set(text.match(/[\w.$:]+/g) ?? []);
+
+/** Prefer a small logic edit over an unrelated removal and insertion. */
+export function logicEditCost(oldTokens: ReadonlySet<string>, newTokens: ReadonlySet<string>): number {
+  const common = [...oldTokens].filter(token => newTokens.has(token)).length;
+  return Math.max(0.25, 1 - common / Math.max(1, oldTokens.size, newTokens.size));
+}
+
 /** Hirschberg alignment keeps score rows, rather than a table for the entire routine. */
 export function alignSequence(
   oldStart: number, oldEnd: number, newStart: number, newEnd: number,

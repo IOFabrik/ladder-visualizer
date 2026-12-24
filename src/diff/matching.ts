@@ -20,6 +20,17 @@ export interface MatchResult<T> {
   }>;
 }
 
+/** Group items in their original order. */
+export function groupBy<K, T>(items: readonly T[], keyFn: (item: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const key = keyFn(item), group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return groups;
+}
+
 /**
  * Match established names without assigning unresolved entities by position.
  * Duplicate names require a unique unchanged source signature on both sides.

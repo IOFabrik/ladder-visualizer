@@ -447,3 +447,47 @@ describe('buildInlineDiffModel', () => {
     expect(model.hasTextOnlyChanges).toBe(true);
   });
 });
+
+describe('branch changes in the inline model', () => {
+  const xic = (tag: string) => instruction('XIC', 'input', [tag]);
+  const model = (oldElements: RungElement[], newElements: RungElement[]) =>
+    buildInlineDiffModel({ oldRung: rung(1, oldElements), newRung: rung(1, newElements) });
+  type Node = ReturnType<typeof model>['nodes'][number];
+  const states = (node: Node): unknown => node.kind === 'branch'
+    ? [node.state, ...node.legs.map(leg => [leg.state, ...leg.nodes.map(states)])] : node.state;
+  const nested = [xic('A'), branch([xic('B')], [xic('C'), branch([xic('D')], [xic('E')])])];
+
+  it.each(['added', 'removed'] as const)('marks a branch nested in an %s branch the same way throughout', state => {
+    const [first, whole] = nested;
+    const after = state === 'added' ? model([first], nested) : model(nested, [first]);
+    expect(after.nodes[0].state).toBe('unchanged');
+    expect(states(model([first, whole], [first, whole]).nodes[1])).toEqual(
+      ['unchanged', ['unchanged', 'unchanged'], ['unchanged', 'unchanged', ['unchanged', ['unchanged', 'unchanged'], ['unchanged', 'unchanged']]]]);
+    expect(states(after.nodes[1])).toEqual([state, [state, state], [state, state, [state, [state, state], [state, state]]]]);
+  });
+
+  it.each([0, 1, 2])('reports one added or removed leg at position %i', index => {
+    const legs = [[xic('A')], [xic('B')]], more = [...legs];
+    more.splice(index, 0, [xic('N')]);
+    const legStates = (oldLegs: typeof legs, newLegs: typeof legs) => {
+      const [node] = model([branch(...oldLegs)], [branch(...newLegs)]).nodes;
+      return node.kind === 'branch' ? node.legs.map(leg => [leg.id, leg.state]) : [];
+    };
+    const expected = (state: string) => more.map((_, i) => [`rung:1/seq:0/leg:${i}`, i === index ? state : 'unchanged']);
+    expect(legStates(legs, more)).toEqual(expected('added'));
+    expect(legStates(more, legs)).toEqual(expected('removed'));
+  });
+
+  it('pairs an edited leg with its closest counterpart beside an inserted leg', () => {
+    const [node] = model(
+      [branch([xic('Start'), xic('Ready')], [xic('Jog')])],
+      [branch([xic('Remote')], [xic('Start'), xic('Enabled')], [xic('Jog')])],
+    ).nodes;
+    expect(node.kind === 'branch' && node.legs.map(leg => leg.state)).toEqual(['added', 'text-modified', 'unchanged']);
+  });
+
+  it('keeps edited legs paired by position when their number is unchanged', () => {
+    const [node] = model([branch([xic('A')], [xic('B')])], [branch([xic('B')], [xic('A')])]).nodes;
+    expect(node.kind === 'branch' && node.legs.map(leg => leg.state)).toEqual(['text-modified', 'text-modified']);
+  });
+});

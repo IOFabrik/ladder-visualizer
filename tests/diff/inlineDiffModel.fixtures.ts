@@ -478,77 +478,48 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
             },
             {
               id: 'rung:27/seq:0/leg:1',
-              state: 'replaced',
+              state: 'removed',
               isEmpty: false,
               nodes: [
                 removedInstructionNode(
-                  'rung:27/seq:0/leg:1/seq:0/old',
+                  'rung:27/seq:0/leg:1/seq:0',
                   instruction('OTE', 'output', ['AlarmLatch']),
                   metadata('AlarmLatch'),
                 ),
-                {
-                  kind: 'branch',
-                  id: 'rung:27/seq:0/leg:1/seq:0/new',
-                  state: 'added',
-                  legs: [
-                    {
-                      id: 'rung:27/seq:0/leg:1/seq:0/new/leg:0',
-                      state: 'added',
-                      isEmpty: false,
-                      nodes: [
-                        addedInstructionNode(
-                          'rung:27/seq:0/leg:1/seq:0/new/leg:0/seq:0',
-                          instruction('XIC', 'input', ['ManualMode']),
-                          metadata('ManualMode'),
-                        ),
-                      ],
-                    },
-                    {
-                      id: 'rung:27/seq:0/leg:1/seq:0/new/leg:1',
-                      state: 'added',
-                      isEmpty: false,
-                      nodes: [
-                        addedInstructionNode(
-                          'rung:27/seq:0/leg:1/seq:0/new/leg:1/seq:0',
-                          instruction('XIC', 'input', ['RemoteMode']),
-                          metadata('RemoteMode'),
-                        ),
-                      ],
-                    },
-                  ],
-                },
               ],
             },
             {
               id: 'rung:27/seq:0/leg:2',
-              state: 'removed',
+              state: 'unchanged',
               isEmpty: false,
               nodes: [
                 {
                   kind: 'branch',
                   id: 'rung:27/seq:0/leg:2/seq:0',
-                  state: 'removed',
+                  state: 'unchanged',
                   legs: [
                     {
                       id: 'rung:27/seq:0/leg:2/seq:0/leg:0',
-                      state: 'removed',
+                      state: 'unchanged',
                       isEmpty: false,
                       nodes: [
-                        removedInstructionNode(
+                        unchangedInstructionNode(
                           'rung:27/seq:0/leg:2/seq:0/leg:0/seq:0',
                           instruction('XIC', 'input', ['ManualMode']),
+                          undefined,
                           metadata('ManualMode'),
                         ),
                       ],
                     },
                     {
                       id: 'rung:27/seq:0/leg:2/seq:0/leg:1',
-                      state: 'removed',
+                      state: 'unchanged',
                       isEmpty: false,
                       nodes: [
-                        removedInstructionNode(
+                        unchangedInstructionNode(
                           'rung:27/seq:0/leg:2/seq:0/leg:1/seq:0',
                           instruction('XIC', 'input', ['RemoteMode']),
+                          undefined,
                           metadata('RemoteMode'),
                         ),
                       ],

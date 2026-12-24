@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { compareExplodedPreviews, diffDocuments, openExplodedPreview, parseDocumentString } from '../../src';
-import { compareRoutineSources } from '../../src/diff/compareRoutineSources';
+import { compareRoutineSources, indexRoutineSources } from '../../src/diff/compareRoutineSources';
 import { diffFBD } from '../../src/diff/diffFBD';
 import type { PlcResource } from '../../src/types';
 
@@ -46,8 +46,9 @@ describe('cross-revision FBD correspondence availability', () => {
     expect(direct.complete).toBe(false);
     expect(direct.sheets[0].elements).toHaveLength(4);
     expect(direct.sheets[0].elements.every(element => element.ambiguous && !(element.oldValue && element.newValue))).toBe(true);
-    for (const side of [previous, current]) expect(compareRoutineSources(side.document, side.document, side.resource, side.resource, owner).available).toBe(true);
-    expect(compareRoutineSources(previous.document, current.document, previous.resource, current.resource, owner).available).toBe(false);
+    const [before, after] = [previous, current].map(side => indexRoutineSources(side.document));
+    for (const [side, sources] of [[previous, before], [current, after]] as const) expect(compareRoutineSources(sources, sources, side.resource, side.resource, owner).available).toBe(true);
+    expect(compareRoutineSources(before, after, previous.resource, current.resource, owner).available).toBe(false);
   });
 
   it.each([false, true].flatMap(reverse => [false, true].map(header => ({ reverse, header }))))('locates pair uncertainty on both routine paths and preserves supported headers: reverse=$reverse header=$header', ({ reverse, header }) => {
