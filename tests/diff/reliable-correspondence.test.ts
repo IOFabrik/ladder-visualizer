@@ -328,10 +328,10 @@ describe('module source signatures', () => {
   });
 
   it('reserves actual module source signatures across regenerated indexes and categories', () => {
-    const oldItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'A', parentId: 7, category: 'Processor' },
-      { ...module(1), catalogNumber: 'B', parentId: 8, category: 'DigitalInput' }];
-    const newItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'B', parentId: 9, category: 'Unknown' },
-      { ...module(1), catalogNumber: 'A', parentId: 10, category: 'Unknown' }];
+    const oldItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'A', category: 'Processor' },
+      { ...module(1), catalogNumber: 'B', category: 'DigitalInput' }];
+    const newItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'B', category: 'Unknown' },
+      { ...module(1), catalogNumber: 'A', category: 'Unknown' }];
     const result = matchByKey(oldItems, newItems, item => item.name);
     expect(result.uncertain).toEqual([]);
     expect(result.matched).toEqual([{ oldItem: oldItems[1], newItem: newItems[0] },

@@ -40,7 +40,6 @@ export function normalizeModule(
     category: deriveModuleCategory(catalogNumber),
 
     // Hierarchy
-    parentId: undefined, // Would need to resolve from ParentModule name in a second pass
     parentModuleName: module['@_ParentModule'],
     parentPortId: module['@_ParentModPortId']
       ? parseInt(module['@_ParentModPortId'], undefined)

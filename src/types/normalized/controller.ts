@@ -213,8 +213,6 @@ export interface NormalizedModule {
   category?: ModuleCategory;
   
   // ---- Hierarchy/Topology ----
-  /** Parent module ID */
-  parentId?: number;
   /** Parent module name */
   parentModuleName?: string;
   /** Port ID on parent module that this connects to */
