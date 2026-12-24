@@ -6,8 +6,8 @@ import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult }
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
 import { completeAOIParameters } from '../parsers/exploded-preview/selected-owner-scope';
-import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources } from '../parsers/resource-guards';
-import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage } from '../parsers/exploded-preview/operation';
+import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources, type ParserResourceLimits } from '../parsers/resource-guards';
+import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { compareRoutineSources, indexRoutineSources } from './compareRoutineSources';
 import { diffProperties } from './matching';
@@ -94,6 +94,8 @@ export interface PrepareBoundedPreviewComparisonInput {
   readonly previous: BoundedPreviewRevisionInput;
   readonly current: BoundedPreviewRevisionInput;
   readonly files: readonly GitPreviewFileChange[];
+  /** maxFiles applies to a revision, maxXmlNodes to both sides of a change, and maxSourceBytes to each side. */
+  readonly resourceLimits?: Partial<PreviewResourceLimits>;
   readonly signal?: AbortSignal;
 }
 
@@ -109,8 +111,9 @@ const check = (closed: boolean, signal?: AbortSignal) => { if (closed || signal?
 const notice = (code: string, path: string, message: string): PreviewDiagnostic => ({ code, path, message });
 const compact = (issues: readonly BoundedPreviewDiagnostic[]) => [...new Map(issues.map(issue =>
   [JSON.stringify([issue.code, issue.path, issue.message, issue.revision]), Object.freeze({ ...issue, message: issue.message.slice(0, 4096) })])).values()].slice(0, 64);
-const sourceLimit = DEFAULT_PARSER_RESOURCE_LIMITS.maxSourceBytes;
-const nodeLimit = DEFAULT_PARSER_RESOURCE_LIMITS.maxXmlNodes;
+type Limits = ParserResourceLimits & Partial<PreviewResourceLimits>;
+/** A ladder rung needs about 2 XML elements but more than 100 objects. */
+const objectsPerNode = 10;
 
 interface Revision extends BoundedPreviewRevision { source?: VerifiedExplodedPreviewSource; sizes: ReadonlyMap<string, number> }
 
@@ -156,20 +159,16 @@ function normalizedSource(input: VerifiedExplodedPreviewSource): VerifiedExplode
   };
 }
 
-async function revision(input: BoundedPreviewRevisionInput, side: string, signal?: AbortSignal): Promise<Revision> {
+async function revision(input: BoundedPreviewRevisionInput, side: string, limits: Limits, signal?: AbortSignal): Promise<Revision> {
   if (input.state !== 'present') return { state: input.state, items: [], diagnostics: input.state === 'unavailable' ? compact(input.diagnostics) : [], sizes: new Map() };
   check(false, signal);
   const source = normalizedSource(signal ? input.source.withSignal?.(signal) ?? input.source : input.source), entries = source.entries;
   const sizes = new Map(entries.map(entry => [entry.path, entry.sizeBytes]));
-  if (entries.length > 2048 || entries.some(entry => !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0)
-    || entries.reduce((total, entry) => total + entry.sizeBytes, 0) > sourceLimit) {
-    return { state: 'unavailable', items: [], sizes,
-      diagnostics: [notice('PREVIEW_CAPTURE_LIMIT_EXCEEDED', '', 'The captured preview exceeds the file or byte limit.')] };
-  }
   // Non-PLC siblings remain physical subjects and exact originals. They cannot
   // prevent supported metadata from supplying the independent navigation tree.
+  // The caller already holds every byte, so a large project has no total limit.
   const index = await indexExplodedPreview({ ...source, entries: source.entries.filter(entry => classifyPath(entry.path).entry.role !== 'unsupported') },
-    { signal, readConcurrency: 1 });
+    { signal, readConcurrency: 1, resourceLimits: { ...limits, maxSourceBytes: Number.MAX_SAFE_INTEGER } });
   if (!index.available) return { state: 'unavailable', index, items: [], diagnostics: compact(index.diagnostics), sizes };
   const items: BoundedPreviewItem[] = [];
   const add = (kind: BoundedPreviewItem['kind'], path: string, name: string, selection: BoundedPreviewSelection, ownerPath?: string) => {
@@ -254,7 +253,8 @@ async function sourceStatus(previous: Revision, current: Revision, oldPath: stri
 }
 
 /** One detail job shares its source/node allowance across both sides and dependency projections. */
-function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: number; nodes: number }, signal: AbortSignal | undefined): VerifiedExplodedPreviewSource {
+function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: number; nodes: number }, limits: Limits, signal: AbortSignal | undefined): VerifiedExplodedPreviewSource {
+  const sourceLimit = 2 * limits.maxSourceBytes, nodeLimit = limits.maxXmlNodes;
   if (signal) source = source.withSignal?.(signal) ?? source;
   const count = (bytes: Uint8Array, path: string, xml: boolean) => {
     check(false, signal);
@@ -262,7 +262,7 @@ function boundedSource(source: VerifiedExplodedPreviewSource, budget: { bytes: n
     if (budget.bytes > sourceLimit) throw new PreviewOperationError({ ...createSourceSizeError(sourceLimit), location: { path } });
     if (xml) {
       const failure = inspectXmlResources(new TextDecoder('utf-8', { fatal: true }).decode(bytes), {
-        ...DEFAULT_PARSER_RESOURCE_LIMITS, maxXmlNodes: nodeLimit - budget.nodes,
+        ...limits, maxXmlNodes: nodeLimit - budget.nodes,
       }, { signal }, nodes => { budget.nodes += nodes; });
       if (failure) throw new PreviewOperationError({ ...failure,
         ...(failure.code === 'XML_NODE_LIMIT_EXCEEDED' ? { message: previewNodeLimitMessage(nodeLimit, nodeLimit - budget.nodes), cause: failure } : {}),
@@ -299,15 +299,15 @@ function valueDiagnostics(value: BoundedPreviewValue): readonly PreviewDiagnosti
   return value.declaration?.diagnostics ?? value.properties?.diagnostics ?? value.routine?.diagnostics
     ?? (value.item.kind === 'protected' ? [notice('PROTECTED_PREVIEW_CONTENT', value.item.path, 'Protected content differs only as captured source. Use Raw to inspect its original bytes.')] : []);
 }
-const jobDiagnostics = (diagnostics: readonly PreviewDiagnostic[]) => diagnostics.map(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED'
+const jobDiagnostics = (diagnostics: readonly PreviewDiagnostic[], nodeLimit: number) => diagnostics.map(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED'
   ? { ...issue, message: previewNodeLimitMessage(nodeLimit) } : issue);
-function boundedGraph(value: unknown): boolean {
+function boundedGraph(value: unknown, nodeLimit: number): boolean {
   const seen = new Set<object>(), pending = [value];
   while (pending.length) {
     const next = pending.pop();
     if (!next || typeof next !== 'object' || seen.has(next)) continue;
     seen.add(next);
-    if (seen.size > nodeLimit) return false;
+    if (seen.size > objectsPerNode * nodeLimit) return false;
     if (next instanceof Map || next instanceof Set) { for (const entry of next.values()) pending.push(entry); }
     else for (const entry of Object.values(next)) pending.push(entry);
   }
@@ -381,13 +381,15 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
 export async function prepareBoundedPreviewComparison(input: PrepareBoundedPreviewComparisonInput): Promise<BoundedPreviewComparison> {
   if (!input.identity || input.files.length > 4096) throw new Error('Invalid bounded comparison request.');
   const captureIdentity = input.identity;
+  const limits: Limits = Object.freeze({ ...DEFAULT_PARSER_RESOURCE_LIMITS, ...input.resourceLimits });
+  const nodeLimit = limits.maxXmlNodes;
   const files = Object.freeze(input.files.map(file => Object.freeze({ ...file })));
   if (new Set(files.map(file => file.path)).size !== files.length) throw new Error('Duplicate physical Git subjects.');
   const lifetime = new AbortController();
   const signal = input.signal ? AbortSignal.any([input.signal, lifetime.signal]) : lifetime.signal;
   let closed = false;
-  const previous = await serial(() => revision(input.previous, `${captureIdentity}:previous`, signal));
-  const current = await serial(() => revision(input.current, `${captureIdentity}:current`, signal));
+  const previous = await serial(() => revision(input.previous, `${captureIdentity}:previous`, limits, signal));
+  const current = await serial(() => revision(input.current, `${captureIdentity}:current`, limits, signal));
   check(closed, signal);
   const oldGroups = groups(previous), newGroups = groups(current);
   const summaries: BoundedPreviewSubject[] = [];
@@ -399,21 +401,22 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
     const selection = item.selection;
     if (!context.source || !context.index || selection.type === 'file' || selection.type === 'protected') return { item };
-    const source = boundedSource(context.source, budget, activeSignal);
-    const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: { maxXmlNodes: Math.max(0, nodeLimit - budget.nodes) } };
+    const source = boundedSource(context.source, budget, limits, activeSignal);
+    // The bounded source above enforces what both sides share.
+    const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: limits };
     const loaded: BoundedPreviewValue = selection.type === 'declaration'
       ? { item, declaration: await loadExplodedPreviewDeclaration(source, context.index, selection.entry, options) }
       : selection.type === 'properties'
         ? { item, properties: await loadExplodedPreviewProperties(source, context.index, selection.entry, options) }
         : { item, routine: await loadExplodedPreviewRoutine(source, context.index, selection.entry.id, { ...options, comparisonSource: true }) };
     const result: BoundedPreviewValue = { ...loaded,
-      ...(loaded.declaration ? { declaration: { ...loaded.declaration, diagnostics: jobDiagnostics(loaded.declaration.diagnostics) } } : {}),
-      ...(loaded.properties ? { properties: { ...loaded.properties, diagnostics: jobDiagnostics(loaded.properties.diagnostics) } } : {}),
-      ...(loaded.routine ? { routine: { ...loaded.routine, diagnostics: jobDiagnostics(loaded.routine.diagnostics) } } : {}),
+      ...(loaded.declaration ? { declaration: { ...loaded.declaration, diagnostics: jobDiagnostics(loaded.declaration.diagnostics, nodeLimit) } } : {}),
+      ...(loaded.properties ? { properties: { ...loaded.properties, diagnostics: jobDiagnostics(loaded.properties.diagnostics, nodeLimit) } } : {}),
+      ...(loaded.routine ? { routine: { ...loaded.routine, diagnostics: jobDiagnostics(loaded.routine.diagnostics, nodeLimit) } } : {}),
     };
     const failure = valueDiagnostics(result).find(issue => /LIMIT_EXCEEDED$/.test(issue.code));
     if (failure) throw new PreviewOperationError({ code: failure.code, message: failure.message, location: { path: failure.path } });
-    if (!boundedGraph(result)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
+    if (!boundedGraph(result, nodeLimit)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
     return result;
   }
 
@@ -491,7 +494,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
         const compared = compare(beforeValue, afterValue, physicalPaths, previous.index, current.index);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
-        if (!boundedGraph(entries)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
+        if (!boundedGraph(entries, nodeLimit)) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
       }
       if (!entries.length) unavailable = true;
       check(closed, activeSignal);

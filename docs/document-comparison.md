@@ -74,6 +74,22 @@ subject. Jobs run serially. Their full models are released between subjects,
 leaving compact summaries and indexed navigation. A large unrelated value body
 does not need to become a normalized object graph.
 
+Pass `resourceLimits` to change what one comparison accepts:
+
+| Limit | Default | Applies to |
+| --- | --- | --- |
+| `maxFiles` | 2,048 | Supported files in each revision |
+| `maxXmlNodes` | 100,000 | XML elements read for one change, both sides together |
+| `maxSourceBytes` | 10 MiB | Bytes read for one change, on each side |
+| `maxXmlDepth` | 64 | Nesting in each XML file |
+
+The total size of a revision has no limit, because the caller already holds its
+bytes. Each permitted XML element allows 10 objects in the loaded change. A
+change over a limit is `unavailable` with a diagnostic, and the other subjects
+stay usable. Tag, type, and property reads above 8 MiB, and arrays of more than
+16,384 elements, stay Raw only at any setting. Time and memory grow with the
+change, so raise a limit only as far as your host can hold.
+
 Use a subject's `itemChanges` to decorate changed navigation entries and build
 changed declaration rows. Each record retains the verified `previousId` and
 `currentId` pair with its `kind`. An addition has only `currentId`; a removal has

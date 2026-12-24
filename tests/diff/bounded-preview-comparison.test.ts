@@ -936,3 +936,82 @@ describe('bounded selected datatype member comparison', () => {
     } finally { review.dispose(); }
   });
 });
+
+describe('bounded comparison resource limits', () => {
+  type Limits = NonNullable<Parameters<typeof api.prepareBoundedPreviewComparison>[0]['resourceLimits']>;
+  const program = { [programPath]: '<Program Name="P"><Tags/><Routines/></Program>' };
+  const bytesOnly = ({ entries, readBytes }: VerifiedExplodedPreviewSource): VerifiedExplodedPreviewSource => ({ entries, readBytes });
+  const compare = async (previous: VerifiedExplodedPreviewSource, current: VerifiedExplodedPreviewSource, path = timerPath, resourceLimits?: Limits) => {
+    const review = await api.prepareBoundedPreviewComparison({ identity: 'limits', previous: present(previous), current: present(current),
+      files: [file(path)], ...(resourceLimits ? { resourceLimits } : {}) });
+    review.dispose();
+    return review;
+  };
+  const codes = (review: Awaited<ReturnType<typeof compare>>) => review.subjects[0].diagnostics.map(issue => issue.code);
+
+  it.each(['projected', 'complete'] as const)('compares one tag in a project above 10 MiB from %s reads', async reads => {
+    const text = 'x'.repeat(4 * 1024 * 1024);
+    const large = Object.fromEntries(['A', 'B', 'C'].flatMap(name => [
+      [`${root}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="DINT"><Description>${text}</Description></Tag>`],
+      [`${root}/DataTypes/${name}.xml`, `<DataType Name="${name}" Family="NoFamily" Class="User"><Description>${text}</Description><Members/></DataType>`],
+    ]));
+    const adapt = reads === 'complete' ? bytesOnly : (input: VerifiedExplodedPreviewSource) => input;
+    const review = await compare(adapt(source(large).input), adapt(source({ ...large, [timerPath]: timer(200) }).input));
+    expect(review.previous.diagnostics).toEqual([]);
+    expect(review.subjects[0].state).toBe('changed');
+  });
+
+  it('refuses more than 2,048 files until the caller raises maxFiles', async () => {
+    const tags = Object.fromEntries(Array.from({ length: 2048 }, (_, index) =>
+      [`${root}/Tags/Tag_${index}.xml`, `<Tag Name="Tag_${index}" DataType="DINT"/>`]));
+    const old = source(tags).input, current = source({ ...tags, [timerPath]: timer(200) }).input;
+    const refused = await compare(old, current);
+    expect(refused.current).toMatchObject({ state: 'unavailable', diagnostics: [{ code: 'PREVIEW_FILE_LIMIT_EXCEEDED', message: 'The preview exceeds the 2048 file limit.' }] });
+    expect(refused.subjects[0].state).toBe('unavailable');
+    expect((await compare(old, current, timerPath, { maxFiles: 3000 })).subjects[0].state).toBe('changed');
+  });
+
+  it('compares a ladder routine of 1,000 rungs with the default limits', async () => {
+    const routine = (last: string) => `<Routine Name="Logic" Type="RLL"><RLLContent>${Array.from({ length: 1000 }, (_, rung) =>
+      `<Rung Number="${rung}" Type="N"><Text><![CDATA[XIC(Start_${rung})[XIC(Run_${rung}),XIO(Stop_${rung})]MOV(Speed_${rung},Out_${rung})OTE(${rung === 999 ? last : `Lamp_${rung}`});]]></Text></Rung>`).join('')}</RLLContent></Routine>`;
+    const review = await compare(source({ ...program, [routinePath]: routine('Before') }).input, source({ ...program, [routinePath]: routine('After') }).input, routinePath);
+    expect(review.subjects[0].state).toBe('changed');
+  });
+
+  it('shares maxXmlNodes across both sides and names the configured limit', async () => {
+    const path = `${root}/Tags/Wide.xml`;
+    const wide = (value: number) => `<Tag Name="Wide" TagType="Base" DataType="Wide"><Data Format="Decorated"><Structure DataType="Wide">${Array.from({ length: 50 }, (_, index) =>
+      `<DataValueMember Name="M${index}" DataType="DINT" Radix="Decimal" Value="${value}"/>`).join('')}</Structure></Data></Tag>`;
+    const old = source({ [path]: wide(1) }).input, current = source({ [path]: wide(2) }).input;
+    const refused = await compare(old, current, path, { maxXmlNodes: 80 });
+    expect(refused.subjects[0].diagnostics).toContainEqual(expect.objectContaining({
+      code: 'XML_NODE_LIMIT_EXCEEDED', path, message: expect.stringContaining('shared limit of 80 XML elements') }));
+    expect((await compare(old, current, path, { maxXmlNodes: 200 })).subjects[0].state).toBe('changed');
+  });
+
+  it('loads a tag of 92,400 elements when the caller raises maxXmlNodes', async () => {
+    const path = `${root}/Tags/Large.xml`;
+    const members = Array.from({ length: 20 }, (_, index) => `<DataValueMember Name="M${index}" DataType="DINT" Value="0"/>`).join('');
+    const large = `<Tag Name="Large" TagType="Base" DataType="Item" Dimensions="4200"><Data Format="Decorated"><Array DataType="Item" Dimensions="4200">${Array.from({ length: 4200 }, (_, index) =>
+      `<Element Index="[${index}]"><Structure DataType="Item">${members}</Structure></Element>`).join('')}</Array></Data></Tag>`;
+    const old = source().input, current = source({ [path]: large }).input;
+    expect(codes(await compare(old, current, path))).toContain('OVERSIZED_PREVIEW_DECLARATION');
+    expect((await compare(old, current, path, { maxXmlNodes: 200_000 })).subjects[0].state).toBe('changed');
+  }, 30_000);
+
+  it('applies maxSourceBytes to each side of a change', async () => {
+    const path = `${root}/Tags/Text.xml`;
+    const tag = (text: string) => `<Tag Name="Text" DataType="DINT"><Description>${text.repeat(1000)}</Description></Tag>`;
+    const old = source({ [path]: tag('a') }).input, current = source({ [path]: tag('b') }).input;
+    expect((await compare(old, current, path, { maxSourceBytes: 1500 })).subjects[0].state).toBe('changed');
+    const refused = await compare(old, current, path, { maxSourceBytes: 900 });
+    expect(refused.previous.state).toBe('present');
+    expect(codes(refused)).toContain('SOURCE_BYTE_LIMIT_EXCEEDED');
+  });
+
+  it.each([{ maxFiles: -1 }, { maxFiles: NaN }, { maxXmlNodes: 1.5 }, { maxSourceBytes: NaN }] as const)('reports the invalid limit %o', async limits => {
+    const review = await compare(source().input, source({ [timerPath]: timer(200) }).input, timerPath, limits);
+    expect(review.subjects[0].state).toBe('unavailable');
+    expect(codes(review)).toContain('INVALID_PREVIEW_LIMIT');
+  });
+});
