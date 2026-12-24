@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { indexExplodedPreview, parseDocumentString, type PlcDocument } from '../../src';
+import { indexExplodedPreview, loadExplodedPreviewRoutine, parseDocumentString, type PlcDocument } from '../../src';
 import cases from '../fixtures/exploded-preview/structured-text/cases.json';
 import { loadRoutine, previewRoot as root, previewSource, routineText } from '../preview-source';
 
@@ -53,6 +53,19 @@ describe('structured text that is stored beside its routine', () => {
     expect(result.routine).toBeUndefined();
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code, path: sidecar }));
     expect((await loadRoutine(files, healthyRoutine)).routine!.rungs).toMatchObject([{ number: 0, raw: 'XIC(Ready)OTE(Output);' }]);
+  });
+
+  it.each([routine, sidecar])('refuses the routine when %s cannot be read and keeps the other routines', async path => {
+    const source = previewSource({ ...base(), [healthyRoutine]: healthyXml });
+    const failing = { ...source, readBytes: async (...request: Parameters<typeof source.readBytes>) => {
+      if (request[0] === path) throw new Error('Unavailable');
+      return source.readBytes(...request);
+    } };
+    const index = await indexExplodedPreview(source);
+    const result = await loadExplodedPreviewRoutine(failing, index, routine);
+    expect(result.routine).toBeUndefined();
+    expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'UNREADABLE_PREVIEW_ENTRY', path })]);
+    expect((await loadExplodedPreviewRoutine(failing, index, healthyRoutine)).routine!.rungs).toHaveLength(1);
   });
 
   it('keeps characters outside the basic plane', async () => {
