@@ -127,6 +127,7 @@ import { ConfigurationTable, AttributeTable } from 'ladder-visualizer';
 <AttributeTable attributes={currentAttributes} previousAttributes={previousAttributes} compare />
 ```
 
+Give an attribute table a parent with a height: it scrolls inside that height.
 The tables filter names and values, sort columns, wrap long text, and use the
 existing theme variables. Comparison lists added, removed, modified and unchanged
 attributes. `""` denotes an exported empty string; `Not present` denotes absence.

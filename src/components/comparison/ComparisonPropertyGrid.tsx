@@ -88,7 +88,7 @@ export function ComparisonPropertyGrid({ rows, label = 'Property comparison', cl
 
 const styles: Record<string, CSSProperties> = {
   container: { minWidth: 0, overflowX: 'auto' },
-  header: { ...tableStyles.header, cursor: 'default', whiteSpace: 'normal' },
+  header: { ...tableStyles.header, whiteSpace: 'normal' },
   cell: { ...tableStyles.cell, verticalAlign: 'top', textAlign: 'left', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
   previousChange: { backgroundColor: `var(--ladder-diff-removed-fill-color, ${ladderDefaults.diffRemovedFillColor})` },
   currentChange: { backgroundColor: `var(--ladder-diff-added-fill-color, ${ladderDefaults.diffAddedFillColor})` },

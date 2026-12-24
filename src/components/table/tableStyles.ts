@@ -44,7 +44,6 @@ export const tableStyles = {
   header: {
     padding: '6px 8px',
     textAlign: 'left' as const,
-    cursor: 'pointer',
     background: `var(--table-header-bg, ${tableDefaults.headerBg})`,
     borderBottom: `1px solid var(--table-header-border, ${tableDefaults.headerBorder})`,
     borderRight: `1px solid var(--table-header-border-right, ${tableDefaults.headerBorderRight})`,
@@ -84,19 +83,6 @@ export const tableStyles = {
   /** Monospace cell style (for code-like values) - now uses default font */
   monoCell: {
     fontFamily: `var(--lv-font-mono, var(--lv-font-family, ${uiDefaults.fontFamily}))`,
-  } satisfies React.CSSProperties,
-
-  /** Bold cell style */
-  boldCell: {
-    fontWeight: 600,
-  } satisfies React.CSSProperties,
-
-  /** Truncated text cell style */
-  truncatedCell: {
-    maxWidth: '200px',
-    overflow: 'hidden' as const,
-    textOverflow: 'ellipsis' as const,
-    whiteSpace: 'nowrap' as const,
   } satisfies React.CSSProperties,
 
   /** Filter input style - Windows textbox */
@@ -145,37 +131,4 @@ export const tableStyles = {
     fontSize: '12px',
     backgroundColor: `var(--table-cell-bg, ${tableDefaults.cellBg})`,
   } satisfies React.CSSProperties,
-
-  /** Clickable row style */
-  clickableRow: {
-    cursor: 'pointer',
-  } satisfies React.CSSProperties,
-
-  /** Default row style */
-  defaultRow: {
-    cursor: 'default',
-  } satisfies React.CSSProperties,
-
-  /** Row hover background color - Windows selection blue */
-  rowHoverBg: `var(--table-row-hover-bg, ${tableDefaults.rowHoverBg})`,
-
-  /** Alternating row background - light gray */
-  alternateRowBg: `var(--table-row-alt-bg, ${tableDefaults.rowAltBg})`,
 };
-
-/**
- * Combine multiple style objects
- */
-export function combineStyles(...styles: (React.CSSProperties | undefined)[]): React.CSSProperties {
-  return Object.assign({}, ...styles.filter(Boolean));
-}
-
-/**
- * Get row style with alternating background
- */
-export function getRowStyle(index: number, isClickable: boolean): React.CSSProperties {
-  return {
-    ...(isClickable ? tableStyles.clickableRow : tableStyles.defaultRow),
-    backgroundColor: index % 2 === 1 ? tableStyles.alternateRowBg : undefined,
-  };
-}

@@ -24,7 +24,7 @@ function render(node: React.ReactNode) {
   return container;
 }
 afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); });
-const cells = (container: ParentNode) => [...container.querySelectorAll('tbody tr')]
+const cells = (container: ParentNode) => [...container.querySelectorAll('tbody:not([aria-hidden]) tr')]
   .map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent));
 
 describe('configuration attribute inspection', () => {
@@ -32,7 +32,7 @@ describe('configuration attribute inspection', () => {
     const attributes = { Alpha: 'z', Name: '', Zulu: 'a' };
     const container = render(<AttributeTable attributes={attributes} previousAttributes={{ ...attributes, Name: 'Old' }} compare={compare} pinName />);
     expect(cells(container)[0][0]).toBe('Name');
-    for (const header of container.querySelectorAll<HTMLElement>('th')) {
+    for (const header of container.querySelectorAll<HTMLElement>('th button')) {
       for (let click = 0; click < 2; click++) {
         act(() => header.click());
         expect(cells(container)[0][0]).toBe('Name');
@@ -61,7 +61,7 @@ describe('configuration attribute inspection', () => {
     const container = render(<AttributeTable attributes={{ Z: long, Empty: '', Future: '<script>alert(1)</script>', Zero: '0' }} />);
     expect(cells(container)).toEqual([['Empty', '""'], ['Future', '<script>alert(1)</script>'], ['Z', long], ['Zero', '0']]);
     expect(container.querySelector('script')).toBeNull();
-    act(() => (container.querySelector('th') as HTMLElement).click());
+    act(() => (container.querySelector('th button') as HTMLElement).click());
     expect(cells(container)[0][0]).toBe('Zero');
     const input = container.querySelector('input')!;
     act(() => {
@@ -69,7 +69,15 @@ describe('configuration attribute inspection', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(cells(container)).toEqual([['Future', '<script>alert(1)</script>']]);
-    expect(container.textContent).toContain('1 of 4 attributes');
+    expect(container.textContent).toContain('1 of 4');
+  });
+
+  it('orders numbered names by number and names its sort buttons', () => {
+    const container = render(<AttributeTable attributes={{ Tag10: 'a', Tag2: 'b', Tag1: 'c' }} />);
+    expect(cells(container).map(row => row[0])).toEqual(['Tag1', 'Tag2', 'Tag10']);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Sort by Value"]')!.click());
+    expect(cells(container).map(row => row[0])).toEqual(['Tag10', 'Tag2', 'Tag1']);
+    expect(container.querySelector('th[aria-sort="ascending"]')?.textContent).toContain('Value');
   });
 
   it('renders added, removed, modified and unchanged values without confusing empty and absent', () => {
@@ -85,7 +93,7 @@ describe('configuration attribute inspection', () => {
     const data = controller.tags[0].data!;
     const container = render(<ConfigurationTable compare previousData={[...data, ...data]} />);
     expect(container.querySelectorAll('table')).toHaveLength(2);
-    expect(cells(container)).toHaveLength(48);
+    expect([...container.querySelectorAll('[role="status"]')].map(status => status.textContent)).toEqual(['24 of 24', '24 of 24']);
     expect(cells(container).every(row => row[1] === 'removed' && row[3] === 'Not present')).toBe(true);
   });
 

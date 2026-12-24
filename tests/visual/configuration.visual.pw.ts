@@ -10,12 +10,12 @@ test('inspects motion groups, coordinates and messages with exact attribute comp
   await expect(inspector.getByRole('row').filter({ hasText: 'CoarseUpdatePeriod' })).toContainText('modified');
   await expect(inspector.getByRole('row').filter({ hasText: 'CoarseUpdatePeriod' })).toContainText('4000');
   await page.getByRole('combobox', { name: 'Tag' }).selectOption('0');
-  await inspector.getByRole('textbox').fill('FutureAttribute');
+  await inspector.getByRole('searchbox').fill('FutureAttribute');
   await expect(inspector.getByRole('row').nth(1)).toContainText('added');
   await expect(inspector.getByRole('row').nth(1)).toContainText('Not present');
   await expect(inspector.getByRole('row').nth(1)).toContainText('""');
   await page.getByRole('combobox', { name: 'Tag' }).selectOption('5');
-  await inspector.getByRole('textbox').fill('Axes');
+  await inspector.getByRole('searchbox').fill('Axes');
   await expect(inspector.getByRole('row').nth(1)).toContainText('X Y Z Rx Ry Rz');
   await page.getByRole('combobox', { name: 'Tag' }).selectOption('7');
   await expect(inspector.getByRole('table')).toContainText('16#0004');

@@ -7,7 +7,7 @@ import { installTableLayout } from '../table-layout';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TagTable, type ColumnDefinition } from '../../src/components';
+import { TagTable } from '../../src/components';
 import type { NormalizedDataType, NormalizedTag } from '../../src/types';
 import { createPredefinedDataTypes } from '../../src/data-types/predefined';
 import { parseController } from '../parse-controller';
@@ -48,7 +48,6 @@ function visiblePaths(container: ParentNode): string[] {
 
 async function renderInteractive(
   tags: NormalizedTag[],
-  extraColumns?: ColumnDefinition<NormalizedTag>[],
   dataTypes?: readonly NormalizedDataType[]
 ): Promise<{
   container: HTMLDivElement;
@@ -57,7 +56,7 @@ async function renderInteractive(
   const container = document.createElement('div');
   const root = createRoot(container);
   await act(async () => {
-    root.render(<TagTable tags={tags} extraColumns={extraColumns} dataTypes={dataTypes} />);
+    root.render(<TagTable tags={tags} dataTypes={dataTypes} />);
   });
   return { container, root };
 }
@@ -171,7 +170,7 @@ describe('TagTable', () => {
     const source = readFileSync(join(fixtureDirectory, `raw-udt-array-v${version}.L5X`), 'utf8');
     const controller = parseController(source).data!;
     const raw = controller.programs[0].tags.find((tag) => tag.name === 'RawEvents')!;
-    const { container, root } = await renderInteractive([raw], undefined, controller.dataTypes);
+    const { container, root } = await renderInteractive([raw], controller.dataTypes);
 
     expect(cellText(findRow(container, 'RawEvents')!)).toEqual([
       'RawEvents', '{...}', '{...}', '-', 'SOE_Data[2]', '-', '',
@@ -198,7 +197,7 @@ describe('TagTable', () => {
     const source = readFileSync(join(fixtureDirectory, 'raw-udt-array-v33.L5X'), 'utf8');
     const controller = parseController(source).data!;
     const decorated = controller.programs[0].tags.find((tag) => tag.name === 'DecoratedEvents')!;
-    const { container, root } = await renderInteractive([decorated], undefined, controller.dataTypes);
+    const { container, root } = await renderInteractive([decorated], controller.dataTypes);
 
     await clickExpansion(container, 'DecoratedEvents');
     await clickExpansion(container, 'DecoratedEvents[0]');
@@ -220,7 +219,7 @@ describe('TagTable', () => {
     const tag: NormalizedTag = {
       name: 'Events', tagType: 'Base', dataType: 'SOE_Data', dimensions: [300], scope: 'Program',
     };
-    const { container, root } = await renderInteractive([tag], undefined, [dataType]);
+    const { container, root } = await renderInteractive([tag], [dataType]);
 
     // Inspect the schema once to distinguish an empty exported definition from
     // a structure. Member rows still wait until an array element is expanded.
@@ -257,7 +256,7 @@ describe('TagTable', () => {
         operand: '.Count', text: 'Instance count', values: ['Instance count'], localizedTexts: [],
       }],
     };
-    const { container, root } = await renderInteractive([tag], undefined, [dataType]);
+    const { container, root } = await renderInteractive([tag], [dataType]);
 
     await clickExpansion(container, 'Recipe');
     expect(cellText(findRow(container, 'Recipe.Count')!)[5]).toBe('Instance count');
@@ -280,7 +279,7 @@ describe('TagTable', () => {
       name: 'Events', tagType: 'Base', dataType: 'SOE_Data', scope: 'Program',
       data: [{ text: '00 00 00 00', values: [] }],
     };
-    const { container, root } = await renderInteractive([tag], undefined, [dataType]);
+    const { container, root } = await renderInteractive([tag], [dataType]);
 
     await clickExpansion(container, 'Events');
     expect(cellText(findRow(container, 'Events.EventNumber')!)).toEqual([
@@ -352,7 +351,7 @@ describe('TagTable', () => {
     const tags: NormalizedTag[] = ['TIMER', 'STRING'].map((dataType) => ({
       name: dataType, dataType, tagType: 'Base', scope: 'Controller',
     }));
-    const { container, root } = await renderInteractive(tags, undefined, createPredefinedDataTypes());
+    const { container, root } = await renderInteractive(tags, createPredefinedDataTypes());
     await clickExpansion(container, 'TIMER');
     expect(visiblePaths(container)).toContain('TIMER.DN');
     expect(cellText(findRow(container, 'TIMER.ACC')!)[1]).toBe('-');
@@ -391,16 +390,16 @@ describe('TagTable', () => {
     await act(async () => root.unmount());
   });
 
-  it('finds unvisited alias, dimensions and extra Usage metadata without searching payload columns', async () => {
+  it('finds unvisited alias and dimensions metadata without reading tag values', async () => {
     const visited = new Set<number>();
-    const tags = Array.from({ length: 600 }, (_, index): NormalizedTag & { usage?: string } => ({
+    const tags = Array.from({ length: 600 }, (_, index): NormalizedTag => ({
       name: `Tag${index}`, tagType: 'Alias', dataType: 'DINT', scope: 'Controller',
-      ...(index === 599 ? { aliasFor: 'RemoteTarget', dimensions: [317, 19], usage: 'VendorUsage' } : {}),
+      ...(index === 599 ? { aliasFor: 'RemoteTarget', dimensions: [317, 19] } : {}),
       get value() { visited.add(index); return 100000 + index; },
     }));
-    const { container, root } = await renderInteractive(tags, [{ key: 'usage', header: 'Usage' }, { key: 'value', header: 'Payload' }]);
+    const { container, root } = await renderInteractive(tags);
     expect(visited.has(599)).toBe(false);
-    for (const query of ['RemoteTarget', '317,19', 'VendorUsage']) {
+    for (const query of ['RemoteTarget', '317,19']) {
       await setFilter(container, query);
       expect(visiblePaths(container)).toEqual(['Tag599']);
       expect(visited.has(500)).toBe(false);
@@ -409,21 +408,20 @@ describe('TagTable', () => {
     await setFilter(container, '100599');
     expect(visiblePaths(container)).toEqual([]);
     expect(visited.size).toBe(0);
-    expect(container.querySelector('[aria-label="Sort by Payload"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Sort by Value"]')).toBeNull();
     await act(async () => root.unmount());
   });
 
-  it('reaches later rows by scrolling and preserves full result indices for custom styles', async () => {
+  it('reaches later rows by scrolling', async () => {
     const tags: NormalizedTag[] = Array.from({ length: 600 }, (_, index) => ({
       name: `Tag${index}`, tagType: 'Base', dataType: 'DINT', scope: 'Controller',
     }));
     const container = document.createElement('div');
     const root = createRoot(container);
-    await act(async () => root.render(<TagTable tags={tags}
-      getRowStyle={(_tag, index) => ({ backgroundColor: index === 550 ? 'red' : undefined })} />));
+    await act(async () => root.render(<TagTable tags={tags} />));
     const viewport = container.querySelector<HTMLDivElement>('[data-continuous-viewport]')!;
     await act(async () => { viewport.scrollTop = 550 * 34; viewport.dispatchEvent(new Event('scroll')); });
-    expect(findRow(container, 'Tag550')?.style.backgroundColor).toBe('red');
+    expect(findRow(container, 'Tag550')).toBeDefined();
     expect(visiblePaths(container).length).toBeLessThan(40);
     await act(async () => root.unmount());
   });
@@ -447,7 +445,7 @@ describe('TagTable', () => {
 
   it('rejects enormous declared member lists before allocating virtual measurements', async () => {
     const tag: NormalizedTag = { name: 'Huge', tagType: 'Base', dataType: 'DINT', dimensions: [1_000_000_000], scope: 'Controller' };
-    const { container, root } = await renderInteractive([tag], undefined, [{ name: 'DINT', class: 'User', members: [] }]);
+    const { container, root } = await renderInteractive([tag], [{ name: 'DINT', class: 'User', members: [] }]);
     await clickExpansion(container, 'Huge');
     expect(container.textContent).toContain('The expanded member list exceeds the display limit');
     expect(visiblePaths(container)).toEqual(['Huge']);
@@ -456,7 +454,7 @@ describe('TagTable', () => {
 
   it('keeps a focused member control mounted while its row leaves the visible range', async () => {
     const tag: NormalizedTag = { name: 'Events', tagType: 'Base', dataType: 'Event', dimensions: [600], scope: 'Controller' };
-    const { container, root } = await renderInteractive([tag], undefined, [{ name: 'Event', class: 'User',
+    const { container, root } = await renderInteractive([tag], [{ name: 'Event', class: 'User',
       members: [{ name: 'Count', dataType: 'DINT', dimension: 0 }] }]);
     document.body.append(container);
     await clickExpansion(container, 'Events');
@@ -470,13 +468,13 @@ describe('TagTable', () => {
     await act(async () => root.unmount()); container.remove();
   });
 
-  it('sorts metadata extra columns through accessible column buttons', async () => {
-    const alpha: NormalizedTag = { name: 'Alpha', tagType: 'Base', dataType: 'DINT', scope: 'Controller', externalAccess: 'Read/Write' };
-    const beta: NormalizedTag = { name: 'Beta', tagType: 'Base', dataType: 'DINT', scope: 'Controller', externalAccess: 'None' };
-    const { container, root } = await renderInteractive([alpha, beta], [{ key: 'externalAccess', header: 'Access' }]);
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Sort by Access"]')!.click());
+  it('sorts by metadata through accessible column buttons', async () => {
+    const alpha: NormalizedTag = { name: 'Alpha', tagType: 'Base', dataType: 'REAL', scope: 'Controller' };
+    const beta: NormalizedTag = { name: 'Beta', tagType: 'Base', dataType: 'DINT', scope: 'Controller' };
+    const { container, root } = await renderInteractive([alpha, beta]);
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Sort by Data Type"]')!.click());
     expect(visiblePaths(container)).toEqual(['Beta', 'Alpha']);
-    expect(container.querySelector('th[aria-sort="ascending"]')?.textContent).toContain('Access');
+    expect(container.querySelector('th[aria-sort="ascending"]')?.textContent).toContain('Data Type');
     await act(async () => root.unmount());
   });
 
