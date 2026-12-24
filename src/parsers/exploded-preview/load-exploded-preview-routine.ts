@@ -153,8 +153,8 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
 
   function collectExpressionReferences(source: string, destination: Set<string>): void {
     const frames: ExpressionFrame[] = [{ argumentStart: 0, operands: [], references: [destination] }];
-    // The next token tells a call from a reference.
-    let pendingName: string | undefined;
+    // A name is a call only when "(" comes next. `end` and `adjacent` show whether other text, such as ":=", came between.
+    let pendingName: string | undefined, end = 0, adjacent = true;
     const finish = (frame: ExpressionFrame) => {
       const included = frame.mnemonic ? referenceOperands(frame.mnemonic, frame.operands) : undefined;
       const parent = frames[frames.length - 1].references;
@@ -166,11 +166,14 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
     };
     for (const match of source.matchAll(stToken)) {
       const token = match[0], start = match.index!;
+      adjacent &&= !source.slice(end, start).trim();
+      end = start + token.length;
       if (isComment(token)) continue;
       const frame = frames[frames.length - 1];
-      const mnemonic = token === '(' ? pendingName : undefined;
+      const mnemonic = token === '(' && adjacent ? pendingName : undefined;
       if (pendingName && !mnemonic) addReference(pendingName, frame.references[frame.references.length - 1]);
       pendingName = undefined;
+      adjacent = true;
       if (token === '(' || token === '[') {
         frames.push({ closer: token === '(' ? ')' : ']', mnemonic, argumentStart: start + 1, operands: [], references: [new Set()] });
       } else if (token === frame.closer && frames.length > 1) {
@@ -422,6 +425,12 @@ export async function loadExplodedPreviewRoutine(
           const text = restoreStructuredTextBody(snapshot, root, sidecar.path, state, sidecar.onlineEditType);
           if (text === undefined) return { ...paths, diagnostics, references };
           if (structuredTextSources?.length === 1) structuredText = text;
+        }
+        // The export writes the lines of each body to its own file, also when the body is empty.
+        const missing = ensureArray(grouped.STContent).find(content => typeof content === 'string' || content.Line === undefined);
+        if (missing !== undefined) {
+          fail('MISSING_PREVIEW_ST', sourcePath, 'The Structured Text file of this routine is missing from the preview.');
+          return { ...paths, diagnostics, references };
         }
       }
       const body = type === 'RLL' ? grouped.RLLContent : type === 'ST' ? grouped.STContent : grouped.FBDContent;

@@ -243,6 +243,21 @@ describe('on-demand exploded preview routines', () => {
     expect(reads.map(read => read.path)).toEqual([ladder]);
   });
 
+  it.each([
+    ['Count := (Input + Output);', ['Count', 'Input', 'Output']],
+    ['Count (* total *) := (Input);', ['Count', 'Input']],
+    ['Count := Input + (Output);', ['Count', 'Input', 'Output']],
+    ['CPT (* call *) (Count, Input);', ['Count', 'Input']],
+  ])('keeps the name before a parenthesis that is not a call: %s', async (text, expected) => {
+    const { source } = syntheticPreview({
+      [stSidecar]: text,
+      ...Object.fromEntries(['Input', 'Output'].map(name => [`${program}/Tags/${name}.xml`, `<Tag Name="${name}" DataType="DINT" TagType="Base"/>`])),
+    });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), st);
+    expect(result.references.map(reference => reference.operand)).toEqual(expected);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('shares instruction operand roles with nested ST calls and preserves literal-like tags', async () => {
     const text = 'JSR(LadderFile,0,Input,Output); SWPB(Reverse,REVERSE,Output); ACL(0,Yes,ClearWrite);\r\n'
       + 'CPT(Count,MAX(Input,Output+Missing)); Actual := Disabled+Unitspersec+ofMaximum+ofTime+None;';
