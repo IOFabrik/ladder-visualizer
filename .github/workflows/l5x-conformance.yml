@@ -29,6 +29,5 @@ jobs:
       - run: npm ci
       - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
       - run: npm run test:schema
-      - run: npm run rll:check
       - run: npm run test:run -- --maxWorkers=2 --testTimeout=20000
       - run: npm run typecheck

@@ -14,31 +14,28 @@ The definition and resolution modules under `src/rll` do not depend on React.
 
 ## Evidence and scope
 
-The [Allen-Bradley evidence catalog](allen-bradley/README.md) records the installed
-v34/v38 help, including its contradictions and missing classifications. It is an
-evidence source, not an automatically valid call signature. Reviewed annotations
-establish argument positions using explicit syntax and version-qualified export
-evidence. Source table order alone does not establish invocation order.
+The definitions are in `src/rll/catalog.generated.ts`. That file is generated
+elsewhere, from the installed v34 and v38 Logix Designer help and from reviewed
+annotations. Do not edit it by hand: open an issue that names the instruction, the
+software version, and what is wrong.
+
+The help is an evidence source, not an automatically valid call signature. Reviewed
+annotations establish argument positions using explicit syntax and version-qualified
+export evidence. Source table order alone does not establish invocation order.
 
 Runtime coverage is incremental. The first slice covers representative contacts,
 coils, fixed arithmetic, timer/counter structures, JSR/SBR/RET, and exported AOIs.
-The [generated runtime coverage ledger](../catalog/allen-bradley/rll-runtime-coverage.json)
-distinguishes catalog inventory from reviewed argument bindings and unresolved
-gaps. A documented instruction is not
-automatically a fully resolved runtime instruction. FBD, ST and SFC integration
-remain outside this module's scope.
+A documented instruction is not automatically a fully resolved runtime instruction.
+FBD, ST and SFC integration remain outside this module's scope.
 
 | Coverage in this slice | v34 | v38 |
 | --- | ---: | ---: |
-| Source interface candidates inventoried | 321 | 308 |
 | Runtime definitions | 31 | 33 |
 | Definitions with reviewed positional contracts | 31 | 2 |
 | Runtime definitions with unresolved positions | 0 | 31 |
 
-The inventory includes explicit unavailability and unresolved language identities;
-these counts are not a claim that every candidate is an RLL instruction. Reviewed
-positions also do not imply every semantic field is known: datatype, role and
-access claims retain their individual evidence limits. v38 positive export
+Reviewed positions do not imply that every semantic field is known: datatype, role
+and access claims retain their individual evidence limits. v38 positive export
 conformance remains unverified; those definitions retain only independently
 established metadata and neutral rows where argument positions are unresolved.
 
@@ -82,8 +79,10 @@ manual has an SBR row that conflicts with the observed v34 calls; that discrepan
 is retained in the annotations rather than applied across versions.
 
 `Instruction.binding` contains the selected definition, stable operand identities,
-raw source argument indexes, types and roles where established, provenance,
-diagnostics, and a presentation shared by every RLL rendering path. Original
+raw source argument indexes, types and roles where established, diagnostics, and a
+presentation shared by every RLL rendering path. `provenance` names the source of a
+definition that comes from an exported AOI or from the caller. It is empty for
+built-in definitions. Original
 `operands`, `source`, `sourceSpan`, and `operandSpans` remain unchanged.
 
 The following are distinct:
@@ -154,11 +153,6 @@ provides applicable definitions. Mutable caller registrations remain explicit
 presentation declarations and do not acquire invented semantic types or roles.
 Registration, overwrite, removal, and global opt-in operations continue to apply
 to subsequent binding operations.
-
-Regenerate compact runtime data with `npm run rll:generate`; validate committed
-outputs with `npm run rll:check`. CI checks these artifacts separately from the
-help-reference extraction tests (`npm run ab:test`). The full evidence catalogs
-and raw manuals are not bundled into the runtime package.
 
 This preserves callable interfaces while deliberately changing unsupported
 context-free rendering to the generic fallback. Applications that previously

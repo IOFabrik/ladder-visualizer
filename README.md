@@ -98,8 +98,7 @@ export function LadderPreview({ source }: { source: string }) {
 Keep each result's `context` with its routines. It supplies the controller's
 instruction definitions, including its Add-On Instructions (AOIs). When the
 library cannot identify an operand, it keeps the original value and displays
-a positional label. See [RLL instruction binding](docs/rll-instruction-binding.md)
-and the [Allen-Bradley instruction reference](docs/allen-bradley/README.md).
+a positional label. See [RLL instruction binding](docs/rll-instruction-binding.md).
 
 For browser uploads, call `await parseFile(file)`. For an `ArrayBuffer`, use
 `parseBuffer(buffer)`. To inspect original XML attributes or read an export

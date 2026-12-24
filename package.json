@@ -59,13 +59,7 @@
     "test:performance": "npm run build:performance && playwright test --config playwright.performance.config.ts",
     "test:schema": "node scripts/validate-l5x-schemas.mjs",
     "lint": "eslint src --ext ts,tsx",
-    "typecheck": "tsc --noEmit",
-    "ab:extract": "node --max-old-space-size=512 scripts/allen-bradley/build.mjs",
-    "ab:validate": "node scripts/allen-bradley/validate.mjs",
-    "ab:test": "node --test scripts/allen-bradley/*.test.mjs",
-    "ab:schema": "node scripts/allen-bradley/schema.mjs",
-    "rll:generate": "node scripts/allen-bradley/build-rll.mjs",
-    "rll:check": "node scripts/allen-bradley/build-rll.mjs --check"
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "plc",
@@ -84,7 +78,6 @@
     "@typescript-eslint/eslint-plugin": "^8.70.1",
     "@typescript-eslint/parser": "^8.70.1",
     "@vitejs/plugin-react": "^6.1.1",
-    "ajv": "6.15.0",
     "eslint": "^8.56.0",
     "jsdom": "^27.4.0",
     "prettier": "^3.1.0",

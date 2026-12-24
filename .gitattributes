@@ -1,6 +1,2 @@
 # Keep generated reference data collapsed during code review.
-catalog/allen-bradley/v*/** linguist-generated=true
-catalog/allen-bradley/catalog.schema.json linguist-generated=true
-docs/allen-bradley/v*/** linguist-generated=true
 src/rll/catalog.generated.ts linguist-generated=true
-catalog/allen-bradley/rll-runtime-coverage.json linguist-generated=true
