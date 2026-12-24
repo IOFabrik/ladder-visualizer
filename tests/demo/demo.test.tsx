@@ -14,7 +14,7 @@ let root: Root;
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   installTableLayout();
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(async () => {
