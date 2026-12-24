@@ -49,6 +49,8 @@ function InstructionDrawing({ layout, theme }: { layout: InstructionLayout; them
   const change = changeColors(layout.state, theme);
   const Symbol = binding.presentation.symbolType === 'contact' ? ContactSymbol : CoilSymbol;
   const symbolStart = (width - SYMBOL_WIDTH) / 2, wire = change?.line ?? theme.wireColor;
+  // A symbol is complete without the operand details that a version may lack.
+  const warnings = binding.diagnostics.filter(({ severity }) => severity === 'warning');
   return (
     <g className="instruction" data-mnemonic={mnemonic} data-state={layout.state}
       transform={`translate(${layout.x} 0)`}>
@@ -66,8 +68,7 @@ function InstructionDrawing({ layout, theme }: { layout: InstructionLayout; them
           <Label layout={layout} x={width / 2} color={change?.line ?? theme.labelColor} theme={theme} />
           <Wire from={0} to={symbolStart} color={wire} />
           <Wire from={symbolStart + SYMBOL_WIDTH} to={width} color={wire} />
-          {/* The symbol says everything, also when this version has no reviewed operand details. */}
-          <InstructionDiagnosticMarker diagnostics={binding.diagnostics.filter(({ severity }) => severity === 'warning')} x={width - 3} y={-SYMBOL_HEIGHT / 2 - 8}
+          <InstructionDiagnosticMarker diagnostics={warnings} x={width - 3} y={-SYMBOL_HEIGHT / 2 - 8}
             color={change?.line ?? theme.labelColor} />
           <g transform={`translate(${symbolStart} ${-SYMBOL_HEIGHT / 2})`}>
             <Symbol mnemonic={mnemonic} color={change?.line
