@@ -64,7 +64,7 @@ type OperandReferenceRule = 'name' | 'immediate' | readonly string[];
 const lockDirectionOptions = ['NONE', 'IMMEDIATE FORWARD ONLY', 'IMMEDIATEFORWARDONLY', 'IMMEDIATE REVERSE ONLY', 'IMMEDIATEREVERSEONLY', 'POSITION FORWARD ONLY', 'POSITIONFORWARD', 'POSITION REVERSE ONLY', 'POSITIONREVERSE'];
 
 // Source-backed fallback for instructions outside the reviewed runtime subset.
-// Positions follow catalog/allen-bradley/v34/catalog.json operand tables and ST
+// Positions follow the v34 Logix Designer help operand tables and ST
 // signatures. ACL's Yes/No spellings also occur in the native ModbusSlave export.
 const instructionOperandRules: Readonly<Record<string, Readonly<Record<number, OperandReferenceRule>>>> = {
   GSV: { 0: 'name', 1: 'name', 2: 'name' },
@@ -410,7 +410,7 @@ export async function loadExplodedPreviewRoutine(
     const indexed = indexPreviewEntries(entries, operation);
     for (const entry of indexed.entries) inventory.set(entry.path, entry);
     if (await read(sourcePath)) {
-      const root = readXmlFile(snapshot, sourcePath, state, 5);
+      const root = readXmlFile(snapshot, sourcePath, state);
       const grouped = root?.grouped as L5XRoutine | undefined;
       const attributes = root && readRootAttributes(root, snapshot, ['Name', 'Type']);
       if (!root || root.name !== 'Routine' || !grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type || !attributes) {
@@ -456,7 +456,7 @@ export async function loadExplodedPreviewRoutine(
         const path = declaration.sourcePath;
         if (declaration.inline || !await read(path)) return undefined;
         try {
-          const detail = readXmlFile(snapshot, path, state, 3);
+          const detail = readXmlFile(snapshot, path, state);
           const grouped = detail?.grouped as L5XDataType | undefined;
           return detail?.name === 'DataType' && grouped?.['@_Name'] === declaration.name ? grouped : undefined;
         } finally {

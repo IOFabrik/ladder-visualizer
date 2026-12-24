@@ -6,15 +6,11 @@ import {
   createInstructionRegistry,
   createEmptyInstructionRegistry,
   globalInstructionRegistry,
-  DEFAULT_INSTRUCTIONS,
   getRLLResolutionContext,
   registerAOI,
-  registerAOIs,
   clearAOIs,
-  isAOI,
   AOIRegistrationInfo,
 } from '../../src/types/instruction-registry';
-import { getInstructionCategory, getInstructionDisplayName, getInstructionParameterLabels } from '../../src/types/instructions';
 
 describe('InstructionRegistry', () => {
   let registry: InstructionRegistry;
@@ -160,24 +156,6 @@ describe('InstructionRegistry', () => {
       expect(inputs).not.toContain('OTE');
     });
   });
-
-  describe('clone', () => {
-    it('should create independent copy of registry', () => {
-      registry.register({
-        mnemonic: 'TEST',
-        category: 'other',
-        displayName: 'Test',
-        parameterLabels: [],
-        symbolType: 'box',
-      });
-
-      const clone = registry.clone();
-      registry.clear();
-
-      expect(registry.has('TEST')).toBe(false);
-      expect(clone.has('TEST')).toBe(true);
-    });
-  });
 });
 
 describe('contextual built-in compatibility projection', () => {
@@ -215,19 +193,18 @@ describe('contextual built-in compatibility projection', () => {
   });
 
   it('does not invent default applicability for context-free built-ins', () => {
-    expect(DEFAULT_INSTRUCTIONS).toEqual([]);
     expect(globalInstructionRegistry.getCategory('XIC')).toBe('other');
-    expect(getInstructionCategory('OTE')).toBe('other');
-    expect(getInstructionDisplayName('TON')).toBe('TON');
-    expect(getInstructionParameterLabels('MOV')).toEqual([]);
+    expect(globalInstructionRegistry.getCategory('OTE')).toBe('other');
+    expect(globalInstructionRegistry.getDisplayName('TON')).toBe('TON');
+    expect(globalInstructionRegistry.getParameterLabels('MOV')).toEqual([]);
     expect(createInstructionRegistry().has('XIC')).toBe(false);
   });
 
   it('projects only definitions for applicable version and controller metadata', () => {
     const registry = createInstructionRegistry({ softwareRevision: '34.01', processorType: '1756-L85E' });
-    expect(getInstructionCategory('XIC', registry)).toBe('input');
-    expect(getInstructionCategory('OTE', registry)).toBe('output');
-    expect(getInstructionParameterLabels('MOV', registry)).not.toEqual([]);
+    expect(registry.getCategory('XIC')).toBe('input');
+    expect(registry.getCategory('OTE')).toBe('output');
+    expect(registry.getParameterLabels('MOV')).not.toEqual([]);
     expect(createInstructionRegistry({ softwareRevision: '99.00', processorType: '1756-L85E' }).has('XIC')).toBe(false);
     expect(createInstructionRegistry({ softwareRevision: '34.01' }).has('XIC')).toBe(false);
   });
@@ -237,8 +214,6 @@ describe('contextual built-in compatibility projection', () => {
     registry.remove('XIC');
     const source = { mnemonic: 'XIC', operands: ['Start'] };
     expect(resolveRLLInstruction(source, getRLLResolutionContext({ instructionRegistry: registry })).status).toBe('unavailable');
-    registry.clear();
-    expect(resolveRLLInstruction({ mnemonic: 'OTE', operands: ['Run'] }, getRLLResolutionContext({ instructionRegistry: registry })).status).toBe('unavailable');
     expect(resolveRLLInstruction(source, getRLLResolutionContext({ instructionRegistry: createEmptyInstructionRegistry(),
       rll: { softwareRevision: '34.01', processorType: '1756-L85E' } })).status).toBe('unavailable');
   });
@@ -271,9 +246,9 @@ describe('Custom instruction registration', () => {
 
     globalInstructionRegistry.register(aoiDefinition);
 
-    expect(getInstructionCategory('MyCustomAOI')).toBe('other');
-    expect(getInstructionDisplayName('MyCustomAOI')).toBe('My Custom Add-On Instruction');
-    expect(getInstructionParameterLabels('MyCustomAOI')).toEqual(['Input1', 'Input2', 'Output']);
+    expect(globalInstructionRegistry.getCategory('MyCustomAOI')).toBe('other');
+    expect(globalInstructionRegistry.getDisplayName('MyCustomAOI')).toBe('My Custom Add-On Instruction');
+    expect(globalInstructionRegistry.getParameterLabels('MyCustomAOI')).toEqual(['Input1', 'Input2', 'Output']);
   });
 });
 
@@ -327,36 +302,6 @@ describe('AOI Registration Utilities', () => {
     });
   });
 
-  describe('registerAOIs', () => {
-    it('should register multiple AOIs at once', () => {
-      const aois: AOIRegistrationInfo[] = [
-        {
-          name: 'Analog_Input',
-          parameters: [{ name: 'In_Raw', usage: 'Input', visible: true }],
-        },
-        {
-          name: 'Discrete_Valve',
-          parameters: [{ name: 'Command', usage: 'Input', visible: true }],
-        },
-        {
-          name: 'PF525_VFD_E_ENET',
-          description: 'VFD Motor Control',
-          parameters: [
-            { name: 'PF525_In', usage: 'InOut', visible: true },
-            { name: 'PF525_Out', usage: 'InOut', visible: true },
-          ],
-        },
-      ];
-
-      registerAOIs(registry, aois);
-
-      expect(registry.has('Analog_Input')).toBe(true);
-      expect(registry.has('Discrete_Valve')).toBe(true);
-      expect(registry.has('PF525_VFD_E_ENET')).toBe(true);
-      expect(registry.getMnemonicsByCategory('aoi')).toHaveLength(3);
-    });
-  });
-
   describe('clearAOIs', () => {
     it('should remove all AOI registrations', () => {
       // Register some AOIs
@@ -364,7 +309,7 @@ describe('AOI Registration Utilities', () => {
         { name: 'AOI1', parameters: [] },
         { name: 'AOI2', parameters: [] },
       ];
-      registerAOIs(registry, aois);
+      for (const aoi of aois) registerAOI(registry, aoi);
 
       // Also register a non-AOI instruction
       registry.register({
@@ -386,33 +331,6 @@ describe('AOI Registration Utilities', () => {
       expect(registry.has('AOI1')).toBe(false);
       expect(registry.has('AOI2')).toBe(false);
       expect(registry.has('CUSTOM')).toBe(true); // Non-AOI should remain
-    });
-  });
-
-  describe('isAOI', () => {
-    it('should return true for registered AOIs', () => {
-      registerAOI(registry, {
-        name: 'TestAOI',
-        parameters: [],
-      });
-
-      expect(isAOI('TestAOI', registry)).toBe(true);
-    });
-
-    it('should return false for non-AOI instructions', () => {
-      registry.register({
-        mnemonic: 'TON',
-        category: 'timer',
-        displayName: 'Timer',
-        parameterLabels: [],
-        symbolType: 'box',
-      });
-
-      expect(isAOI('TON', registry)).toBe(false);
-    });
-
-    it('should return false for unknown instructions', () => {
-      expect(isAOI('UNKNOWN', registry)).toBe(false);
     });
   });
 

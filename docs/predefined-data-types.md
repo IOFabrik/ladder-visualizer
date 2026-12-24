@@ -1,6 +1,6 @@
 # Studio 5000 predefined datatype catalog
 
-Both Rockwell parsers expose all **169 reference types** through
+The L5X parser exposes all **169 reference types** through
 `controller.dataTypeCatalog`, even when the project does not reference them.
 The source declarations remain in `controller.dataTypes`; bundled definitions
 do not become document resources or datatype changes in comparisons.
@@ -40,26 +40,13 @@ but is not added as a 170th item in the standalone Studio catalog.
 ## Library use
 
 ```ts
-import {
-  createPredefinedDataTypes,
-  withPredefinedDataTypes,
-  createTagResolver,
-  parseString,
-} from 'ladder-visualizer';
+import { parseDocumentString } from 'ladder-visualizer';
 
-const referenceTypes = createPredefinedDataTypes(); // Fresh, independent objects.
-const controller = parseString(exportText, 'l5x').data!;
-const timer = createTagResolver(controller).getDataType('TIMER');
-
-// For a caller-created normalized controller: declarations win by default.
-controller.dataTypeCatalog = withPredefinedDataTypes(controller.dataTypes);
+const { data: project } = parseDocumentString(exportText);
+const controller = project?.resources.find(resource => resource.kind === 'controller');
+const timer = controller?.kind === 'controller'
+  ? controller.data.dataTypeCatalog?.find(type => type.name === 'TIMER') : undefined;
 ```
-
-`withPredefinedDataTypes` also accepts an existing derived catalog, preserving
-exported definitions and replacing entries explicitly marked `Unresolved` when
-the reference catalog knows the type. It does not mutate the supplied array.
-Both parser mappers apply it directly, so low-level `l5xToNormalized` and
-`jsonToNormalized` callers receive the same reference definitions.
 
 `sizeInBytes` preserves the reported structured-type size. Member `dimensions`,
 `radix` and `externalAccess` retain the printed extents, all seven styles
@@ -69,9 +56,7 @@ checksums; member `provenance` identifies source PDF pages. Blank descriptions
 remain absent. No storage offsets, hidden backing fields, BOOL packing, atomic
 widths, or member values are inferred from the printed sizes.
 
-The navigator includes all bundled types. `DataTypeTable` retains its three
-columns and formats array extents in the datatype cell, while links still open
-the base type. Pass the resolved catalog to `TagTable` for raw-only structure
+Pass the resolved catalog to `TagTable` for raw-only structure
 fallback. Readable exported string values remain scalar text; explicitly
 exported structures retain their own rows. When no string value is available,
 the known `LEN` and `DATA` structure can be expanded with unknown leaf values.
@@ -90,7 +75,7 @@ structured definition from the audited PDF extraction. Each hash covers compact
 JSON `[name, sizeInBytes, category, memberTuples]`. The tests compare every public
 member against these fingerprints, check all 169 names and 164 source files,
 and exercise source precedence, isolated catalog instances, source-only diffs,
-JSON/L5X integration, arrays, strings and memberless types. Update a fingerprint
+L5X integration, arrays, strings and memberless types. Update a fingerprint
 only alongside intentionally reviewed source evidence, not to accept a test
 failure. These PDF checks establish catalog transcription accuracy; synthetic
 precedence tests do not expand Studio export conformance claims.

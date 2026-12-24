@@ -8,7 +8,7 @@ import type { XmlAssemblyState } from './v2/shared/read-xml-collection';
 export function selectedRoutineComparisonDocument(routine: NormalizedRoutine, decoded: DecodedXml,
   state: XmlAssemblyState, operation: PreviewOperation): PlcDocument {
   const logical = rebasePreviewSource({ operation }, { decoded, files: state.files, origins: state.origins,
-    textOrigins: state.textOrigins ?? new Map() }).decoded;
+    textOrigins: state.textOrigins ?? new Map() });
   const sourcePath = logical.sourceElements.find(element => element.name === 'Routine')!.sourcePath;
   const resources: PlcResource[] = [{ kind: 'routine', id: sourcePath, sourcePath, role: 'target', data: routine }];
   const rungHeaders = logical.sourceElements.filter(element => element.name === 'Rung' && /\/RLLContent\[\d+\]$/.test(element.parentPath ?? ''));

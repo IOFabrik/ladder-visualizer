@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BoxSymbol, calculateBoxDimensions } from '../../src/components/svg/BoxSymbol';
+import { BoxSymbol } from '../../src/components/svg/BoxSymbol';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
 import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
@@ -44,7 +44,7 @@ describe('RLL presentation across layout and rendering', () => {
         expect(markup).toContain('data-rll-diagnostic="true"');
       }
       expect(boxWidth(ordinary)).toBe(boxWidth(comparison));
-      expect(calculateInstructionDimensions(instruction)).toEqual(calculateBoxDimensions('XIC', ['StartPB']));
+      expect(calculateInstructionDimensions(instruction).width).toBe(boxWidth(ordinary));
     }
   });
 
@@ -128,6 +128,6 @@ describe('RLL presentation across layout and rendering', () => {
     const instructionContext = { instructionRegistry: createInstructionRegistry(verifiedRLLContext), rll: verifiedRLLContext };
     const markup = renderToStaticMarkup(<BoxSymbol mnemonic="ADD" operands={['A', 'B', 'Dest']} instructionContext={instructionContext} />);
     expect(markup).not.toContain('Param 1');
-    expect(boxWidth(markup)).toBe(calculateBoxDimensions('ADD', ['A', 'B', 'Dest'], undefined, instructionContext).width);
+    expect(boxWidth(markup)).toBe(calculateInstructionDimensions({ mnemonic: 'ADD', operands: ['A', 'B', 'Dest'], category: 'math' }, instructionContext).width);
   });
 });

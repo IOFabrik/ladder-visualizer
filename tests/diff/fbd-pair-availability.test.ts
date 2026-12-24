@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { compareExplodedPreviews, diffDocuments, openExplodedPreview, parseDocumentString } from '../../src';
+import { diffDocuments, parseDocumentString, prepareBoundedPreviewComparison } from '../../src';
 import { compareRoutineSources, indexRoutineSources } from '../../src/diff/compareRoutineSources';
 import { diffFBD } from '../../src/diff/diffFBD';
 import type { PlcResource } from '../../src/types';
+import { previewFiles, previewRoot, previewSource } from '../preview-source';
 
 // Controlled ambiguity, without claiming provenance from a Studio export.
 const definition = '<AddOnInstructionDefinition Name="A"><Parameters><Parameter Name="In" DataType="BOOL" Usage="Input" Visible="true"/></Parameters></AddOnInstructionDefinition>';
@@ -18,25 +18,11 @@ function parsed(current: boolean) {
   return { document, resource, source: document.fragments.find(fragment => fragment.path === `${resource.sourcePath}/FBDContent[1]`)!.value };
 }
 
-const root = 'RSLogix5000Content', skeleton = `${root}/${root}.xml`, routinePath = `${root}/Programs/P/Routines/R.xml`;
-const encode = (text: string) => new TextEncoder().encode(text);
-const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-async function preview(current: boolean) {
-  const options = `${root}/export-options.yaml`;
-  const files: Record<string, Uint8Array> = Object.fromEntries(Object.entries({
-    [options]: 'schema_version: 2\nserialization_format: Xml\nxml_attribute_per_line: false\nomit_export_date: true\nunsafe_skip_dependency_check: false\n',
-    [skeleton]: '<RSLogix5000Content SoftwareRevision="35.01" TargetType="Controller" TargetName="C"><Controller Name="C"><Programs/><AddOnInstructionDefinitions/></Controller></RSLogix5000Content>',
-    [`${root}/Programs/P/P.xml`]: '<Program Name="P"><Routines/></Program>',
-    [routinePath]: routine(current),
-    ...(!current ? { [`${root}/AddOnInstructionDefinitions/A/A.xml`]: definition } : {}),
-  }).map(([path, text]) => [path, encode(text)]));
-  files['manifest.json'] = encode(JSON.stringify({ schemaVersion: 2, fixture: { testGenerated: true },
-    source: { path: 'Controlled.ACD', sizeBytes: 0, sha256: hash(new Uint8Array()) },
-    generator: { helperVersion: 'controlled', vendorRevision: '923a9675a53637515c8a5088ff7eed41a9b3eb82', formatVersion: 2, configurationSha256: hash(files[options]) },
-    files: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength, sha256: hash(bytes) })),
-  }));
-  return openExplodedPreview({ entries: Object.entries(files).map(([path, bytes]) => ({ path, sizeBytes: bytes.byteLength })), readBytes: async path => files[path] });
-}
+const routinePath = `${previewRoot}/Programs/P/Routines/R.xml`;
+const preview = (current: boolean) => ({ state: 'present' as const, source: previewSource(previewFiles({
+  [routinePath]: routine(current),
+  ...(!current ? { [`${previewRoot}/AddOnInstructionDefinitions/A/A.xml`]: definition } : {}),
+})) });
 
 describe('cross-revision FBD correspondence availability', () => {
   it('distinguishes two supported self comparisons from the ambiguous direct-source revision pair', () => {
@@ -64,16 +50,13 @@ describe('cross-revision FBD correspondence availability', () => {
     expect(changes.every(change => !change.fbdDiff)).toBe(true);
   });
 
-  it.each([false, true])('uses Raw for the scoped caller when only cross-revision matching is unavailable: reverse=%s', async reverse => {
-    const previous = await preview(false), current = await preview(true);
-    const comparison = compareExplodedPreviews(reverse ? current : previous, reverse ? previous : current, [{ path: routinePath, status: 'modified' }]);
-    const subject = comparison.subjects[0];
-    expect(subject.state).toBe('unavailable');
-    expect(subject.typed).toBeUndefined();
-    expect(subject.routines).toEqual([]);
-    expect(subject.source.status).toBe('different');
-    expect(previous.readRaw(routinePath)).toEqual(encode(routine(false)));
-    expect(current.readRaw(routinePath)).toEqual(encode(routine(true)));
-    expect(subject.coverage.limits.filter(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT').map(limit => limit.revision)).toEqual(['previous', 'current']);
+  it.each([false, true])('leaves the preview routine unavailable when only the pair cannot be matched: reverse=%s', async reverse => {
+    const [previous, current] = reverse ? [preview(true), preview(false)] : [preview(false), preview(true)];
+    const review = await prepareBoundedPreviewComparison({ identity: 'pair', previous, current, files: [{ path: routinePath, status: 'modified' }] });
+    expect(review.subjects).toMatchObject([{ source: 'different' }]);
+    const detail = await review.resolve(review.subjects[0].id);
+    expect(detail.state).toBe('unavailable');
+    expect(detail.entries.every(entry => !entry.routineDiff?.fbdDiff)).toBe(true);
+    review.dispose();
   });
 });

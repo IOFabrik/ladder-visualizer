@@ -2,18 +2,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseDocumentString } from '../../src';
-import { L5XParser } from '../../src/parsers/l5x';
 import { ensureArray, L5X_STRUCTURE_MEMBER_ORDER, type L5XTag } from '../../src/parsers/l5x/l5x-types';
 
 const routine = '\uFEFF<Routine Type="RLL" Name="Logic">\r\n<RLLContent><Rung Number="0"><Text><![CDATA[XIC(Ready);]]></Text></Rung></RLLContent>\r\n</Routine>';
 const wrapped = (body: string) => `<RSLogix5000Content TargetName="C" TargetType="Controller"><Controller Name="C">${body}</Controller></RSLogix5000Content>`;
 
 describe('existing single-file behavior captured before XML decoder extraction', () => {
-  it('rejects a standalone fragment as a full document through parse and validate', () => {
+  it('rejects a standalone fragment as a full document', () => {
     expect(parseDocumentString(routine, 'l5x')).toMatchObject({ success: false,
       errors: [{ code: 'MISSING_REQUIRED_FIELD', location: { path: 'RSLogix5000Content' } }] });
-    expect(new L5XParser().validate(routine)).toMatchObject({ success: false,
-      errors: [{ code: 'MISSING_REQUIRED_FIELD' }] });
   });
 
   it.each(['previous', 'current'])('retains the %s fixture target, source attributes and scoped instructions', side => {
@@ -80,7 +77,6 @@ describe('guarded XML fragment decoder', () => {
   ] as const)('preserves the %s guard failure before decoding', async (_label, source, options, code) => {
     const { readXml } = await import('../../src/parsers/l5x/read-xml');
     expect(readXml(source, options)).toMatchObject({ success: false, errors: [{ code }] });
-    expect(new L5XParser().parseDocument(source, options)).toMatchObject({ success: false, errors: [{ code }] });
-    expect(new L5XParser().validate(source, options)).toMatchObject({ success: false, errors: [{ code }] });
+    expect(parseDocumentString(source, 'l5x', options)).toMatchObject({ success: false, errors: [{ code }] });
   });
 });

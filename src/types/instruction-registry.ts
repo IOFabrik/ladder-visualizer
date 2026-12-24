@@ -105,10 +105,6 @@ export class InstructionRegistry {
     this.aois.delete(copy.mnemonic);
   }
 
-  registerAll(definitions: InstructionDefinition[], options: RegistrationOptions = {}): void {
-    for (const definition of definitions) this.register(definition, options);
-  }
-
   /** Retain the complete exported AOI interface for argument binding. */
   registerAOIDefinition(aoi: RLLAOIDefinition, options: RegistrationOptions = {}): void {
     this.checkDuplicate(aoi.name, options);
@@ -152,12 +148,6 @@ export class InstructionRegistry {
     for (const mnemonic of mnemonics) this.remove(mnemonic);
     return mnemonics.length;
   }
-  clear(): void {
-    this.definitions.clear(); this.builtIns.clear(); this.custom.clear(); this.aois.clear();
-  }
-  clone(): InstructionRegistry {
-    return new InstructionRegistry(this.getResolutionContext());
-  }
 
   /** Snapshot mutable compatibility declarations for one immutable binding pass. */
   getResolutionContext(): RLLResolutionContext {
@@ -187,18 +177,7 @@ export function getRLLResolutionContext(context?: InstructionContext): RLLResolu
   };
 }
 
-/** @deprecated Context-free built-in lists cannot establish applicability. Use the RLL catalog. */
-export const DEFAULT_INSTRUCTIONS: InstructionDefinition[] = [];
-export const CONTACT_INSTRUCTIONS: InstructionDefinition[] = [];
-export const COIL_INSTRUCTIONS: InstructionDefinition[] = [];
-export const COMPARE_INSTRUCTIONS: InstructionDefinition[] = [];
-export const MATH_INSTRUCTIONS: InstructionDefinition[] = [];
-export const TIMER_INSTRUCTIONS: InstructionDefinition[] = [];
-export const COUNTER_INSTRUCTIONS: InstructionDefinition[] = [];
-export const OTHER_INSTRUCTIONS: InstructionDefinition[] = [];
-
 export const globalInstructionRegistry = new InstructionRegistry();
-export function getInstructionRegistry(): InstructionRegistry { return globalInstructionRegistry; }
 export function createInstructionRegistry(context?: RLLResolutionContext): InstructionRegistry {
   return new InstructionRegistry(context);
 }
@@ -208,15 +187,6 @@ export type AOIRegistrationInfo = RLLAOIDefinition;
 export function registerAOI(registry: InstructionRegistry, aoi: AOIRegistrationInfo, options: RegistrationOptions = {}): void {
   registry.registerAOIDefinition(aoi, options);
 }
-export function registerAOIs(registry: InstructionRegistry, aois: AOIRegistrationInfo[], options: RegistrationOptions = {}): void {
-  for (const aoi of aois) registerAOI(registry, aoi, options);
-}
-export function registerAOIsGlobally(aois: AOIRegistrationInfo[], options: RegistrationOptions = {}): void {
-  registerAOIs(globalInstructionRegistry, aois, options);
-}
 export function clearAOIs(registry: InstructionRegistry = globalInstructionRegistry): number {
   return registry.removeByCategory('aoi');
-}
-export function isAOI(mnemonic: string, registry: InstructionRegistry = globalInstructionRegistry): boolean {
-  return registry.getCategory(mnemonic) === 'aoi';
 }

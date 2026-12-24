@@ -79,5 +79,3 @@ export function RungCommentText({ layout, theme, className }: RungCommentTextPro
     </text>
   );
 }
-
-export default RungCommentText;

@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { InlineDiffRung } from '../../src/components';
 import { buildInlineDiffModel } from '../../src/diff';
-import { parseString } from '../../src/parsers';
 import {
   BRANCH_CONNECTOR_OFFSET,
   RAIL_VISUAL_WIDTH,
@@ -18,6 +17,7 @@ import type {
   RungElement,
 } from '../../src/types';
 import { createInstructionRegistry, registerAOI } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 function instruction(
   mnemonic: string,
@@ -79,6 +79,12 @@ describe('InlineDiffRung', () => {
     expect(markup).toContain('Context-Specific Input');
   });
 
+  it.each([['added', 'newRung'], ['removed', 'oldRung']] as const)('washes a whole %s rung in its own colour', (state, side) => {
+    const model = buildInlineDiffModel({ [side]: rung(3, [instruction('XIC', 'contact', ['Start'])]) });
+    const markup = renderToStaticMarkup(<InlineDiffRung model={model} theme={{ diffRungAddedWash: '#0a0', diffRungRemovedWash: '#a00' }} />);
+    expect(markup.match(/<rect[^>]*inline-diff-rung-wash[^>]*>/)?.[0]).toContain(state === 'added' ? '#0a0' : '#a00');
+  });
+
   it('retains both parsed AOI bindings in replacement segments despite a conflicting fallback context', () => {
     const source = (parameter: string, usage: 'Input' | 'Output', operand: string) => `
       <RSLogix5000Content TargetName="Fixture" TargetType="Controller" SoftwareRevision="34.01">
@@ -96,12 +102,12 @@ describe('InlineDiffRung', () => {
           </RLLContent></Routine></Routines></Program></Programs>
         </Controller>
       </RSLogix5000Content>`;
-    const previous = parseString(source('OldInput', 'Input', 'OldOperand'), 'l5x');
+    const previous = parseController(source('OldInput', 'Input', 'OldOperand'));
     expect(previous.success).toBe(true);
     const oldRung = previous.data!.programs[0].routines[0].rungs[0];
     const oldInstruction = oldRung.instructions[0];
     const oldBinding = oldInstruction.binding;
-    const current = parseString(source('NewOutput', 'Output', 'NewOperand'), 'l5x');
+    const current = parseController(source('NewOutput', 'Output', 'NewOperand'));
     expect(current.success).toBe(true);
     const newRung = current.data!.programs[0].routines[0].rungs[0];
     const newInstruction = newRung.instructions[0];

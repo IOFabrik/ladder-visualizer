@@ -274,5 +274,3 @@ export function InlineDiffInstruction({
     </g>
   );
 }
-
-export default InlineDiffInstruction;

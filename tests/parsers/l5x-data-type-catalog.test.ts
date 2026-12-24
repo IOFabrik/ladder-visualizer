@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const source = readFileSync(
   join(__dirname, '../fixtures/l5x/data-type-catalog-v35.L5X'),
@@ -9,7 +9,7 @@ const source = readFileSync(
 );
 
 function parseCatalog() {
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   expect(result.success).toBe(true);
   expect(result.data).toBeDefined();
   return result.data!;

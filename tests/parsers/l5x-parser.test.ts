@@ -1,57 +1,14 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { L5XParser, l5xParser } from '../../src/parsers/l5x';
-import {
-  parseBuffer,
-  parseDocumentBuffer,
-  parseDocumentFile,
-  parseDocumentString,
-  parseFile,
-  parseString,
-} from '../../src/parsers';
+import { describe, it, expect } from 'vitest';
+import { parseDocumentString } from '../../src/parsers';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { parseController } from '../parse-controller';
 
 const exampleL5XPath = join(__dirname, '../../examples/ACDTestsWithAOI.L5X');
 const exampleL5XContent = readFileSync(exampleL5XPath, 'utf-8');
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 
-describe('L5XParser', () => {
-  let parser: L5XParser;
-
-  beforeEach(() => {
-    parser = new L5XParser();
-  });
-
-  describe('canParse', () => {
-    it('should return true for valid L5X content', () => {
-      const l5xContent = `<?xml version="1.0" encoding="UTF-8"?>
-<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="Test" TargetType="Program">
-<Controller Use="Context" Name="TestController">
-</Controller>
-</RSLogix5000Content>`;
-
-      expect(parser.canParse(l5xContent)).toBe(true);
-    });
-
-    it('should return false for JSON content', () => {
-      const jsonContent = '{"serial_number": "12345", "programs": []}';
-      expect(parser.canParse(jsonContent)).toBe(false);
-    });
-
-    it('should return false for non-L5X XML content', () => {
-      const xmlContent = `<?xml version="1.0"?>
-<SomeOtherRoot>
-  <Element>content</Element>
-</SomeOtherRoot>`;
-
-      expect(parser.canParse(xmlContent)).toBe(false);
-    });
-
-    it('should return false for plain text', () => {
-      expect(parser.canParse('Hello, world!')).toBe(false);
-    });
-  });
-
+describe('L5X parsing', () => {
   describe('parse', () => {
     it.each([
       ['33', 'FixtureAOIV33', 3, 'State := In;'],
@@ -60,13 +17,11 @@ describe('L5XParser', () => {
     ] as const)(
       'preserves program-owned and AOI-owned Structured Text for v%s',
       (version, aoiName, aoiLineNumber, aoiText) => {
-        const project = parseString(
-          readFileSync(join(fixtureDirectory, `full-project-v${version}.L5X`), 'utf-8'),
-          'l5x'
+        const project = parseController(
+          readFileSync(join(fixtureDirectory, `full-project-v${version}.L5X`), 'utf-8')
         );
-        const aoiExport = parseString(
-          readFileSync(join(fixtureDirectory, `aoi-v${version}.L5X`), 'utf-8'),
-          'l5x'
+        const aoiExport = parseController(
+          readFileSync(join(fixtureDirectory, `aoi-v${version}.L5X`), 'utf-8')
         );
 
         expect(project.data?.programs[0].routines.find(({ type }) => type === 'ST')).toMatchObject({
@@ -91,7 +46,7 @@ describe('L5XParser', () => {
 
     it('normalizes an STContent body without lines as an empty AOI routine', () => {
       const source = readFileSync(join(fixtureDirectory, 'aoi-v35.L5X'), 'utf-8');
-      const result = new L5XParser().parse(source);
+      const result = parseController(source);
 
       expect(result.success).toBe(true);
       expect(result.data?.aois[0].routines.find(({ name }) => name === 'EmptyStructured'))
@@ -102,7 +57,7 @@ describe('L5XParser', () => {
       'retains hierarchy attributes without rejecting an omitted parent in a standalone v%s program export',
       (version) => {
         const source = readFileSync(join(fixtureDirectory, `program-rll-v${version}.L5X`), 'utf-8');
-        const result = parseString(source, 'l5x');
+        const result = parseController(source);
 
         expect(result.status).toBe('complete');
         expect(result.data?.programs[0]).toMatchObject({
@@ -127,7 +82,7 @@ describe('L5XParser', () => {
           join(fixtureDirectory, `program-hierarchy-v${version}.L5X`),
           'utf-8'
         );
-        const result = parseString(source, 'l5x');
+        const result = parseController(source);
 
         expect(result.success).toBe(true);
         expect(result.status).toBe('complete');
@@ -158,7 +113,7 @@ describe('L5XParser', () => {
         join(fixtureDirectory, 'program-hierarchy-invalid-v35.L5X'),
         'utf-8'
       );
-      const result = parseString(source, 'l5x');
+      const result = parseController(source);
 
       expect(result.success).toBe(true);
       expect(result.status).toBe('partial');
@@ -222,7 +177,7 @@ describe('L5XParser', () => {
         join(fixtureDirectory, `program-parameters-v${version}.L5X`),
         'utf-8'
       );
-      const result = parser.parse(source);
+      const result = parseController(source);
       const program = result.data?.programs[0];
 
       expect(result.success).toBe(true);
@@ -238,7 +193,7 @@ describe('L5XParser', () => {
         join(fixtureDirectory, 'program-parameters-v35.L5X'),
         'utf-8'
       );
-      const result = parseString(source, 'l5x');
+      const result = parseController(source);
       const program = result.data?.programs[0];
 
       expect(program).toMatchObject({
@@ -298,7 +253,7 @@ describe('L5XParser', () => {
         join(fixtureDirectory, 'program-parameters-v33.L5X'),
         'utf-8'
       );
-      const result = parser.parse(source);
+      const result = parseController(source);
 
       expect(result.data?.programs[0]).toMatchObject({
         programType: 'EquipmentPhase',
@@ -369,7 +324,7 @@ describe('L5XParser', () => {
         join(fixtureDirectory, `program-parameters-v${version}.L5X`),
         'utf-8'
       );
-      const result = parseString(source, 'l5x');
+      const result = parseController(source);
 
       expect(result.status).toBe('complete');
       expect(result.data?.programs[0]).toMatchObject({
@@ -383,7 +338,7 @@ describe('L5XParser', () => {
         join(fixtureDirectory, 'program-state-numeric-overflow-v35.L5X'),
         'utf-8'
       );
-      const result = parseString(source, 'l5x');
+      const result = parseController(source);
       const program = result.data?.programs[0];
 
       expect(result.success).toBe(true);
@@ -441,7 +396,7 @@ describe('L5XParser', () => {
 
     it('does not invent optional program state or parameters when absent', () => {
       const source = readFileSync(join(fixtureDirectory, 'program-rll-v35.L5X'), 'utf-8');
-      const result = parser.parse(source);
+      const result = parseController(source);
       const program = result.data?.programs[0];
 
       expect(program?.parameters).toEqual([]);
@@ -487,7 +442,7 @@ describe('L5XParser', () => {
       'normalizes program parameters in the full-project controller envelope for v%s',
       (version) => {
         const source = readFileSync(join(fixtureDirectory, `full-project-v${version}.L5X`), 'utf-8');
-        const result = parser.parse(source);
+        const result = parseController(source);
 
         expect(result.data?.programs[0].parameters).toEqual([
           expect.objectContaining({
@@ -503,7 +458,7 @@ describe('L5XParser', () => {
 
     it.each(['33', '34', '35'])('parses grammar-complete standalone rungs for v%s', (version) => {
       const source = readFileSync(join(fixtureDirectory, `rung-rll-v${version}.L5X`), 'utf-8');
-      const result = parser.parse(source);
+      const result = parseController(source);
       const rung = result.data?.programs[0]?.routines[0]?.rungs[0];
 
       expect(result.success).toBe(true);
@@ -527,7 +482,7 @@ describe('L5XParser', () => {
     <Rung Number="0" Type="N"><Text><![CDATA[XIC(Start]OTE(Output);]]></Text></Rung>
   </RLLContent></Routine></Routines></Program></Programs></Controller>
 </RSLogix5000Content>`;
-      const result = parser.parse(source);
+      const result = parseController(source);
       const rung = result.data?.programs[0]?.routines[0]?.rungs[0];
 
       expect(result.success).toBe(true);
@@ -579,13 +534,11 @@ describe('L5XParser', () => {
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
 
       expect(result.success).toBe(true);
       expect(result.data).toBeDefined();
       expect(result.data?.name).toBe('TestController');
-      expect(result.data?.vendor).toBe('rockwell');
-      expect(result.data?.sourceFormat).toBe('l5x');
     });
 
     it('should parse L5X with programs and routines', () => {
@@ -612,7 +565,7 @@ describe('L5XParser', () => {
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
 
       expect(result.success).toBe(true);
       expect(result.data).toBeDefined();
@@ -646,7 +599,7 @@ describe('L5XParser', () => {
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
 
       expect(result.success).toBe(true);
       const rung = result.data?.programs[0].routines[0].rungs[0];
@@ -687,7 +640,7 @@ And Path OK]]></Comment>
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
       const rung = result.data?.programs[0].routines[0].rungs[0];
 
       expect(result.success).toBe(true);
@@ -711,7 +664,7 @@ And Path OK]]></Comment>
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
 
       expect(result.success).toBe(true);
       expect(result.data?.dataTypes).toHaveLength(1);
@@ -728,31 +681,13 @@ And Path OK]]></Comment>
     });
 
     it.each(['33.00', '34.01', '35.01'])(
-      'rejects a v%s Program export whose declared target is absent through every public entry point',
-      async (softwareRevision) => {
+      'rejects a v%s Program export whose declared target is absent',
+      (softwareRevision) => {
         const source = `<?xml version="1.0" encoding="UTF-8"?>
 <RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="${softwareRevision}" TargetName="MissingProgram" TargetType="Program">
   <Controller Use="Context" Name="ContextController" />
 </RSLogix5000Content>`;
-        const encoded = new TextEncoder().encode(source);
-        const file = {
-          name: 'missing-program.L5X',
-          size: encoded.byteLength,
-          text: async () => source,
-        } as File;
-
-        const results = [
-          parser.parse(source),
-          parser.parseDocument(source),
-          parseString(source, 'l5x'),
-          parseBuffer(encoded.buffer, 'l5x'),
-          parseDocumentString(source, 'l5x'),
-          parseDocumentBuffer(encoded.buffer, 'l5x'),
-          await parseFile(file),
-          await parseDocumentFile(file),
-        ];
-
-        for (const result of results) {
+        for (const result of [parseController(source), parseDocumentString(source, 'l5x')]) {
           expect(result.success).toBe(false);
           expect(result.data).toBeUndefined();
           expect(result.errors?.[0]).toMatchObject({
@@ -783,7 +718,7 @@ And Path OK]]></Comment>
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
 
       expect(result.success).toBe(true);
 
@@ -823,7 +758,7 @@ And Path OK]]></Comment>
 </Controller>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(l5xContent);
+      const result = parseController(l5xContent);
 
       expect(result.success).toBe(true);
       const rung = result.data?.programs[0].routines[0].rungs[0];
@@ -835,7 +770,7 @@ And Path OK]]></Comment>
 
     it('should fail for non-XML input', () => {
       const invalidXml = 'This is not XML at all';
-      const result = parser.parse(invalidXml);
+      const result = parseController(invalidXml);
 
       expect(result.success).toBe(false);
       expect(result.errors?.[0].code).toBe('INVALID_XML');
@@ -848,7 +783,7 @@ And Path OK]]></Comment>
 </Controler>
 </RSLogix5000Content>`;
 
-      const result = parser.parse(mismatchedXml);
+      const result = parseController(mismatchedXml);
 
       expect(result.success).toBe(false);
       expect(result.data).toBeUndefined();
@@ -867,7 +802,7 @@ And Path OK]]></Comment>
 <RSLogix5000Content TargetName="Test" TargetType="Controller">
 <Controller Name="TestController">`;
 
-      const result = parser.parse(truncatedXml);
+      const result = parseController(truncatedXml);
 
       expect(result.success).toBe(false);
       expect(result.data).toBeUndefined();
@@ -879,44 +814,32 @@ And Path OK]]></Comment>
 <RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="Test" TargetType="Program">
 </RSLogix5000Content>`;
 
-      const result = parser.parse(missingController);
+      const result = parseController(missingController);
 
       expect(result.success).toBe(false);
       expect(result.errors).toBeDefined();
       expect(result.errors?.[0].code).toBe('MISSING_REQUIRED_FIELD');
     });
-  });
 
-  describe('validate', () => {
-    it('should return success for valid L5X', () => {
-      const l5xContent = `<?xml version="1.0" encoding="UTF-8"?>
-<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="Test" TargetType="Program">
-<Controller Use="Context" Name="TestController"/>
-</RSLogix5000Content>`;
-
-      const result = parser.validate(l5xContent);
-      expect(result.success).toBe(true);
+    it.each(['TargetName', 'TargetType'])('names the missing root attribute %s', attribute => {
+      const xml = '<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"/></RSLogix5000Content>';
+      expect(parseController(xml.replace(new RegExp(` ${attribute}="[^"]*"`), ''))).toMatchObject({
+        success: false, errors: [{ code: 'MISSING_REQUIRED_FIELD', location: { path: `RSLogix5000Content.@${attribute}` } }],
+      });
     });
 
-    it('should return failure for invalid L5X', () => {
-      const invalidL5x = `<?xml version="1.0"?>
-<RSLogix5000Content SchemaRevision="1.0">
-</RSLogix5000Content>`;
-
-      const result = parser.validate(invalidL5x);
-      expect(result.success).toBe(false);
+    it('gives a rung an empty text when its text element has no content', () => {
+      const xml = '<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Programs><Program Name="P"><Routines><Routine Name="R" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text Vendor="x"/></Rung></RLLContent></Routine></Routines></Program></Programs></Controller></RSLogix5000Content>';
+      expect(parseController(xml).data!.programs[0].routines[0].rungs).toMatchObject([{ number: 0, raw: '', elements: [] }]);
     });
 
-    it('should reject malformed XML', () => {
-      const malformedXml = `<?xml version="1.0"?>
-<RSLogix5000Content TargetName="Test" TargetType="Controller">
-<Controller Name="TestController">
-</RSLogix5000Content>`;
-
-      const result = parser.validate(malformedXml);
-
-      expect(result.success).toBe(false);
-      expect(result.errors?.[0].code).toBe('INVALID_XML');
+    it.each([
+      ['1756-IB16', 'DigitalInput'], ['1756-OB16E', 'DigitalOutput'], ['1756-IF8', 'AnalogInput'], ['1756-IR6I', 'AnalogInput'],
+      ['1756-OF8', 'AnalogOutput'], ['1756-EN2T', 'Communication'], ['1756-A10', 'Chassis'], [undefined, 'Unknown'],
+    ])('gives the module %s the category %s', (catalogNumber, category) => {
+      const module = `<Module Name="M"${catalogNumber ? ` CatalogNumber="${catalogNumber}"` : ''} ParentModule="Local" ParentModPortId="1"/>`;
+      const result = parseController(`<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Modules>${module}</Modules></Controller></RSLogix5000Content>`);
+      expect(result.data!.modules[0].category).toBe(category);
     });
   });
 
@@ -924,7 +847,7 @@ And Path OK]]></Comment>
     const minimalL5X = `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"/></RSLogix5000Content>`;
 
     it('rejects source bytes at the boundary before parsing', () => {
-      const result = parser.parse(minimalL5X, {
+      const result = parseController(minimalL5X, {
         resourceLimits: { maxSourceBytes: minimalL5X.length - 1 },
       });
 
@@ -935,7 +858,7 @@ And Path OK]]></Comment>
     });
 
     it('accepts source bytes exactly at the configured boundary', () => {
-      const result = parser.parse(minimalL5X, {
+      const result = parseController(minimalL5X, {
         resourceLimits: { maxSourceBytes: new TextEncoder().encode(minimalL5X).byteLength },
       });
 
@@ -944,20 +867,8 @@ And Path OK]]></Comment>
 
     it('counts UTF-8 bytes precisely when a string is within the cheap length bound', () => {
       const multibyteL5X = minimalL5X.replace('Name="Test"', 'Name="Café"');
-      const result = parser.parse(multibyteL5X, {
+      const result = parseController(multibyteL5X, {
         resourceLimits: { maxSourceBytes: multibyteL5X.length },
-      });
-
-      expect(result).toMatchObject({
-        success: false,
-        errors: [{ code: 'SOURCE_BYTE_LIMIT_EXCEEDED' }],
-      });
-    });
-
-    it('checks ArrayBuffer size before decoding', () => {
-      const bytes = new TextEncoder().encode(minimalL5X);
-      const result = parseBuffer(bytes.buffer, 'l5x', {
-        resourceLimits: { maxSourceBytes: bytes.byteLength - 1 },
       });
 
       expect(result).toMatchObject({
@@ -968,8 +879,8 @@ And Path OK]]></Comment>
 
     it('enforces the XML node limit at and just over its boundary', () => {
       const nodes = `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Tags><Tag Name="One"/></Tags></Controller></RSLogix5000Content>`;
-      const accepted = parser.parse(nodes, { resourceLimits: { maxXmlNodes: 4 } });
-      const rejected = parser.parse(nodes, { resourceLimits: { maxXmlNodes: 3 } });
+      const accepted = parseController(nodes, { resourceLimits: { maxXmlNodes: 4 } });
+      const rejected = parseController(nodes, { resourceLimits: { maxXmlNodes: 3 } });
 
       expect(accepted.success).toBe(true);
       expect(rejected).toMatchObject({
@@ -981,8 +892,8 @@ And Path OK]]></Comment>
     it.each(['<Data/>', '<Data></Data>'])('enforces the XML nesting boundary including leaf %s', leaf => {
       // Root, Controller, Tags, Tag and Data each contribute one level.
       const nested = `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Tags><Tag Name="One">${leaf}</Tag></Tags></Controller></RSLogix5000Content>`;
-      const accepted = parser.parse(nested, { resourceLimits: { maxXmlDepth: 5 } });
-      const rejected = parser.parse(nested, { resourceLimits: { maxXmlDepth: 4 } });
+      const accepted = parseController(nested, { resourceLimits: { maxXmlDepth: 5 } });
+      const rejected = parseController(nested, { resourceLimits: { maxXmlDepth: 4 } });
 
       expect(accepted.success).toBe(true);
       expect(rejected).toMatchObject({
@@ -992,7 +903,7 @@ And Path OK]]></Comment>
     });
 
     it('rejects DOCTYPE declarations instead of expanding custom entities', () => {
-      const result = parser.parse(`<!DOCTYPE RSLogix5000Content [<!ENTITY unsafe "expanded">]>
+      const result = parseController(`<!DOCTYPE RSLogix5000Content [<!ENTITY unsafe "expanded">]>
 <RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Description>&unsafe;</Description></Controller></RSLogix5000Content>`);
 
       expect(result).toMatchObject({
@@ -1002,7 +913,7 @@ And Path OK]]></Comment>
     });
 
     it('supports built-in XML entities without enabling HTML entities', () => {
-      const result = parser.parse(
+      const result = parseController(
         `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Fish &amp; Chips"/></RSLogix5000Content>`
       );
 
@@ -1014,7 +925,7 @@ And Path OK]]></Comment>
       const controller = new AbortController();
       controller.abort();
 
-      const result = parseString(minimalL5X, 'l5x', { signal: controller.signal });
+      const result = parseController(minimalL5X, { signal: controller.signal });
 
       expect(result).toMatchObject({
         success: false,
@@ -1023,7 +934,7 @@ And Path OK]]></Comment>
     });
 
     it('returns a typed timeout diagnostic', () => {
-      const result = parser.parse(minimalL5X, { timeoutMs: 0 });
+      const result = parseController(minimalL5X, { timeoutMs: 0 });
 
       expect(result).toMatchObject({
         success: false,
@@ -1032,32 +943,16 @@ And Path OK]]></Comment>
     });
   });
 
-  describe('singleton instance', () => {
-    it('should have correct parser id', () => {
-      expect(l5xParser.id).toBe('rockwell-l5x');
-    });
-
-    it('should have correct name', () => {
-      expect(l5xParser.name).toBe('Rockwell L5X Export');
-    });
-
-    it('should support .l5x extension', () => {
-      expect(l5xParser.supportedExtensions).toContain('.l5x');
-      expect(l5xParser.supportedExtensions).toContain('.L5X');
-    });
-  });
 });
 
-describe('L5XParser with sanitized example', () => {
+describe('L5X parsing of the sanitized example', () => {
   it('parses the ACDTestsWithAOI controller export', () => {
-    const result = l5xParser.parse(exampleL5XContent);
+    const result = parseController(exampleL5XContent);
 
     expect(result.success).toBe(true);
     expect(result.parseTimeMs).toBeDefined();
     expect(result.data).toMatchObject({
       name: 'ACDTests',
-      vendor: 'rockwell',
-      sourceFormat: 'l5x',
     });
     expect(result.data?.vendorMetadata).toMatchObject({
       targetType: 'Controller',
@@ -1072,7 +967,7 @@ describe('L5XParser with sanitized example', () => {
   });
 
   it('parses the example AOI metadata, parameters, local tags, and logic', () => {
-    const result = l5xParser.parse(exampleL5XContent);
+    const result = parseController(exampleL5XContent);
     const aoi = result.data?.aois.find(({ name }) => name === 'AddOnInstruction');
 
     expect(result.success).toBe(true);
@@ -1091,7 +986,7 @@ describe('L5XParser with sanitized example', () => {
   });
 
   it('parses the example RLL program routines', () => {
-    const result = l5xParser.parse(exampleL5XContent);
+    const result = parseController(exampleL5XContent);
     const main = result.data?.programs.find(({ name }) => name === 'MainProgram');
     const routine = main?.routines.find(({ name }) => name === 'MainRoutine');
 

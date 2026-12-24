@@ -4,7 +4,7 @@ import type {
 } from '../types/normalized';
 import {
   createInstructionRegistry, globalInstructionRegistry,
-  registerAOI as registerAOIToRegistry, clearAOIs as clearAOIsFromRegistry,
+  registerAOI as registerAOIToRegistry,
   getRLLResolutionContext,
   type AOIRegistrationInfo, type InstructionContext, type InstructionRegistry, type RegistrationOptions,
 } from '../types/instruction-registry';
@@ -26,17 +26,13 @@ function registerControllerAOIs(controller: NormalizedController, registry: Inst
 }
 
 export interface FinalizedController { controller: NormalizedController; context: InstructionContext }
-export type ControllerInstructionOptions = Pick<RLLResolutionContext, 'softwareRevision' | 'processorType'>;
 
 /** Source software version is distinct from the controller firmware revision. */
-export function createInstructionContextFromController(
-  controller: NormalizedController,
-  options?: ControllerInstructionOptions,
-): InstructionContext {
+export function createInstructionContextFromController(controller: NormalizedController): InstructionContext {
   const metadata = controller.vendorMetadata;
   const rll: RLLResolutionContext = {
-    softwareRevision: options?.softwareRevision ?? (typeof metadata?.softwareRevision === 'string' ? metadata.softwareRevision : undefined),
-    processorType: options?.processorType ?? controller.processorType ?? (typeof metadata?.processorType === 'string' ? metadata.processorType : undefined),
+    softwareRevision: typeof metadata?.softwareRevision === 'string' ? metadata.softwareRevision : undefined,
+    processorType: controller.processorType ?? (typeof metadata?.processorType === 'string' ? metadata.processorType : undefined),
     aois: controller.aois.map(normalizedAOIToRegistrationInfo),
   };
   return { instructionRegistry: createInstructionRegistry(rll), rll };
@@ -119,8 +115,8 @@ export function applyInstructionContextToController(controller: NormalizedContro
   }
 }
 
-export function finalizeController(controller: NormalizedController, options?: ControllerInstructionOptions): FinalizedController {
-  const context = createInstructionContextFromController(controller, options);
+export function finalizeController(controller: NormalizedController): FinalizedController {
+  const context = createInstructionContextFromController(controller);
   applyInstructionContextToController(controller, context);
   return { controller, context };
 }
@@ -129,4 +125,3 @@ export function finalizeController(controller: NormalizedController, options?: C
 export function registerAOIsFromController(controller: NormalizedController, options: RegistrationOptions = { overwrite: true }): void {
   registerControllerAOIs(controller, globalInstructionRegistry, options);
 }
-export function clearAOIs(): number { return clearAOIsFromRegistry(globalInstructionRegistry); }

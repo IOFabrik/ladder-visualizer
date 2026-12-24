@@ -1,8 +1,9 @@
 import { expectNoTypedChanges } from './expect-records';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { diffControllers, parseString } from '../../src';
+import { diffControllers } from '../../src';
 import type { NormalizedController, NormalizedTask, TaskDiff } from '../../src';
+import { parseController } from '../parse-controller';
 
 function task(name: string, overrides: Partial<NormalizedTask> = {}): NormalizedTask {
   return { name, type: 'Periodic', scheduledProgramNames: [], ...overrides };
@@ -132,11 +133,11 @@ describe('task comparison through the public API', () => {
 
   it.each(['33', '34', '35'])('compares parsed v%s task settings and order', (version) => {
     const source = fixture(version);
-    const oldResult = parseString(source, 'l5x');
-    const newResult = parseString(source.replace('Rate="100"', 'Rate="200"').replace(
+    const oldResult = parseController(source);
+    const newResult = parseController(source.replace('Rate="100"', 'Rate="200"').replace(
       '<ScheduledProgram Name="PeriodicProgramA" /><ScheduledProgram Name="PeriodicProgramB" />',
       '<ScheduledProgram Name="PeriodicProgramB" /><ScheduledProgram Name="PeriodicProgramA" />',
-    ), 'l5x');
+    ));
     expect(oldResult.status).toBe('complete');
     expect(newResult.status).toBe('complete');
     const diff = diffControllers(oldResult.data!, newResult.data!);
@@ -155,8 +156,8 @@ describe('task comparison through the public API', () => {
 
   it('excludes preserved task scan metadata from semantic comparison', () => {
     const source = fixture('35');
-    const oldResult = parseString(source, 'l5x');
-    const newResult = parseString(source.replace('LastScanTime="12"', 'LastScanTime="25"'), 'l5x');
+    const oldResult = parseController(source);
+    const newResult = parseController(source.replace('LastScanTime="12"', 'LastScanTime="25"'));
     expect(oldResult.status).toBe('complete');
     expect(newResult.status).toBe('complete');
     const diff = diffControllers(oldResult.data!, newResult.data!);

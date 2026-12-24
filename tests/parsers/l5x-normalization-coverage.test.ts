@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDocumentString, parseString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const read = (name: string) => readFileSync(join(__dirname, `../fixtures/l5x/${name}.L5X`), 'utf8');
 const fixture = (version: string) => read(`normalization-coverage-v${version}`);
@@ -22,7 +23,7 @@ describe('L5X normalization completeness', () => {
         for (const encoded of [content, `<![CDATA[${content}]]>`]) {
           const xml = source.replace('<![CDATA[0]]>', encoded).replace('<![CDATA[1]]>', encoded);
           const result = parseDocumentString(xml, 'l5x');
-          const controller = parseString(xml, 'l5x');
+          const controller = parseController(xml);
           expect(result).toMatchObject({ success: true, status: 'complete' });
           expect(controller).toMatchObject({ success: true, status: 'complete' });
           const expected = content === "'text'" ? content : Number(content);
@@ -65,7 +66,7 @@ describe('L5X normalization completeness', () => {
         /<DefaultData Format="L5K">.*?<\/DefaultData>/g,
         `<DefaultData Format="L5K"><![CDATA[${content}]]></DefaultData>${decorated}`
       );
-      const result = parseString(source, 'l5x');
+      const result = parseController(source);
       expect(result.success).toBe(true);
       expect(result.data?.aois[0].parameters.find((p) => p.name === 'In')?.defaultValue).toBe(
         decorated ? 1 : undefined
@@ -90,7 +91,7 @@ describe('L5X normalization completeness', () => {
         'revisionNote',
         'Wrapped note'
       );
-      expect(parseString(source, 'l5x').data?.aois[0].revisionNote).toBe('Wrapped note');
+      expect(parseController(source).data?.aois[0].revisionNote).toBe('Wrapped note');
       expect(result.data?.mappings).toContainEqual(
         expect.objectContaining({
           sourcePath: `${aoiPath}/RevisionNote[1]/${localized ? 'LocalizedRevisionNote[1]/' : ''}Value[1]/#cdata`,
@@ -133,7 +134,7 @@ describe('L5X normalization completeness', () => {
     (version) => {
       const source = fixture(version);
       const documentResult = parseDocumentString(source, 'l5x');
-      const controllerResult = parseString(source, 'l5x');
+      const controllerResult = parseController(source);
 
       for (const result of [documentResult, controllerResult]) {
         expect(result).toMatchObject({ success: true, status: 'complete' });

@@ -6,18 +6,15 @@ import { getFBDFields, type FBDField } from './fields';
 
 type Theme = Required<LadderDiagramTheme>;
 
-export function fbdShapeKey(element: NormalizedFBDElement): string {
-  return element.kind === 'reference' ? `reference-${element.referenceType}` : element.kind;
-}
-export function isFBDInstruction(element: NormalizedFBDElement): boolean {
+function isFBDInstruction(element: NormalizedFBDElement): boolean {
   return ['block', 'function', 'add-on-instruction', 'routine-control'].includes(element.kind);
 }
-export function fbdElementBackground(element: NormalizedFBDElement, theme: Theme): string {
+function fbdElementBackground(element: NormalizedFBDElement, theme: Theme): string {
   return element.kind === 'text-box' || element.kind === 'placeholder'
     ? theme.boxBgColor
     : fbdNodeBackground(theme);
 }
-export function fbdFieldColor(field: FBDField, theme: Theme): string {
+function fbdFieldColor(field: FBDField, theme: Theme): string {
   return field.role === 'warning'
     ? theme.contactNCColor
     : field.role === 'port' || field.role === 'footer'
@@ -60,8 +57,7 @@ function Shape({ layout }: { layout: FBDElementLayout }) {
   );
 }
 
-/** Separate surface/outline primitives let overlays retain both coincident revision strokes. */
-export function FBDFrameSurface({ layout, theme }: { layout: FBDElementLayout; theme: Theme }) {
+function FBDFrameSurface({ layout, theme }: { layout: FBDElementLayout; theme: Theme }) {
   const b = layout.bounds;
   return (
     <g fill={fbdElementBackground(layout.element, theme)} stroke="none">
@@ -72,18 +68,10 @@ export function FBDFrameSurface({ layout, theme }: { layout: FBDElementLayout; t
     </g>
   );
 }
-export function FBDFrameOutline({
-  layout,
-  theme,
-  color,
-}: {
-  layout: FBDElementLayout;
-  theme: Theme;
-  color?: string;
-}) {
+function FBDFrameOutline({ layout, theme }: { layout: FBDElementLayout; theme: Theme }) {
   const b = layout.bounds;
   const stroke =
-    color ?? (layout.element.kind === 'placeholder' ? theme.contactNCColor : theme.boxBorderColor);
+    layout.element.kind === 'placeholder' ? theme.contactNCColor : theme.boxBorderColor;
   return (
     <g fill="none" stroke={stroke} strokeWidth={1.5}>
       <Shape layout={layout} />
@@ -118,19 +106,16 @@ export function FBDFrameOutline({
     </g>
   );
 }
-export function FBDPortPin({
+function FBDPortPin({
   port,
   theme,
-  color,
   background,
 }: {
   port: FBDPortLayout;
   theme: Theme;
-  color?: string;
-  background?: string;
+  background: string;
 }) {
   const left = port.port.side === 'left';
-  const stroke = color ?? theme.boxBorderColor;
   const x = port.point.x + (left ? -9 : -1);
   return (
     <g
@@ -144,11 +129,11 @@ export function FBDPortPin({
         width={10}
         height={12}
         rx={5}
-        fill={background ?? fbdNodeBackground(theme)}
-        stroke={stroke}
+        fill={background}
+        stroke={theme.boxBorderColor}
         strokeWidth={1.5}
       />
-      <rect x={x + 3.5} y={port.point.y - 1.5} width={3} height={3} fill={stroke} />
+      <rect x={x + 3.5} y={port.point.y - 1.5} width={3} height={3} fill={theme.boxBorderColor} />
     </g>
   );
 }
@@ -163,19 +148,17 @@ const labelClasses = {
   text: 'fbd-text-line',
   warning: 'fbd-placeholder-title',
 };
-export function FBDFieldLabel({
+function FBDFieldLabel({
   field,
   theme,
-  color,
   maxWidth,
 }: {
   field: FBDField;
   theme: Theme;
-  color?: string;
-  maxWidth?: number;
+  maxWidth: number;
 }) {
   let text = field.text;
-  if (maxWidth !== undefined && measureFBDText(text, field.role) > maxWidth) {
+  if (measureFBDText(text, field.role) > maxWidth) {
     while (text && measureFBDText(`${text}…`, field.role) > maxWidth)
       text = [...text].slice(0, -1).join('');
     text += '…';
@@ -191,14 +174,13 @@ export function FBDFieldLabel({
       textAnchor={field.align}
       fontFamily={FBD_FONT_FAMILY}
       {...FBD_LABEL_STYLES[field.role]}
-      fill={color ?? fbdFieldColor(field, theme)}
+      fill={fbdFieldColor(field, theme)}
     >
       {text}
     </text>
   );
 }
 
-/** Complete regular element; comparisons compose these same primitives with per-part colors. */
 export function FBDElement({ layout, theme }: { layout: FBDElementLayout; theme: Theme }) {
   const clipId = useId();
   const b = layout.bounds;

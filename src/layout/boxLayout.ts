@@ -1,6 +1,4 @@
-import type { InstructionContext } from '../types';
-import type { RLLInstructionBinding, RLLPresentation, RLLPresentationRow } from '../rll';
-import { getInstructionPresentation } from './instructionPresentation';
+import type { RLLPresentation, RLLPresentationRow } from '../rll';
 
 export const BOX_LINE_HEIGHT = 16;
 export const BOX_CONNECTOR_LENGTH = 10;
@@ -63,19 +61,4 @@ export function calculateBoundBoxDimensions(
     height,
     centerY: height / 2,
   };
-}
-
-/** Compatibility adapter for direct BoxSymbol measurement callers. */
-export function calculateBoxDimensions(
-  mnemonic: string,
-  operands: string[],
-  operandRowHeights?: number[],
-  instructionContext?: InstructionContext,
-  binding?: RLLInstructionBinding,
-): BoxDimensions {
-  return calculateBoundBoxDimensions(
-    mnemonic,
-    getInstructionPresentation({ mnemonic, operands, binding }, instructionContext),
-    operandRowHeights,
-  );
 }

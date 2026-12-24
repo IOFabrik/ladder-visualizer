@@ -1,8 +1,7 @@
 import type { OrderedXmlNode, XmlNode } from '../../../../l5x/read-xml';
 import type { PreviewSnapshot } from '../../../inventory';
-import type { PreviewLayoutEntry } from '../../layout';
 import { groupedAttribute } from '../read-root-attributes';
-import { compareProducerNames, type XmlAssemblyState, type XmlFileRoot } from '../read-xml-collection';
+import type { XmlAssemblyState, XmlFileRoot } from '../read-xml-collection';
 
 const object = (value: unknown): value is XmlNode => !!value && typeof value === 'object' && !Array.isArray(value);
 const values = (value: unknown): unknown[] => value === undefined ? [] : Array.isArray(value) ? value : [value];
@@ -14,53 +13,9 @@ const attributesLast = (node: XmlNode) => {
 const xmlCharacter = (point: number) => point === 9 || point === 10 || point === 13 || point >= 0x20 && point <= 0xd7ff
   || point >= 0xe000 && point <= 0xfffd || point >= 0x10000 && point <= 0x10ffff;
 
-/** Restore only the detached routine roots belonging to this physical owner. */
-export function restoreStructuredText(
-  snapshot: PreviewSnapshot, roots: readonly XmlFileRoot[], entries: readonly PreviewLayoutEntry[], state: XmlAssemblyState,
-): ReadonlySet<XmlFileRoot> {
-  const unavailable = new Set<XmlFileRoot>();
-  const fail = (code: string, path: string, message: string) => state.diagnostics.push({ code, path, message });
-  const reject = (root: XmlFileRoot) => {
-    if (unavailable.has(root)) return;
-    unavailable.add(root);
-    fail('UNAVAILABLE_PREVIEW_ST_ROUTINE', root.path, 'A required structured-text sidecar is unavailable or ambiguous. Use Raw to inspect the original files.');
-  };
-  const routines = roots.filter(root => root.name.split(':').pop() === 'Routine' && object(root.grouped));
-  const selected = new Map<XmlFileRoot, Map<string | undefined, string>>();
-  for (const entry of entries) {
-    snapshot.operation.check(entry.path);
-    const parts = entry.path.slice(entry.path.lastIndexOf('/') + 1, -3).split('.');
-    const name = parts[0], variant = parts.length > 1 ? parts[1] : undefined;
-    const matching = routines.filter(root => {
-      const nativeName = state.origins.get(root.ordered)!.native.attributes.Name;
-      return nativeName !== undefined && nativeName !== '' && compareProducerNames(nativeName, name) === 0;
-    });
-    if (matching.length !== 1) {
-      fail(matching.length ? 'AMBIGUOUS_PREVIEW_ST_ROUTINE' : 'MISSING_PREVIEW_ST_ROUTINE', entry.path,
-        'A structured-text sidecar requires one semantic routine descriptor in its physical owner directory.');
-      for (const root of matching) reject(root);
-      continue;
-    }
-    const root = matching[0], previous = selected.get(root) ?? new Map<string | undefined, string>();
-    if (previous.has(variant)) {
-      fail('AMBIGUOUS_PREVIEW_ST_SIDECAR', entry.path, 'Multiple sidecar filenames select the same routine and edit variant.');
-      reject(root);
-      continue;
-    }
-    previous.set(variant, entry.path); selected.set(root, previous);
-    if (restoreStructuredTextBody(snapshot, root, entry.path, state, variant) === undefined) reject(root);
-  }
-  for (const root of unavailable) for (const path of selected.get(root)?.values() ?? []) {
-    state.sidecars?.delete(path);
-    if (!state.diagnostics.some(issue => issue.path === path)) fail('UNAVAILABLE_PREVIEW_ST_ROUTINE', path,
-      'The owning routine could not reconstruct all required structured-text bodies. Use Raw to inspect this sidecar.');
-  }
-  return unavailable;
-}
-
 /** Attach one already-paired sidecar and return its original decoded text. */
 export function restoreStructuredTextBody(
-  snapshot: Pick<PreviewSnapshot, 'operation' | 'readRaw'>, root: XmlFileRoot, path: string,
+  snapshot: PreviewSnapshot, root: XmlFileRoot, path: string,
   state: XmlAssemblyState, variant?: string,
 ): string | undefined {
   const fail = (code: string, message: string) => state.diagnostics.push({ code, path, message });
@@ -127,7 +82,7 @@ export function restoreStructuredTextBody(
     attributesLast(groupedRoot);
     orderedRoot.push(orderedBody);
     (state.textOrigins ??= new Map()).set(orderedBody, { kind: 'structured-text', path,
-      ...(variant !== undefined ? { onlineEditType: variant, derivedAttributes: ['OnlineEditType'] } : {}) });
+      ...(variant !== undefined ? { onlineEditType: variant } : {}) });
   }
   const groupedLines: XmlNode[] = [];
   for (let number = 0; number < lines.length; number++) {
@@ -147,14 +102,13 @@ export function restoreStructuredTextBody(
     groupedLines.push({ '#cdata': logical, '@_Number': String(number) });
     const node = { Line: parts.map(part => ({ '#cdata': [{ '#text': part }] })), ':@': { '@_Number': String(number) } };
     (orderedBody!.STContent as OrderedXmlNode[]).push(node);
-    (state.textOrigins ??= new Map()).set(node, { kind: 'structured-text', path, line: number + 1,
-      ...(variant !== undefined ? { onlineEditType: variant } : {}), derivedAttributes: ['Number'] });
+    (state.textOrigins ??= new Map()).set(node, { kind: 'structured-text', path,
+      ...(variant !== undefined ? { onlineEditType: variant } : {}) });
   }
   // Namespace-qualified vendor Lines were not consumed by the producer's
   // empty-namespace selector. Preserve them before the appended lines.
   const combined = [...values(groupedBody.Line), ...groupedLines];
   groupedBody.Line = combined.length === 1 ? combined[0] : combined;
   attributesLast(groupedBody);
-  (state.sidecars ??= new Set()).add(path);
   return sourceText;
 }

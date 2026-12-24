@@ -158,5 +158,3 @@ export function InlineDiffBranch({ layout, theme, instructionContext }: InlineDi
     </g>
   );
 }
-
-export default InlineDiffBranch;

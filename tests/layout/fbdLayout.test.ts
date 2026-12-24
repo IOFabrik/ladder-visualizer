@@ -14,7 +14,6 @@ import {
   routeFBDConnection,
   type FBDPortLayout,
 } from '../../src/layout';
-import { parseString } from '../../src/parsers';
 import type {
   NormalizedFBDConnector,
   NormalizedFBDBody,
@@ -22,23 +21,12 @@ import type {
   NormalizedFBDSheet,
 } from '../../src/types';
 import { withFunctionElement } from '../fixtures/fbdRenderElements';
+import { parseController } from '../parse-controller';
 
 const fixturePath = join(__dirname, '../fixtures/l5x/fbd-level-control-v35.L5X');
 
-function fixtureBody(fixture: string, routineName: string): NormalizedFBDBody {
-  const result = parseString(
-    readFileSync(join(__dirname, `../fixtures/l5x/${fixture}`), 'utf8'),
-    'l5x',
-  );
-  const body = result.data?.programs[0]?.routines.find(
-    (routine) => routine.name === routineName,
-  )?.fbd;
-  if (!body) throw new Error(`expected normalized ${routineName} FBD body`);
-  return body;
-}
-
 function levelControlBody(): NormalizedFBDBody {
-  const result = parseString(readFileSync(fixturePath, 'utf8'), 'l5x');
+  const result = parseController(readFileSync(fixturePath, 'utf8'));
   expect(result).toMatchObject({ success: true, status: 'complete' });
   const body = result.data?.programs[0]?.routines.find((routine) => routine.name === 'MainFBD')?.fbd;
   if (!body) throw new Error('expected normalized level-control FBD body');
@@ -50,7 +38,7 @@ function renderElementsBody(): NormalizedFBDBody {
     join(__dirname, '../fixtures/l5x/fbd-render-elements-v35.L5X'),
     'utf8',
   ));
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   const body = result.data?.programs[0]?.routines.find(
     (routine) => routine.name === 'Elements',
   )?.fbd;
@@ -238,9 +226,8 @@ describe('FBD layout', () => {
   });
 
   it('centers implicit reference and connector terminals on the element edge', () => {
-    const result = parseString(
+    const result = parseController(
       readFileSync(join(__dirname, '../fixtures/l5x/fbd-v35.L5X'), 'utf8'),
-      'l5x',
     );
     const basicBody = result.data?.programs[0]?.routines.find((routine) => routine.name === 'FBDLogic')?.fbd;
     if (!basicBody) throw new Error('expected basic FBD body');
@@ -388,7 +375,7 @@ describe('FBD layout', () => {
       'Type="HLL" ID="4"',
       'Type="HLL" ID="4" AutotuneTag="TuneRef"',
     );
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     const elements = result.data?.programs[0]?.routines[0]?.fbd?.sheets
       .flatMap((sheet) => sheet.elements) ?? [];
     const hll = elements.find(
@@ -602,6 +589,14 @@ describe('FBD layout', () => {
       expect.objectContaining({ elementId: '99' }),
       expect.objectContaining({ elementId: '3', portId: 'SourceA' }),
     ]);
+  });
+
+  it('omits an element without a position instead of placing it at the origin', () => {
+    const source = renderElementsBody().sheets[0];
+    const { position: _position, id: _id, ...unplaced } = source.elements.find(element => element.kind === 'placeholder') as Extract<NormalizedFBDElement, { kind: 'placeholder' }>;
+    const layout = buildFBDSheetLayout({ ...source, elements: [unplaced], connections: [], attachments: [] });
+    expect(layout.elements).toEqual([]);
+    expect(layout.diagnostics).toMatchObject([{ code: 'FBD_LAYOUT_UNPLACEABLE_ELEMENT', message: expect.stringContaining('(unknown ID)') }]);
   });
 
   it('omits only unsafe connections and reports endpoint failures in connection order', () => {

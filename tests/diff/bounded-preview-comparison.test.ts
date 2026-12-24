@@ -507,6 +507,23 @@ describe('bounded immutable preview comparison', () => {
     ]);
   });
 
+  it('compares the readable ladder of a routine that also holds encoded content', async () => {
+    const xml = (operand: string, encoded: string) => `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text><![CDATA[XIC(${operand});]]></Text></Rung></RLLContent>${encoded}</Routine>`;
+    for (const encoded of ['<EncodedData/>', '<EncodedData Name="Hidden" EncryptionConfig="7">raw&amp;\r\n<![CDATA[opaque]]></EncodedData>']) {
+      const old = source({ [programPath]: '<Program Name="P"><Tags/><Routines/></Program>', [routinePath]: xml('First', encoded) });
+      const current = source({ [programPath]: old.files[programPath], [routinePath]: xml('Second', encoded) });
+      const review = await prepare(present(old.input), present(current.input), [file(routinePath)]);
+      expect(review.subjects[0].state).toBe('changed');
+      const { entries: [entry] } = await review.resolve(review.subjects[0].id);
+      expect(entry.routineDiff).toMatchObject({ name: 'Logic', kind: 'modified' });
+      expect(entry.current!.routine!.comparisonDocument!.encodedData).toEqual([expect.objectContaining({
+        sourcePath: '/Routine/EncodedData[1]', containerPath: '/Routine',
+        attributes: encoded === '<EncodedData/>' ? {} : { Name: 'Hidden', EncryptionConfig: '7' },
+        payload: encoded === '<EncodedData/>' ? '' : 'raw&amp;\r\nopaque',
+      })]);
+    }
+  });
+
   it('restricts each ST variant sidecar to its own edit body', async () => {
     const original = stPath.replace('.st', '.Original.st'), pending = stPath.replace('.st', '.Pending.st');
     const xml = '<Routine Name="Logic" Type="ST"><STContent OnlineEditType="Original"/><STContent OnlineEditType="Pending"/></Routine>';

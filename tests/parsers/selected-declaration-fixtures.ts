@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { indexExplodedPreview, parseString, type VerifiedExplodedPreviewSource } from '../../src';
+import { indexExplodedPreview, type VerifiedExplodedPreviewSource } from '../../src';
+import { parseController } from '../parse-controller';
 
 export const root = 'RSLogix5000Content';
 export const encode = (text: string) => new TextEncoder().encode(text);
 export const fixture = (name: string) => readFileSync(new URL(`../fixtures/l5x/${name}.L5X`, import.meta.url), 'utf8');
-export const oracle = (xml: string) => parseString(xml, 'l5x').data!;
+export const oracle = (xml: string) => parseController(xml).data!;
 export const opening = (xml: string) => xml.match(/^<[^>]+>/)![0];
 export function element(xml: string, tag: string, name: string): string {
   const match = [...xml.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))].find(item => item[0].includes(`Name="${name}"`));

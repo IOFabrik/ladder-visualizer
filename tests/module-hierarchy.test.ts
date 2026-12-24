@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModuleHierarchy, type ModuleHierarchyNode } from '../src/module-hierarchy';
-import { parseString } from '../src/parsers';
 import type { NormalizedModule } from '../src/types';
+import { parseController } from './parse-controller';
 
 const module = (name: string, extra: Partial<NormalizedModule> = {}): NormalizedModule => ({
   id: 0, name, inhibited: false, majorFault: false, safetyEnabled: false, ports: [], connections: [], ...extra,
@@ -24,7 +24,7 @@ describe('canonical Rockwell module hierarchy', () => {
   const names = (nodes: ModuleHierarchyNode[]): unknown[] => nodes.map(node =>
     [node.kind, ...(node.kind === 'unresolved' ? [] : [node.module.name]), names(node.children)]);
   const exportedTree = (modules: string) => {
-    const result = parseString(`<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="20.04" TargetType="Controller" TargetName="C"><Controller Name="C"><Modules>${modules}</Modules></Controller></RSLogix5000Content>`, 'l5x');
+    const result = parseController(`<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="20.04" TargetType="Controller" TargetName="C"><Controller Name="C"><Modules>${modules}</Modules></Controller></RSLogix5000Content>`);
     return names(buildModuleHierarchy(result.data!.modules));
   };
 

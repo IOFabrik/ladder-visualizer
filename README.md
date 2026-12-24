@@ -1,8 +1,8 @@
 # Ladder Visualizer
 
 Ladder Visualizer is a React and TypeScript library for reading and comparing
-Allen-Bradley PLC projects offline. It parses Studio 5000 L5X exports and
-Rockwell JSON, draws ladder logic and function block diagrams, and shows which
+Allen-Bradley PLC projects offline. It reads Studio 5000 L5X exports and exploded
+project previews, draws ladder logic and function block diagrams, and shows which
 operands changed between revisions.
 
 [Try the demo](#try-the-demo) · [Render a ladder routine](#render-a-ladder-routine) · [Compare revisions](#compare-revisions) · [L5X compatibility](docs/l5x-compatibility.md)
@@ -27,10 +27,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL that Vite prints. Under **Tasks**, expand **MainTask** and
-**MainProgram**, then select **MainRoutine**. The diagram shows three rungs.
-Select **Open One-Rung Inline Diff** to compare a simulated edit with the
-original rung.
+Open the local URL that Vite prints, then select **MainProgram / MainRoutine**
+under **Routines**. The diagram shows three rungs. To see a comparison, choose
+another export with **Compare with file**.
 
 <details>
 <summary>See how the renderer displays instructions and changed operands</summary>
@@ -59,27 +58,27 @@ npm install ../ladder-visualizer/ladder-visualizer-1.0.0.tgz
 ```
 
 Pass the decoded L5X text to this component as `source`. It finds the first
-ladder logic (RLL) routine across all programs. In the sample export, it skips
-`FBDRoutine` and displays `MainRoutine`. Expect a partial parse message.
+ladder logic (RLL) routine in the export. Expect a partial parse message for the
+sample export.
 The library preserves some controller settings as XML.
 
 ```tsx
 import { useMemo } from 'react';
-import { parseString, VirtualizedLadderDiagram } from 'ladder-visualizer';
+import { parseDocumentString, VirtualizedLadderDiagram } from 'ladder-visualizer';
 import 'ladder-visualizer/styles';
 
 export function LadderPreview({ source }: { source: string }) {
-	const result = useMemo(() => parseString(source, 'l5x'), [source]);
+	const result = useMemo(() => parseDocumentString(source), [source]);
 
 	if (!result.success || !result.data) {
 		return <p role="alert">{result.errors?.[0]?.message ?? 'Cannot read this export.'}</p>;
 	}
 
-	const routine = result.data.programs
-		.flatMap(program => program.routines)
+	const routine = result.data.resources
+		.flatMap(resource => resource.kind === 'routine' ? [resource.data] : [])
 		.find(item => item.type === 'RLL');
 
-	if (!routine) return <p>No program ladder routine found.</p>;
+	if (!routine) return <p>No ladder routine found.</p>;
 
 	return (
 		<section>
@@ -100,9 +99,9 @@ instruction definitions, including its Add-On Instructions (AOIs). When the
 library cannot identify an operand, it keeps the original value and displays
 a positional label. See [RLL instruction binding](docs/rll-instruction-binding.md).
 
-For browser uploads, call `await parseFile(file)`. For an `ArrayBuffer`, use
-`parseBuffer(buffer)`. To inspect original XML attributes or read an export
-of a single component, use [`parseDocumentString`](docs/l5x-compatibility.md#target-aware-document-api).
+`result.data` also has the [original XML attributes and the declared export
+target](docs/l5x-compatibility.md#target-aware-document-api). An export of a
+single component has the same form.
 
 ## Inspect other project content
 
@@ -117,8 +116,7 @@ of a single component, use [`parseDocumentString`](docs/l5x-compatibility.md#tar
   that has `rawSource`. The viewer shows the
   [original routine XML](docs/l5x-compatibility.md#sfc-raw-source-boundary).
   Chart rendering is incomplete.
-- **Tags and data types.** Browse tags with `TagTable` and declarations with
-  `DataTypeTable`. The [data type catalog](docs/predefined-data-types.md)
+- **Tags and data types.** Browse tags with `TagTable`. The [data type catalog](docs/predefined-data-types.md)
   combines predefined types with exported definitions. Exported definitions
   take precedence. Use `controller.dataTypes` for exported types alone.
 - **Hardware and configuration.** Build the I/O tree with
@@ -127,15 +125,14 @@ of a single component, use [`parseDocumentString`](docs/l5x-compatibility.md#tar
   `SourceAttributeInspector` or `ConfigurationTable`.
 
 Give virtualized tables a container with a bounded height. For dark mode,
-apply `ladder-visualizer-dark` to a parent element. You can also pass
-`DARK_THEME` or a partial `LadderDiagramTheme` to `VirtualizedLadderDiagram`.
+apply `ladder-visualizer-dark` to a parent element. You can also pass a partial
+`LadderDiagramTheme` to `VirtualizedLadderDiagram`.
 To customize individual colors, override the [CSS variables](src/styles/variables.css).
 
 ## Compare revisions
 
-Use `diffControllers` for two parsed controllers. To compare both the original
-L5X text and the fields that the parser understands, pass the previous and
-current exports to `diffDocuments` in that order.
+To compare the original L5X text and the fields that the parser understands, pass
+the previous and current exports to `diffDocuments` in that order.
 
 ```ts
 import { diffDocuments } from 'ladder-visualizer';
@@ -153,14 +150,13 @@ the text without changing a rung. If a file could not be read, use
 `{ state: 'unavailable', reason }`. Reserve `{ state: 'absent' }` for a file
 you know does not exist. See [document comparison](docs/document-comparison.md).
 
-For a visual comparison, use `InlineDiffRung` for ladder logic or
-`FBDDiffDiagram` with `oldBody` and `newBody` for
+To draw a ladder comparison, use `InlineDiffRung`. `diffFBD` lists the changes in
 [function block diagrams](docs/l5x-compatibility.md#fbd-comparison).
 
 ### Run the folder example
 
 An exploded preview stores the controller and its routines in separate files
-with a [version 2 manifest](docs/l5x-compatibility.md#manifest-backed-exploded-preview-v2).
+in a [folder](docs/l5x-compatibility.md#exploded-preview-v2).
 The [folder example](examples/exploded-preview.ts) compares two
 [included previews](tests/fixtures/exploded-preview/day-of-week/README.md).
 It needs no ACD file or Logix Designer SDK.
@@ -175,24 +171,20 @@ node examples/dist/exploded-preview.js \
   tests/fixtures/exploded-preview/day-of-week/current.preview
 ```
 
-The JSON output identifies one changed routine, `MainProgram/Test_DOW`.
-On rung 1, `XIC(Test_CurrentDate)` changes to `XIO(Test_CurrentDate)`.
-The manifest appears separately in `metadataFiles`. Both parses are partial,
-so `coverage.complete` is `false`. To inspect the same files in the demo,
-select **Compare preview folders** and choose the folders in the same order.
+The output lists each changed file. For `Test_DOW.xml`, rung 1 changes from
+`XIC(Test_CurrentDate)` to `XIO(Test_CurrentDate)`. To inspect the same folders
+in the demo, open the current one with **Open preview folder** and the previous
+one with **Compare with folder**.
 
-### Choose a preview API
+### Read a preview folder
 
-- To open a whole folder, call `openExplodedPreview` with relative paths and
-  a byte reader. Check integrity, layout, and parse status separately. Use
-  `resolveSource` and `readRaw` on the same revision to inspect original files.
-- To compare two open revisions, pass them and the Git file records to
-  [`compareExplodedPreviews`](docs/document-comparison.md#complete-preview-comparisons).
-  The folder example derives changes from file bytes because it has no Git history.
-- To browse a verified, immutable capture on demand, start with
-  [`indexExplodedPreview`](docs/selected-preview-browsing.md). For two verified
-  captures, use [`prepareBoundedPreviewComparison`](docs/document-comparison.md#bounded-preview-comparisons).
+- To browse one folder, call [`indexExplodedPreview`](docs/selected-preview-browsing.md),
+  then load the selected routine, declaration, or properties.
+- To compare two folders, pass them and the Git file records to
+  [`prepareBoundedPreviewComparison`](docs/document-comparison.md#bounded-preview-comparisons).
   Call `resolve(id)` for the selected file and `dispose()` when the comparison closes.
+
+Your application checks the files first and must not change them while they are open.
 
 ## Input limits
 
@@ -229,8 +221,7 @@ npm run test:run -- --maxWorkers=2 --testTimeout=20000
 ```
 
 For browser tests, install Chromium with `npx playwright install chromium`,
-then run `npm run test:visual`. See the [preview corpus guide](docs/exploded-preview-corpus.md)
-for optional checks against real projects.
+then run `npm run test:visual`.
 
 ## License
 

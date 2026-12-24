@@ -1,14 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildInlineDiffModel, classifyInstructionChange } from '../../src/diff';
-import { parseRungDetailed } from '../../src/parsers/rung-parser';
+import { boundRung } from '../bound-rung';
 import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
 import type { RLLResolutionContext } from '../../src/rll';
 import type { NormalizedRung } from '../../src/types';
 
 const version = { softwareRevision: '34.01', processorType: '1756-L73' };
 function rung(raw: string, context: RLLResolutionContext = version): NormalizedRung {
-  return { number: 0, raw, ...parseRungDetailed(raw, context) };
+  return boundRung(raw, context);
 }
 
 describe('source edits that change RLL argument mapping', () => {

@@ -2,12 +2,13 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeAll, expect, it } from 'vitest';
-import { AOILocalTagTable, AOIParameterTable, type AOIParameter } from '../../src';
+import { MetadataTable } from '../../src/components/table/ContinuousTable';
+import type { AOIParameter } from '../../src/types';
 import { installTableLayout } from '../table-layout';
 
 beforeAll(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = true; installTableLayout(); });
 
-it.each(['parameters', 'locals'] as const)('searches complete %s header metadata without touching unvisited default bodies', async kind => {
+it('searches complete declaration metadata without touching unvisited default bodies', async () => {
   let reads = 0;
   const declarations = Array.from({ length: 600 }, (_, index): AOIParameter => ({
     name: `Declaration${index}`, tagType: 'Base', dataType: 'DINT', usage: 'Input',
@@ -15,7 +16,9 @@ it.each(['parameters', 'locals'] as const)('searches complete %s header metadata
     get defaultData() { reads += 1; return []; },
   }));
   const container = document.createElement('div'), root = createRoot(container);
-  await act(async () => root.render(kind === 'parameters' ? <AOIParameterTable parameters={declarations} /> : <AOILocalTagTable localTags={declarations} />));
+  await act(async () => root.render(<MetadataTable rows={declarations} getKey={row => row.name} label="Parameters"
+    columns={[{ key: 'name', label: 'Name', value: row => row.name }]}
+    searchValues={row => [row.name, row.externalAccess, row.dimensions]} />));
   expect(reads).toBe(0);
   expect(container.querySelectorAll('tbody[data-index]').length).toBeLessThan(40);
   const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;

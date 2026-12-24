@@ -7,8 +7,6 @@ import type { BoxThemeProps } from '../../types/theme';
 import { DEFAULT_THEME } from '../../types/theme';
 import { InstructionDiagnosticMarker } from './InstructionDiagnosticMarker';
 
-export { BOX_LINE_HEIGHT, BOX_CONNECTOR_LENGTH, calculateBoxDimensions } from '../../layout/boxLayout';
-export type { BoxDimensions } from '../../layout/boxLayout';
 
 const LINE_HEIGHT = BOX_LINE_HEIGHT;
 const CONNECTOR_LENGTH = BOX_CONNECTOR_LENGTH;
@@ -192,5 +190,3 @@ export function BoxSymbol({
     </g>
   );
 }
-
-export default BoxSymbol;

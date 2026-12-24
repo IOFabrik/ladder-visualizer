@@ -89,5 +89,3 @@ export function CoilSymbol({
     </g>
   );
 }
-
-export default CoilSymbol;

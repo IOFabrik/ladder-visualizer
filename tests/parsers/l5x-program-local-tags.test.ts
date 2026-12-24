@@ -1,12 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createTagResolver, parseDocumentString, parseString } from '../../src/parsers';
-import {
-  diffControllers,
-  parseString as parsePublicString,
-  parseDocumentString as parsePublicDocumentString,
-} from '../../src';
+import { diffControllers } from '../../src/diff';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const read = (name: string) => readFileSync(join(__dirname, `../fixtures/l5x/${name}.L5X`), 'utf8');
 const programPath = '/RSLogix5000Content/Controller[1]/Programs[1]/Program[1]';
@@ -22,9 +19,9 @@ describe('schema-declared Program LocalTags', () => {
     for (const content of ['42', '<![CDATA[42]]>', '4<![CDATA[2]]>', '<![CDATA[4]]><![CDATA[2]]>']) {
       const source = read(`program-local-tags-v${version}`).replace(/<LocalTags>[\s\S]*?<\/LocalTags>/,
         `<LocalTags><LocalTag Name="X" DataType="DINT"><DefaultData Format="Decorated"><DataValue>${content}</DataValue></DefaultData></LocalTag></LocalTags>`);
-      const before = parsePublicString(source, 'l5x');
-      const document = parsePublicDocumentString(source, 'l5x');
-      const after = parsePublicString(source.replace(content, content.replace('2', '3')), 'l5x');
+      const before = parseController(source);
+      const document = parseDocumentString(source, 'l5x');
+      const after = parseController(source.replace(content, content.replace('2', '3')));
       expect(before.status).toBe('complete');
       expect(document.status).toBe('complete');
       expect(after.status).toBe('complete');
@@ -42,14 +39,14 @@ describe('schema-declared Program LocalTags', () => {
 
   it.each(['42', '4<![CDATA[2]]>', '<![CDATA[4]]><![CDATA[2]]>'])('preserves atomic structure member text: %s', (content) => {
     const source = programSource(`<LocalTags><LocalTag Name="Text" DataType="UDT"><DefaultData Format="Decorated"><Structure><DataValueMember>${content}</DataValueMember></Structure></DefaultData></LocalTag></LocalTags>`);
-    const result = parsePublicString(source, 'l5x');
-    const document = parsePublicDocumentString(source, 'l5x');
+    const result = parseController(source);
+    const document = parseDocumentString(source, 'l5x');
     const expected = [{ kind: 'structure', members: [{ kind: 'atomic', value: '42' }] }];
     expect(result.status).toBe('complete');
     expect(document.status).toBe('complete');
     expect(result.data?.programs[0].localTags[0].defaultData?.[0].values).toEqual(expected);
     expect(document.data?.resources.find((resource) => resource.kind === 'program')?.data.localTags[0].defaultData?.[0].values).toEqual(expected);
-    const after = parsePublicString(source.replace(content, content.replace('4', '5')), 'l5x');
+    const after = parseController(source.replace(content, content.replace('4', '5')));
     const diff = diffControllers(result.data!, after.data!);
     expect(diff.programs[0].localTagDiffs).toMatchObject([{ name: 'Text', kind: 'modified',
       oldTag: result.data!.programs[0].localTags[0], newTag: after.data!.programs[0].localTags[0],
@@ -59,7 +56,7 @@ describe('schema-declared Program LocalTags', () => {
 
   it('preserves decoded text, keeps attribute precedence, and leaves empty values empty', () => {
     const source = programSource('<LocalTags><LocalTag Name="Text" DataType="STRING"><DefaultData Format="Decorated"><DataValue>A &amp; B</DataValue><DataValue Value="attribute">text</DataValue><DataValue /></DefaultData></LocalTag></LocalTags>');
-    const result = parsePublicString(source, 'l5x');
+    const result = parseController(source);
     expect(result.status).toBe('complete');
     expect(result.data?.programs[0].localTags[0].defaultData?.[0].values).toEqual([
       { kind: 'atomic', value: 'A & B' }, { kind: 'atomic', value: 'attribute' }, { kind: 'atomic' },
@@ -69,8 +66,8 @@ describe('schema-declared Program LocalTags', () => {
   it.each(['33', '34', '35'])('retains text-only v%s decorated siblings in tags and local defaults', (version) => {
     const values = '<DataValue>42</DataValue><Array DataType="DINT" Dimensions="1"><Element Index="[0]" Value="1" /></Array>';
     const source = `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="${version}.01" TargetName="Test" TargetType="Controller" ContainsContext="false"><Controller Use="Target" Name="Test"><Tags><Tag Name="X" TagType="Base" DataType="DINT"><Data Format="Decorated">${values}</Data></Tag></Tags><Programs><Program Name="P"><LocalTags><LocalTag Name="X" DataType="DINT"><DefaultData Format="Decorated">${values}</DefaultData></LocalTag></LocalTags></Program></Programs></Controller></RSLogix5000Content>`;
-    const result = parsePublicString(source, 'l5x');
-    const document = parsePublicDocumentString(source, 'l5x');
+    const result = parseController(source);
+    const document = parseDocumentString(source, 'l5x');
     expect(result.status).toBe('complete');
     expect(document.status).toBe('complete');
     const expected = [
@@ -81,9 +78,9 @@ describe('schema-declared Program LocalTags', () => {
     expect(result.data?.programs[0].localTags[0].defaultData?.[0].values).toEqual(expected);
     expect(document.data?.resources.find((resource) => resource.kind === 'program')?.data.localTags[0].defaultData?.[0].values)
       .toEqual(expected);
-    const removed = parsePublicString(source.replaceAll('<DataValue>42</DataValue>', ''), 'l5x');
+    const removed = parseController(source.replaceAll('<DataValue>42</DataValue>', ''));
     expect(removed.status).toBe('complete');
-    const changed = parsePublicString(source.replaceAll('>42<', '>43<'), 'l5x');
+    const changed = parseController(source.replaceAll('>42<', '>43<'));
     for (const current of [removed, changed]) {
       const diff = diffControllers(result.data!, current.data!);
       expect(diff.tags).toMatchObject([{ name: 'X', kind: 'modified', propertyChanges: [{ property: 'data' }] }]);
@@ -101,9 +98,9 @@ describe('schema-declared Program LocalTags', () => {
     const source = read(`program-local-tags-v${version}`).replace(/<LocalTags>[\s\S]*?<\/LocalTags>/,
       `<LocalTags><LocalTag Name="X" DataType="DINT"><DefaultData Format="Decorated">${array}${atomic}</DefaultData></LocalTag></LocalTags>`);
     expect(source).not.toContain('<Structure');
-    const before = parsePublicString(source, 'l5x');
-    const document = parsePublicDocumentString(source, 'l5x');
-    const after = parsePublicString(source.replace(array + atomic, atomic + array), 'l5x');
+    const before = parseController(source);
+    const document = parseDocumentString(source, 'l5x');
+    const after = parseController(source.replace(array + atomic, atomic + array));
     expect(before.status).toBe('complete');
     expect(document.status).toBe('complete');
     expect(after.status).toBe('complete');
@@ -124,8 +121,8 @@ describe('schema-declared Program LocalTags', () => {
     const atomic = '<DataValue DataType="DINT" Value="1" />';
     const source = read(`program-local-tags-v${version}`).replace(/<LocalTags>[\s\S]*?<\/LocalTags>/,
       `<LocalTags><LocalTag Name="X" DataType="DINT"><DefaultData Format="Decorated">${array}${atomic}<DataValue />${array}<Structure /><AlarmAnalogParameters /><AlarmDigitalParameters /><AlarmConfig /></DefaultData></LocalTag></LocalTags>`);
-    const controller = parsePublicString(source, 'l5x');
-    const document = parsePublicDocumentString(source, 'l5x');
+    const controller = parseController(source);
+    const document = parseDocumentString(source, 'l5x');
     expect(controller.status).toBe('complete');
     expect(document.status).toBe('complete');
     const local = controller.data!.programs[0].localTags[0];
@@ -136,7 +133,7 @@ describe('schema-declared Program LocalTags', () => {
       { kind: 'alarm', alarmType: 'digital', parameters: {} }, { kind: 'alarm', alarmType: 'config', parameters: {} },
     ]);
     expect(document.data?.resources.find((resource) => resource.kind === 'program')?.data.localTags[0]).toEqual(local);
-    const changed = parsePublicString(source.replace(array + atomic, atomic + array), 'l5x');
+    const changed = parseController(source.replace(array + atomic, atomic + array));
     expect(changed.status).toBe('complete');
     const diff = diffControllers(controller.data!, changed.data!);
 
@@ -149,8 +146,8 @@ describe('schema-declared Program LocalTags', () => {
     const source = read(`program-local-tags-v${version}`)
       .replace('</Comments>', '</Comments><Comments /><Comments><Comment Operand="[0]"><![CDATA[Second comment]]></Comment><Comment Operand="[1]"><![CDATA[Third comment]]></Comment></Comments>')
       .replace('</Description>', '</Description><Description><![CDATA[Second description]]></Description>');
-    const controller = parsePublicString(source, 'l5x');
-    const document = parsePublicDocumentString(source, 'l5x');
+    const controller = parseController(source);
+    const document = parseDocumentString(source, 'l5x');
     expect(controller.status).toBe('complete');
     expect(document.status).toBe('complete');
     const local = controller.data?.programs[0].localTags[0];
@@ -163,7 +160,7 @@ describe('schema-declared Program LocalTags', () => {
     for (const [text, property] of [
       ['Second comment', 'comments'], ['Third comment', 'comments'], ['Second description', 'description'],
     ]) {
-      const changed = parsePublicString(source.replace(text, 'Updated metadata'), 'l5x');
+      const changed = parseController(source.replace(text, 'Updated metadata'));
       expect(changed.status).toBe('complete');
       const diff = diffControllers(controller.data!, changed.data!);
       expect(diff.programs[0].localTagDiffs?.[0].propertyChanges).toContainEqual(
@@ -179,8 +176,8 @@ describe('schema-declared Program LocalTags', () => {
       .replace('<![CDATA[7]]>', '<![CDATA[9007199254740993]]>')
       .replace('DataType="DINT" Radix="Decimal" Value="7"',
         'DataType="LINT" Radix="Decimal" Value="9007199254740993"');
-    const controller = parsePublicString(source, 'l5x');
-    const document = parsePublicDocumentString(source, 'l5x');
+    const controller = parseController(source);
+    const document = parseDocumentString(source, 'l5x');
     expect(controller.status).toBe('complete');
     expect(document.status).toBe('complete');
     expect(controller.data?.programs[0].localTags[0].defaultValue).toBe('9007199254740993');
@@ -199,9 +196,9 @@ describe('schema-declared Program LocalTags', () => {
       `<DefaultData Format="L5K"><![CDATA[${value}]]></DefaultData>`,
       `<DefaultData Format="Decorated"><DataValue DataType="${dataType}" Value="${value}" /></DefaultData>`,
     ]) {
-      const result = parsePublicString(programSource(
+      const result = parseController(programSource(
         `<LocalTags><LocalTag Name="Counter" DataType="${dataType}">${defaults}</LocalTag></LocalTags>`
-      ), 'l5x');
+      ));
       expect(result.status).toBe('complete');
       expect(result.data?.programs[0].localTags[0].defaultValue).toBe(expected);
     }
@@ -209,7 +206,7 @@ describe('schema-declared Program LocalTags', () => {
 
   it.each(['33', '34', '35'])('fully normalizes the v%s standalone Program fixture', (version) => {
     const source = read(`program-local-tags-v${version}`);
-    const controller = parseString(source, 'l5x');
+    const controller = parseController(source);
     const document = parseDocumentString(source, 'l5x');
     for (const result of [controller, document]) {
       expect(result).toMatchObject({ success: true, status: 'complete' });
@@ -237,7 +234,7 @@ describe('schema-declared Program LocalTags', () => {
 
   it.each(['33', '34', '35'])('exposes v%s locals through controller and document entry points', (version) => {
     const source = read(`normalization-coverage-v${version}`);
-    const controller = parseString(source, 'l5x');
+    const controller = parseController(source);
     const document = parseDocumentString(source, 'l5x');
     const expected = [
       expect.objectContaining({
@@ -268,7 +265,7 @@ describe('schema-declared Program LocalTags', () => {
       ['<LocalTags><LocalTag Name="One" DataType="DINT" /><LocalTag Name="Two" DataType="BOOL" /></LocalTags>', ['One', 'Two']],
     ] as const;
     for (const [source, names] of cases) {
-      const result = parseString(programSource(source), 'l5x');
+      const result = parseController(programSource(source));
       expect(result).toMatchObject({ success: true, status: 'complete' });
       expect(result.data?.programs[0].localTags.map((tag) => tag.name)).toEqual(names);
     }
@@ -276,7 +273,7 @@ describe('schema-declared Program LocalTags', () => {
 
   it('retains dimensions, metadata, comments, and a supported text default', () => {
     const source = programSource(`<LocalTags><LocalTag Name="State" UId="18446744073709551615" ParentUId="4" DataType="DINT" DataTypeUId="5" Dimensions="2 3" Radix="Decimal" ExternalAccess="Read Only" Verified="true"><Comments><Comment Operand="[0,0]"><![CDATA[First element]]></Comment></Comments><Description><![CDATA[Local state]]></Description><DefaultData Format="L5K"><![CDATA[7]]></DefaultData></LocalTag></LocalTags>`);
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result).toMatchObject({ success: true, status: 'complete' });
     expect(result.data?.programs[0].localTags[0]).toMatchObject({
       name: 'State', uid: '18446744073709551615', parentUid: '4', dataTypeUid: '5',
@@ -291,14 +288,11 @@ describe('schema-declared Program LocalTags', () => {
   it('keeps same-name program and controller declarations available without choosing one', () => {
     const source = programSource('<LocalTags><LocalTag Name="Run" DataType="DINT" /></LocalTags>')
       .replace('<Programs>', '<Tags><Tag Name="Run" TagType="Base" DataType="BOOL" /></Tags><Programs>');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result.success).toBe(true);
-    const resolver = createTagResolver(result.data!);
-    expect(resolver.getProgramTagCandidates('Run', 'FixtureProgramV35')).toEqual([
-      expect.objectContaining({ name: 'Run', dataType: 'BOOL', scope: 'Program' }),
-      expect.objectContaining({ name: 'Run', dataType: 'DINT', scope: 'Program' }),
-    ]);
-    expect(resolver.getTag('Run')).toMatchObject({ name: 'Run', scope: 'Controller' });
+    expect(result.data!.programs[0].tags).toEqual([expect.objectContaining({ name: 'Run', dataType: 'BOOL', scope: 'Program' })]);
+    expect(result.data!.programs[0].localTags).toEqual([expect.objectContaining({ name: 'Run', dataType: 'DINT', scope: 'Program' })]);
+    expect(result.data!.tags).toContainEqual(expect.objectContaining({ name: 'Run', dataType: 'BOOL', scope: 'Controller' }));
   });
 
   it('preserves unsupported defaults and reports a partial result at the source node', () => {
@@ -339,7 +333,7 @@ describe('schema-declared Program LocalTags', () => {
   );
 
   it.each(['17.00', '32.00'])('keeps focused v%s parsing behavior without XSD claims', (version) => {
-    const result = parseString(programSource('<LocalTags><LocalTag Name="Earlier" DataType="DINT" /></LocalTags>', version), 'l5x');
+    const result = parseController(programSource('<LocalTags><LocalTag Name="Earlier" DataType="DINT" /></LocalTags>', version));
     expect(result.data?.programs[0].localTags).toEqual([
       expect.objectContaining({ name: 'Earlier', dataType: 'DINT', programName: 'FixtureProgramV35' }),
     ]);

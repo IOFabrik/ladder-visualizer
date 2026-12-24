@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDocumentString, parseString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const versions = [
@@ -51,7 +52,7 @@ describe('L5X remaining controller configuration', () => {
   it.each(versions)(
     'normalizes clear controller metadata and reports preserved v%s configuration',
     (version, address) => {
-      const result = parseString(fixture(version), 'l5x');
+      const result = parseController(fixture(version));
 
       expect(result.success).toBe(true);
       expect(result.status).toBe('partial');
@@ -125,7 +126,7 @@ describe('L5X remaining controller configuration', () => {
 <RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="Empty" TargetType="Controller" ContainsContext="false">
   <Controller Use="Target" Name="Empty" />
 </RSLogix5000Content>`;
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');

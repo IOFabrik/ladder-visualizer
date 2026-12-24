@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDocumentString, parseString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
 import type { PlcDocument } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 const read = (name: string) =>
   readFileSync(join(__dirname, '../fixtures/l5x', `${name}.L5X`), 'utf8');
@@ -56,7 +57,7 @@ describe('standalone L5X EncodedData', () => {
         Parameters: expect.anything(),
       }),
     }));
-    const legacy = parseString(source, 'l5x');
+    const legacy = parseController(source);
     expect(legacy.status).toBe('partial');
     expect(legacy.data?.aois).toEqual([]);
   });
@@ -73,7 +74,7 @@ describe('standalone L5X EncodedData', () => {
     });
     expect(doc.targetIds).toEqual([doc.encodedData[0].sourcePath]);
     expect(doc.resources.some((resource) => resource.kind === 'routine')).toBe(false);
-    expect(parseString(source, 'l5x').data?.programs[0].routines).toEqual([]);
+    expect(parseController(source).data?.programs[0].routines).toEqual([]);
   });
 
   it('collects mixed and repeated wrappers in XML order without inventing implementations', () => {
@@ -91,7 +92,7 @@ describe('standalone L5X EncodedData', () => {
       '/RSLogix5000Content/Controller[1]/Programs[1]/Program[1]/Routines[1]',
     ]);
     expect(doc.resources.filter((resource) => resource.kind === 'routine').map((resource) => resource.data.name)).toEqual(['Ordinary', 'Empty']);
-    expect(parseString(source, 'l5x').data?.programs[0].routines.map((routine) => routine.name)).toEqual(['Ordinary', 'Empty']);
+    expect(parseController(source).data?.programs[0].routines.map((routine) => routine.name)).toEqual(['Ordinary', 'Empty']);
   });
 
   it('selects a named encoded target even when one ordinary routine is context', () => {
@@ -120,16 +121,10 @@ describe('standalone L5X EncodedData', () => {
     expect(document(escaped).encodedData[2].payload).toBe('a&amp;b');
   });
 
-  it('keeps original CRLF in encoded CDATA and detects line-ending-only changes', async () => {
-    const { diffEncodedData } = await import('../../src/diff');
+  it('keeps original CRLF in encoded CDATA', () => {
     const lf = read('encoded-mixed-v35').replace('<![CDATA[st-payload]]>', '<![CDATA[first\nsecond]]>');
     const crlf = lf.replace('<![CDATA[first\nsecond]]>', '<![CDATA[first\r\nsecond]]>');
-    const before = document(lf);
-    const after = document(crlf);
-    expect(after.encodedData[2].payload).toBe('first\r\nsecond');
-    expect(diffEncodedData(before, after).map((change) => change.kind)).toEqual([
-      'unchanged', 'unchanged', 'changed',
-    ]);
+    expect(document(crlf).encodedData[2].payload).toBe('first\r\nsecond');
     const plain = read('encoded-mixed-v35').replace(
       'plain-routine-payload',
       'first\r\nsecond'
@@ -137,29 +132,11 @@ describe('standalone L5X EncodedData', () => {
     expect(document(plain).encodedData[1].payload).toBe('\nfirst\r\nsecond');
   });
 
-  it('matches an encoded AOI after its context controller is renamed', async () => {
-    const { diffEncodedData } = await import('../../src/diff');
-    const source = read('encoded-aoi-v35');
-    const before = document(source);
-    const after = document(source.replace('Name="FixtureController"', 'Name="RenamedController"'));
-    expect(diffEncodedData(before, after).map((change) => change.kind)).toEqual(['unchanged']);
-  });
-
-  it('compares exact payload text without treating metadata changes as decoded changes', async () => {
-    const { diffEncodedData } = await import('../../src/diff');
-    const source = read('encoded-mixed-v35');
-    const before = document(source);
-    const changed = document(source.replace('st-payload', 'st-payload-changed'));
-    expect(diffEncodedData(before, changed).map((change) => change.kind)).toEqual([
-      'unchanged', 'unchanged', 'changed',
-    ]);
-    const metadataOnly = document(source.replace('Revision="1.0"', 'Revision="2.0"'));
-    expect(diffEncodedData(before, metadataOnly).every((change) => change.kind === 'unchanged')).toBe(true);
-    const shifted = document(source.replace(
-      '<Program Name="MainProgram">',
-      '<Program Name="Inserted" /><Program Name="MainProgram">'
-    ));
-    expect(diffEncodedData(before, shifted).every((change) => change.kind === 'unchanged')).toBe(true);
+  it('ignores a comment that looks like encoded content in a file with CRLF', () => {
+    const source = read('encoded-mixed-v35').replace(/\r?\n/g, '\r\n');
+    const commented = source.replace('<EncodedData', '<!-- <EncodedData Name="Old"><![CDATA[old\r\n]]></EncodedData> --><EncodedData');
+    expect(commented).not.toBe(source);
+    expect(document(commented).encodedData).toEqual(document(source).encodedData);
   });
 
   it('applies existing XML and source-size guards before exposing encoded payloads', () => {

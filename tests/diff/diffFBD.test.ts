@@ -2,13 +2,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { diffFBD, diffControllers } from '../../src/diff';
-import { parseString } from '../../src/parsers';
 import type { NormalizedFBDBody, NormalizedController } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 function controller(): NormalizedController {
-  const result = parseString(
-    readFileSync(join(__dirname, '../fixtures/l5x/fbd-level-control-v35.L5X'), 'utf8'),
-    'l5x'
+  const result = parseController(
+    readFileSync(join(__dirname, '../fixtures/l5x/fbd-level-control-v35.L5X'), 'utf8')
   );
   if (!result.data) throw new Error('fixture failed to parse');
   return result.data;

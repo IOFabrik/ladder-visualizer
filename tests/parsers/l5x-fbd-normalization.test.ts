@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDocumentString, parseString } from '../../src/parsers';
-import type { L5XFBDContent } from '../../src/parsers/l5x';
+import { parseDocumentString } from '../../src/parsers';
+import type { L5XFBDContent } from '../../src/parsers/l5x/l5x-types';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const read = (name: string) => readFileSync(join(fixtureDirectory, `${name}.L5X`), 'utf8');
 
 function programRoutine(source: string, name = 'FBDLogic') {
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   expect(result.success).toBe(true);
   return { result, routine: result.data?.programs[0]?.routines.find((item) => item.name === name) };
 }
@@ -135,7 +136,7 @@ describe('L5X canonical FBD normalization', () => {
   });
 
   it('attaches the same canonical body to an AOI-owned routine', () => {
-    const result = parseString(read('fbd-aoi-v35'), 'l5x');
+    const result = parseController(read('fbd-aoi-v35'));
     const routine = result.data?.aois[0]?.routines[0];
 
     expect(result).toMatchObject({ success: true, status: 'complete' });

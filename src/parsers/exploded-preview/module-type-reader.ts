@@ -27,7 +27,7 @@ export function createModuleTypeReader(
     if (!entry || !declaration.moduleTag) return undefined;
     try {
       bytesByPath.set(path, await readModuleSchema(source, entry, operation));
-      const detail = readXmlFile(snapshot, path, state, 3);
+      const detail = readXmlFile(snapshot, path, state);
       const module = detail?.grouped as L5XModule | undefined;
       if (detail?.name !== 'Module' || module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
       moduleRoots.set(path, module);
@@ -60,7 +60,7 @@ export function createModuleTypeReader(
       declaration.moduleTag && declaration.dataType && unavailableProviders.has(declaration.sourcePath)
         ? [declaration.dataType.toUpperCase()] : []));
     // Normalize all matching providers together so ordinary tag types preserve
-    // the eager catalog's merge and conflict rules, including nested types.
+    // the merge and conflict rules of an L5X catalog, including nested types.
     // A failed provider only withholds the types it could supply; unrelated
     // successful providers retain their member definitions.
     const inferred = createModuleDataTypeCatalog(modules).filter(type => !unavailableTypes.has(type.name.toUpperCase()));

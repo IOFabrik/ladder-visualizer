@@ -83,8 +83,7 @@ no separate Attributes button or duplicate configuration tab.
 ## Motion and message values
 
 L5X `Data` and applicable `DefaultData` owners normalize the `Axis`,
-`CoordinateSystem`, `MotionGroup`, and `Message` representations into the same
-`NormalizedConfigurationTagValue` shape:
+`CoordinateSystem`, `MotionGroup`, and `Message` representations into the same shape:
 
 ```ts
 {
@@ -117,7 +116,7 @@ unsupported nested content.
 ## Viewing and comparing
 
 ```tsx
-import { ConfigurationTable, AttributeTable, diffAttributes } from 'ladder-visualizer';
+import { ConfigurationTable, AttributeTable } from 'ladder-visualizer';
 
 // Also accepts an AOI/local-tag DefaultData array. A program parameter's
 // singular defaultData can be wrapped in an array.
@@ -126,7 +125,6 @@ import { ConfigurationTable, AttributeTable, diffAttributes } from 'ladder-visua
 
 // For any already-matched pair of elements, use their source attribute maps.
 <AttributeTable attributes={currentAttributes} previousAttributes={previousAttributes} compare />
-const rows = diffAttributes(previousAttributes, currentAttributes);
 ```
 
 The tables filter names and values, sort columns, wrap long text, and use the
@@ -157,7 +155,7 @@ The comparison preview shows available exported headers alongside typed details,
 including a synthetic unknown task field. Nested objects that cannot be resolved within their original owner
 remain available through source browsing; names alone never select a header.
 
-`diffAttributes` compares strings exactly: `1.0` versus `1` is modified. It returns
+`AttributeTable` compares strings exactly: `1.0` versus `1` is modified. It shows
 all rows in attribute-name order and does not interpret units, bit fields, paths,
 axis lists or kinematics. `diffControllers` already compares normalized tag data
 and reports configuration changes as tag `data` property changes; the same holds
@@ -165,22 +163,10 @@ for normalized defaults in their owning entities. `ConfigurationTable` pairs
 records by format, element name and occurrence, retaining separate repeated
 records rather than flattening them into one map.
 
-## Motion navigation
+## Preview page
 
-`ProgramNavigator` displays controller MOTION_GROUP tags and their AXIS_* and
-COORDINATE_SYSTEM members. It reads `AxisParameters.MotionGroup` and
-`CoordinateSystemParameters.MotionGroupInstance`, matching unique group names
-case-insensitively. Missing, conflicting and ambiguous references remain visible
-under **Unassigned or unresolved**. It does not guess group membership from
-position in the file or infer hardware connections.
-
-`onMotionTagSelect(tag, controllerTagIndex)` lets a host open a configuration view;
-the controlled selection key is `motion-tag-${controllerTagIndex}`. Selecting a
-group inspects its attributes; the chevron or arrow keys expand its members.
-The normal demo opens the common tag property view from motion navigation and
-tag rows, including MESSAGE tags. Browse its Data children to inspect parameter
-attributes. Configuration values also expand in `TagTable`; `ConfigurationTable`
-remains available to hosts that need a focused tag/default-data comparison.
+Configuration values expand in `TagTable`. `ConfigurationTable` compares the
+values of one tag or default between two revisions.
 
 Run `npm run dev` and open `/preview/configuration.html` for export-derived v34
 examples, synthetic comparison deltas, and light/dark themes.

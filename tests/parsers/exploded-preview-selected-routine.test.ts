@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { indexExplodedPreview, loadExplodedPreviewRoutine, openExplodedPreview } from '../../src';
+import { indexExplodedPreview, loadExplodedPreviewRoutine, parseDocumentString } from '../../src';
 
 const root = 'RSLogix5000Content';
 const program = `${root}/Programs/P`;
@@ -471,6 +471,15 @@ describe('on-demand exploded preview routines', () => {
     expect(reads.map(({ path }) => path)).toEqual([aoiSt, aoiSidecar]);
   });
 
+  it('finds references inside grouped expressions and spaced subscripts', async () => {
+    const tag = (name: string, more = '') => ({ [`${root}/Tags/${name}.xml`]: `<Tag Name="${name}" TagType="Base" DataType="DINT"${more}/>` });
+    const { source } = syntheticPreview({ [stSidecar]: 'Count := 2 * (Start + Offset) * Values [Position];',
+      ...tag('Start'), ...tag('Offset'), ...tag('Position'), ...tag('Values', ' Dimensions="4"') });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), st);
+    expect(result.references.map(reference => reference.operand).sort()).toEqual(['Count', 'Offset', 'Position', 'Start', 'Values']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('skips C-style block comments when resolving Structured Text references', async () => {
     const text = '/* This is a sample.\r\n   MissingComment */\r\nCount := Count + 1;';
     const { source } = syntheticPreview({ [stSidecar]: text });
@@ -635,23 +644,23 @@ describe.skipIf(!corpus)('on-demand routines from AB-samples', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
-  it.each(projects)('matches eager v2 routine normalization for %s', async (project, rllPath, stPath) => {
+  it.each(projects)('reads the routines of %s as its L5X file has them', async (project, rllPath, stPath) => {
     const directory = join(corpus!, 'ACD files/v34', `${project}.preview`);
     const entries = readdirSync(directory, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
       .map(entry => join(entry.parentPath, entry.name)).map(path => ({ path: relative(directory, path).replaceAll('\\', '/'), sizeBytes: statSync(path).size }));
-    const read = (path: string) => readFileSync(join(directory, path));
     const reads: string[] = [];
     const source = { entries, async readBytes(path: string, range: { offset: number; length: number }) {
       reads.push(path);
-      return read(path).subarray(range.offset, range.offset + range.length);
+      return readFileSync(join(directory, path)).subarray(range.offset, range.offset + range.length);
     } };
-    const eager = await openExplodedPreview({ entries, readBytes: async path => read(path) });
-    expect(eager.parseResult.success).toBe(true);
+    const { resources } = parseDocumentString(readFileSync(join(corpus!, `${project}.L5X`), 'utf8')).data!;
     const index = await indexExplodedPreview(source);
     for (const path of [rllPath, stPath]) {
       reads.length = 0;
-      const expected = eager.parseResult.data!.resources.find(item => item.kind === 'routine' && eager.resolveSource(item.id)[0]?.filePath === path);
-      if (expected?.kind !== 'routine') throw new Error(`Expected eager routine ${path}`);
+      const [, ownerName, routineName] = path.match(/\/([^/]+)\/Routines\/([^/]+)\.xml$/)!;
+      const owner = resources.find(item => (item.kind === 'program' || item.kind === 'aoi') && item.data.name === ownerName)!;
+      const expected = resources.find(item => item.kind === 'routine' && item.ownerId === owner.id && item.data.name === routineName);
+      if (expected?.kind !== 'routine') throw new Error(`Expected native routine ${path}`);
       const selected = await loadExplodedPreviewRoutine(source, index, path);
       expect(selected.sourcePath).toBe(path);
       expect(selected.routine?.type).toBe(expected.data.type);

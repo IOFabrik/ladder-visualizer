@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,63 +14,27 @@ function execute(previous: string, current: string) {
   return JSON.parse(child.stdout);
 }
 
-describe('executable package-root preview folder example', () => {
-  it('reports the actual one-rung pair, original owners, coverage and both original XML files', () => {
-    const result = execute(folder('previous'), folder('current'));
-    expect(result.previous).toMatchObject({ integrity: 'valid', layoutAvailable: true, parseStatus: 'partial' });
-    expect(result.current).toMatchObject({ integrity: 'valid', layoutAvailable: true, parseStatus: 'partial' });
-    expect(result.subjectSource).toBe('folder-byte-observations');
-    expect(result.subjects.map((row: any) => [row.file.path, row.file.status])).toEqual([[routine, 'modified']]);
-    expect(result.metadataFiles.map((row: any) => [row.path, row.status])).toEqual([['manifest.json', 'modified']]);
-    const subject = result.subjects[0];
-    expect(subject.state).toBe('changed');
-    expect(subject.coverage).toMatchObject({ typed: 'available', complete: false });
-    expect(subject.coverage.limits.map((limit: any) => limit.code)).toEqual(['NORMALIZED_FIELDS_ONLY', 'PARTIAL_PARSE', 'PARTIAL_PARSE']);
-    expect(subject.routines).toHaveLength(1);
-    for (const side of ['previous', 'current']) {
-      expect(subject.routines[0][side]).toMatchObject({ owner: 'MainProgram', ownerKind: 'program', routine: 'Test_DOW',
-        origin: { filePath: routine, sourcePath: '/Routine', derived: false } });
-      const original = subject.originals[side];
-      expect(original).toEqual({ state: 'captured', sizeBytes: readFileSync(join(folder(side), routine)).byteLength, text: readFileSync(join(folder(side), routine), 'utf8') });
-    }
+describe('preview folder example', () => {
+  it.each([
+    { previous: 'previous', current: 'current', rung: ['XIC', 'XIO'] },
+    { previous: 'current', current: 'previous', rung: ['XIO', 'XIC'] },
+  ])('prints the changed rung from $previous to $current', ({ previous, current, rung }) => {
+    const [before, after] = rung.map(contact => `${contact}(Test_CurrentDate)OTE(Result);`);
+    expect(execute(folder(previous), folder(current))).toMatchObject([
+      { path: routine, status: 'modified', state: 'changed', rungs: [{ kind: 'modified', previous: before, current: after }] },
+    ]);
   });
 
-  it('preserves the caller-selected previous/current order', () => {
-    const result = execute(folder('current'), folder('previous'));
-    expect(result.subjects[0].originals.previous.text).toContain('XIO(Test_CurrentDate)');
-    expect(result.subjects[0].originals.current.text).toContain('XIC(Test_CurrentDate)');
-    expect(result.subjects[0].state).toBe('changed');
-  });
-
-  it('retains captured originals and a browsable healthy revision when the other inventory fails', () => {
-    const temporary = mkdtempSync(join(tmpdir(), 'preview-example-broken-'));
-    try {
-      cpSync(folder('current'), temporary, { recursive: true });
-      writeFileSync(join(temporary, routine), '<Routine broken');
-      const result = execute(folder('previous'), temporary);
-      expect(result.previous.resources).toBeGreaterThan(0); expect(result.previous.integrity).toBe('valid');
-      expect(result.current.integrity).toBe('invalid'); expect(result.current.resources).toBe(0);
-      expect(result.current.readableFiles).toContain(routine);
-      expect(result.subjects[0].state).toBe('unavailable'); expect(result.subjects[0].coverage.typed).toBe('unavailable');
-      expect(result.diagnostics.some((row: any) => row.revision === 'current' && row.path === routine)).toBe(true);
-      expect(result.subjects.find((row: any) => row.file.path === routine).originals.current).toEqual({ state: 'captured', sizeBytes: 15, text: '<Routine broken' });
-    } finally { rmSync(temporary, { recursive: true, force: true }); }
-  });
-
-  it('reports original-byte changes independently of supported typed changes', () => {
-    const temporary = mkdtempSync(join(tmpdir(), 'preview-example-format-'));
+  it('reports a file that cannot be read, and a change of formatting only', () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'preview-example-'));
     try {
       cpSync(folder('previous'), temporary, { recursive: true });
       writeFileSync(join(temporary, routine), readFileSync(join(temporary, routine), 'utf8') + '\n');
-      const manifest = JSON.parse(readFileSync(join(temporary, 'manifest.json'), 'utf8'));
-      for (const row of manifest.files) { const data = readFileSync(join(temporary, row.path)); row.sizeBytes = data.byteLength; row.sha256 = createHash('sha256').update(data).digest('hex'); }
-      writeFileSync(join(temporary, 'manifest.json'), JSON.stringify(manifest));
-      const result = execute(folder('previous'), temporary);
-      expect(result.current.integrity).toBe('valid');
-      expect(result.subjects[0].state).toBe('source-only');
-      expect(result.subjects[0].routines).toEqual([]);
-      expect(result.subjects.map((row: any) => row.file.path)).toEqual([routine]);
-      expect(result.metadataFiles.map((row: any) => row.path)).toEqual(['manifest.json']);
+      expect(execute(folder('previous'), temporary)).toMatchObject([{ path: routine, state: 'source-only', rungs: [] }]);
+      writeFileSync(join(temporary, routine), '<Routine broken');
+      const [broken] = execute(folder('previous'), temporary);
+      expect(broken).toMatchObject({ path: routine, state: 'unavailable', rungs: [] });
+      expect(broken.diagnostics).not.toEqual([]);
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   });
 
@@ -99,13 +62,7 @@ describe('executable package-root preview folder example', () => {
     const temporary = mkdtempSync(join(generated, 'types-'));
     try {
       const entry = join(temporary, 'consumer.cts');
-      writeFileSync(entry, `import { openExplodedPreview, compareExplodedPreviews, indexExplodedPreview, prepareBoundedPreviewComparison, type BoundedPreviewComparison, type PreviewSource, type VerifiedExplodedPreviewSource, type ExplodedPreviewIndex, type ExplodedPreviewRevision, type ExplodedPreviewComparison } from 'ladder-visualizer';
-const source: PreviewSource = { entries: [], readBytes: async () => new Uint8Array() };
-async function inspect(): Promise<ExplodedPreviewComparison> {
-  const previous: ExplodedPreviewRevision = await openExplodedPreview(source);
-  return compareExplodedPreviews(previous, previous, []);
-}
-void inspect;
+      writeFileSync(entry, `import { indexExplodedPreview, prepareBoundedPreviewComparison, type BoundedPreviewComparison, type VerifiedExplodedPreviewSource, type ExplodedPreviewIndex } from 'ladder-visualizer';
 const verified: VerifiedExplodedPreviewSource = {
   entries: [], readBytes: async () => new Uint8Array(),
   readXmlMetadata: async (_path, _selectedPaths, _maxBytes) => new Uint8Array(),

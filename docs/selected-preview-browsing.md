@@ -3,8 +3,7 @@
 `indexExplodedPreview` and the selected loaders accept one
 `VerifiedExplodedPreviewSource`. The caller verifies and retains the immutable
 capture, controls original-file reads, and releases it when browsing ends.
-Selected loading does not call `openExplodedPreview` or reconstruct a complete
-controller.
+Selected loading never reconstructs a complete controller.
 
 This page documents the selected-browsing APIs. The
 [bounded comparison API](document-comparison.md#bounded-preview-comparisons)
@@ -74,7 +73,7 @@ there is no fallback that transfers an entire program or AOI. The returned
 interfaces, required module schemas, and applicable bundled reference definitions.
 AOI defaults and whole owner bodies are not read for this schema. Module-defined
 types require bounded `readXmlSchema` projections. Matching module providers use
-the eager catalog's merge rules; unavailable or conflicting evidence does not
+the merge rules of an L5X catalog; unavailable or conflicting evidence does not
 become an expandable type. Unrelated datatype and tag bodies are not read.
 
 `loadExplodedPreviewProperties(source, index, entry, options)` reads controller,

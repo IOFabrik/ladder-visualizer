@@ -196,8 +196,6 @@ export function normalizeControllerProperties(root: L5XContent['RSLogix5000Conte
     modifiedDate: parseDate(controller['@_LastModifiedDate']),
 
     // Source information
-    vendor: 'rockwell',
-    sourceFormat: 'l5x',
     vendorMetadata: {
       schemaRevision: root['@_SchemaRevision'],
       softwareRevision: root['@_SoftwareRevision'],

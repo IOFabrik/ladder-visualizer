@@ -5,11 +5,9 @@ import { installTableLayout } from '../table-layout';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  indexExplodedPreview, loadExplodedPreviewDeclaration, parseString, TagTable,
-  type NormalizedDataType,
-} from '../../src';
+import { indexExplodedPreview, loadExplodedPreviewDeclaration, TagTable, type NormalizedDataType } from '../../src';
 import { element, preview, root } from './selected-declaration-fixtures';
+import { parseController } from '../parse-controller';
 
 const template = readFileSync(resolve(process.cwd(), 'tests/fixtures/l5x/data-type-catalog-v35.L5X'), 'utf8');
 const moduleType = 'AB:1756_SOE_FIFO:I:0';
@@ -119,6 +117,19 @@ describe('required selected module-defined member catalog', () => {
     expect(input.reads).toEqual([tagPath, `${root}/DataTypes/Pair.xml`]);
   });
 
+  it.each([['1.0" encoding="utf-8', true], ['1.0" encoding="UTF-16', false], ['1.1', false]])('reads a module schema declared as version="%s": %s', async (declaration, readable) => {
+    const input = await independentModules();
+    const readSchema = input.source.readXmlSchema!;
+    input.source.readXmlSchema = async (path, limit) => {
+      const bytes = await readSchema(path, limit);
+      return path === modulePath ? encode(`<?xml version="${declaration}"?>${new TextDecoder().decode(bytes)}`) : bytes;
+    };
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
+    expect(!!result.dataTypeCatalog?.some(type => type.name === goodType)).toBe(readable);
+    expect(result.dataTypeCatalog?.some(type => type.name === badType)).toBe(true);
+    if (!readable) unavailable(result.diagnostics);
+  });
+
   it('keeps every matching root type unavailable when a multi-type provider fails', async () => {
     const input = await independentModules(true);
     const readSchema = input.source.readXmlSchema!;
@@ -134,7 +145,7 @@ describe('required selected module-defined member catalog', () => {
 
   it('matches eager module schema while transferring only the required bounded schema', async () => {
     const input = await indexedModule();
-    const eager = parseString(template.replace('<Tags>', `<Tags>${rawTag}`), 'l5x');
+    const eager = parseController(template.replace('<Tags>', `<Tags>${rawTag}`));
     expect(eager.success).toBe(true);
     const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
     expect(result.model).toEqual({ kind: 'tag', value: eager.data!.tags.find(tag => tag.name === 'Buffer') });

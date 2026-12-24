@@ -1,5 +1,5 @@
 import type React from 'react';
-import { tableDefaults, badgeDefaults, uiDefaults } from '../../styles/cssDefaults';
+import { tableDefaults, uiDefaults } from '../../styles/cssDefaults';
 
 /**
  * Shared styles for all table components.
@@ -162,72 +162,6 @@ export const tableStyles = {
   /** Alternating row background - light gray */
   alternateRowBg: `var(--table-row-alt-bg, ${tableDefaults.rowAltBg})`,
 };
-
-/**
- * Badge styles for usage indicators (Input/Output/InOut) - Windows .NET style
- * 
- * Override these CSS variables for custom badge colors:
- * 
- * ```css
- * :root {
- *   --badge-input-bg: #dff0d8;
- *   --badge-input-text: #3c763d;
- *   --badge-input-border: #b2dba1;
- *   --badge-output-bg: #f2dede;
- *   --badge-output-text: #a94442;
- *   --badge-output-border: #dca7a7;
- *   --badge-inout-bg: #d9edf7;
- *   --badge-inout-text: #31708f;
- *   --badge-inout-border: #9acfea;
- * }
- * ```
- */
-export const badgeStyles = {
-  base: {
-    padding: '1px 6px',
-    borderRadius: '2px',
-    fontSize: '11px',
-    fontWeight: 500,
-    fontFamily: `var(--lv-font-family, ${uiDefaults.fontFamily})`,
-    border: '1px solid',
-  } satisfies React.CSSProperties,
-
-  input: {
-    backgroundColor: `var(--badge-input-bg, ${badgeDefaults.inputBg})`,
-    color: `var(--badge-input-text, ${badgeDefaults.inputText})`,
-    borderColor: `var(--badge-input-border, ${badgeDefaults.inputBorder})`,
-  } satisfies React.CSSProperties,
-
-  output: {
-    backgroundColor: `var(--badge-output-bg, ${badgeDefaults.outputBg})`,
-    color: `var(--badge-output-text, ${badgeDefaults.outputText})`,
-    borderColor: `var(--badge-output-border, ${badgeDefaults.outputBorder})`,
-  } satisfies React.CSSProperties,
-
-  inout: {
-    backgroundColor: `var(--badge-inout-bg, ${badgeDefaults.inoutBg})`,
-    color: `var(--badge-inout-text, ${badgeDefaults.inoutText})`,
-    borderColor: `var(--badge-inout-border, ${badgeDefaults.inoutBorder})`,
-  } satisfies React.CSSProperties,
-};
-
-/**
- * Get badge style for a usage type
- */
-export function getUsageBadgeStyle(usage: string): React.CSSProperties {
-  const usageLower = usage.toLowerCase();
-  let colorStyle: React.CSSProperties;
-
-  if (usageLower === 'input') {
-    colorStyle = badgeStyles.input;
-  } else if (usageLower === 'output') {
-    colorStyle = badgeStyles.output;
-  } else {
-    colorStyle = badgeStyles.inout;
-  }
-
-  return { ...badgeStyles.base, ...colorStyle };
-}
 
 /**
  * Combine multiple style objects

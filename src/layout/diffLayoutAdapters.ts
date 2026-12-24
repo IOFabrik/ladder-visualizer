@@ -536,13 +536,6 @@ function buildInlineDiffCommentLayout(
   };
 }
 
-export function calculateInlineDiffRungContentWidth(
-  model: InlineDiffRungModel,
-  instructionContext?: InstructionContext,
-): number {
-  return measureInlineDiffRung(model, instructionContext).contentWidth;
-}
-
 export function calculateInlineDiffRungMinWidth(
   model: InlineDiffRungModel,
   instructionContext?: InstructionContext,

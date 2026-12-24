@@ -23,7 +23,7 @@ const ST_KEYWORDS = new Set([
   'FUNCTION', 'END_FUNCTION',
   'FUNCTION_BLOCK', 'END_FUNCTION_BLOCK',
   // Types
-  'TYPE', 'END_TYPE', 'STRUCT', 'END_STRUCT', 'ARRAY', 'OF', 'STRING',
+  'TYPE', 'END_TYPE', 'STRUCT', 'END_STRUCT', 'ARRAY', 'STRING',
   // Boolean operators
   'AND', 'OR', 'XOR', 'NOT', 'MOD',
   // Other
@@ -37,7 +37,7 @@ const ST_TYPES = new Set([
   'USINT', 'UINT', 'UDINT', 'ULINT',
   'REAL', 'LREAL',
   'TIME', 'DATE', 'TIME_OF_DAY', 'TOD', 'DATE_AND_TIME', 'DT',
-  'STRING', 'WSTRING', 'CHAR', 'WCHAR',
+  'WSTRING', 'CHAR', 'WCHAR',
 ]);
 
 // Common PLC function names (Rockwell/Allen-Bradley)
@@ -48,7 +48,7 @@ const ST_FUNCTIONS = new Set([
   // Comparison
   'EQU', 'NEQ', 'GRT', 'GEQ', 'LES', 'LEQ', 'CMP',
   // Bit operations
-  'AND', 'OR', 'XOR', 'NOT', 'BTD', 'BTDT',
+  'BTD', 'BTDT',
   // Timers/Counters
   'TON', 'TOF', 'RTO', 'CTU', 'CTD', 'CTUD', 'RES',
   // Move/Copy
@@ -66,7 +66,7 @@ const ST_FUNCTIONS = new Set([
   // I/O
   'MSG', 'GSV', 'SSV', 'IOT',
   // Type conversion
-  'TRUNC', 'FRD', 'TOD', 'DEG', 'RAD',
+  'TRUNC', 'FRD', 'DEG', 'RAD',
 ]);
 
 // ============================================================================
@@ -155,10 +155,6 @@ function highlightLine(line: string, initialBlockEnd?: '*)' | '*/'): Highlighted
     // Number (including hex, binary, time literals)
     if (/[0-9]/.test(line[i]) || (line[i] === '#' && i + 1 < line.length)) {
       let num = '';
-      // Handle time literals like T#5s, PT#100ms
-      if (line[i] === '#' || (i > 0 && /[A-Z]/.test(line[i - 1]))) {
-        // Already captured the prefix
-      }
       // Check for hex (16#), binary (2#), etc.
       while (i < line.length && /[0-9A-Fa-f#_.]/.test(line[i])) {
         num += line[i];

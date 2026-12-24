@@ -2,199 +2,33 @@
 // Normalized Types (vendor-agnostic representation)
 // ============================================================================
 
-export type {
-  NormalizedController,
-  NormalizedControllerProperties,
-  NormalizedProgramProperties,
-  NormalizedAOIProperties,
-  PlcDocument,
-  PlcEncodedData,
-  PlcResource,
-  PlcResourceRole,
-  PlcExportTarget,
-  PlcVendorFragment,
-  PlcSourceMapping,
-  PlcSourceElement,
-  PlcSourceQuery,
-  PlcSourceOrigin,
-  PlcSourceLookup,
-  ParsedXmlValue,
-  NormalizedProgram,
-  NormalizedProgramParameter,
-  NormalizedProgramLocalTag,
-  ProgramParameterUsage,
-  NormalizedProgramType,
-  NormalizedProgramInitialState,
-  NormalizedProgramNotImplementedAction,
-  NormalizedProgramLossOfCommunicationCommand,
-  NormalizedProgramExternalRequestAction,
-  NormalizedRoutine,
-  NormalizedRoutineSource,
-  NormalizedRung,
-  NormalizedTag,
-  NormalizedDataType,
-  NormalizedDataTypeMember,
-  DataTypeCategory,
-  DataTypeResolution,
-  NormalizedAOI,
-  NormalizedModule,
-  NormalizedTask,
-  PLCVendor,
-  SourceFormat,
-  NormalizedRoutineType,
-  NormalizedTagType,
-  TagScope,
-  ExternalAccess,
-  NormalizedLocalizedText,
-  NormalizedTagComment,
-  NormalizedTagForceData,
-  NormalizedAtomicTagValue,
-  NormalizedArrayElement,
-  NormalizedArrayTagValue,
-  NormalizedStructureTagValue,
-  NormalizedAlarmMessage,
-  NormalizedAlarmTagValue,
-  NormalizedConfigurationTagValue,
-  NormalizedDecoratedTagValue,
-  NormalizedTagData,
-  DataTypeClass,
-  AOIParameter,
-  AOILocalTag,
-  AOIParameterUsage,
-  AOIClass,
-  STLine,
-  NormalizedFBDOrientation,
-  NormalizedFBDMetadataSource,
-  NormalizedFBDMetadataValue,
-  NormalizedFBDPosition,
-  NormalizedFBDPlaceholderReason,
-  NormalizedFBDDiagnosticCode,
-  NormalizedFBDDiagnostic,
-  NormalizedFBDReference,
-  NormalizedFBDConnector,
-  NormalizedFBDBlockArray,
-  NormalizedFBDPort,
-  NormalizedFBDArrayRequirement,
-  NormalizedFBDBlock,
-  NormalizedFBDAOIBinding,
-  NormalizedFBDAOI,
-  NormalizedFBDFunction,
-  NormalizedFBDRoutineControl,
-  NormalizedFBDTextBox,
-  NormalizedFBDPlaceholder,
-  NormalizedFBDElement,
-  NormalizedFBDConnectionEndpoint,
-  NormalizedFBDConnection,
-  NormalizedFBDAttachment,
-  NormalizedFBDSheet,
-  NormalizedFBDBody,
-  // Module-related types
-  ModuleUsage,
-  ModuleCategory,
-  ModulePort,
-  ModuleConnection,
-  EKeyState,
-  PortType,
-  NormalizedTaskType,
-  NormalizedTaskClass,
-  NormalizedTaskEvent,
-  NormalizedTrend,
-  NormalizedTrendPen,
-  NormalizedTrendCaptureSizeType,
-  NormalizedTrendTriggerType,
-  NormalizedTrendTriggerTargetType,
-  NormalizedTrendSampleType,
-  NormalizedTrendLogicalOperation,
-  NormalizedTrendPenType,
-  NormalizedQuickWatchList,
-  NormalizedWatchTag,
-} from './normalized';
-
-// ============================================================================
-// Re-export with simpler aliases for convenience
-// ============================================================================
-
-export type {
-  NormalizedController as Controller,
-  NormalizedProgram as Program,
-  NormalizedRoutine as Routine,
-  NormalizedRung as Rung,
-  NormalizedTag as Tag,
-  NormalizedDataType as DataType,
-  NormalizedDataTypeMember as DataTypeMember,
-  NormalizedAOI as AOI,
-  NormalizedModule as Module,
-} from './normalized';
+export type * from './normalized';
 
 // ============================================================================
 // Instructions
 // ============================================================================
 
 export type {
-  Instruction,
-  InstructionMnemonic,
-  ContactInstruction,
-  CoilInstruction,
-  CompareInstruction,
-  MathInstruction,
-  TimerInstruction,
-  CounterInstruction,
-  BranchGroup,
-  RungElement,
-  ParsedRung,
-  RungSourceSpan,
-  RungParseDiagnostic,
-  RungParseDiagnosticCode,
-  RungToken,
+  Instruction, BranchGroup, RungElement, ParsedRung, RungSourceSpan, RungParseDiagnostic, RungToken,
   RungTokenKind,
 } from './instructions';
-export { getInstructionCategory, getInstructionDisplayName, getInstructionParameterLabels, isBranchGroup } from './instructions';
+export { isBranchGroup } from './instructions';
 
 // ============================================================================
 // Instruction Registry
 // ============================================================================
 
-export type {
-  InstructionCategory,
-  InstructionDefinition,
-  RegistrationOptions,
-  SymbolType,
-  AOIRegistrationInfo,
-  InstructionContext,
-} from './instruction-registry';
+export type { InstructionContext } from './instruction-registry';
 export {
-  InstructionRegistry,
-  globalInstructionRegistry,
-  getInstructionRegistry,
-  getRLLResolutionContext,
-  createInstructionRegistry,
-  createEmptyInstructionRegistry,
-  DEFAULT_INSTRUCTIONS,
-  CONTACT_INSTRUCTIONS,
-  COIL_INSTRUCTIONS,
-  COMPARE_INSTRUCTIONS,
-  MATH_INSTRUCTIONS,
-  TIMER_INSTRUCTIONS,
-  COUNTER_INSTRUCTIONS,
-  OTHER_INSTRUCTIONS,
-  // AOI registration utilities
-  registerAOI,
-  registerAOIs,
-  registerAOIsGlobally,
+  globalInstructionRegistry, createInstructionRegistry, createEmptyInstructionRegistry, registerAOI,
   clearAOIs,
-  isAOI,
 } from './instruction-registry';
 
 // ============================================================================
 // Theme Types
 // ============================================================================
 
-export type {
-  LadderDiagramTheme,
-  ContactThemeProps,
-  CoilThemeProps,
-  BoxThemeProps,
-} from './theme';
+export type { LadderDiagramTheme } from './theme';
 
 export {
   DEFAULT_THEME,

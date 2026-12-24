@@ -1,6 +1,5 @@
 import { useMemo, useCallback, useState, useRef, useEffect, createContext, useContext } from 'react';
-import type { 
-  BranchGroup, 
+import type {
   InstructionContext,
   NormalizedRung,
   NormalizedRoutine,
@@ -18,7 +17,6 @@ import {
   getInstructionBinding,
   calculateRungLayoutComplete,
   calculateRungLayouts,
-  positionBranch,
 } from '../../layout';
 import { ContactSymbol } from './ContactSymbol';
 import { CoilSymbol } from './CoilSymbol';
@@ -213,25 +211,6 @@ function ElementLayoutRenderer({ layout }: { layout: RungElementLayout }) {
   if (layout.type === 'instruction') {
     return <InstructionLayoutRenderer layout={layout} />;
   }
-  return <BranchLayoutRenderer layout={layout} />;
-}
-
-interface BranchRendererProps {
-  branch: BranchGroup;
-  x: number;
-  mainWireY: number;
-}
-
-/**
- * Renders a branch group (parallel paths) in ladder logic
- * Exported for use in custom implementations
- */
-export function BranchRenderer({ branch, x, mainWireY }: BranchRendererProps) {
-  const instructionContext = useLadderInstructionContext();
-  const layout = useMemo(
-    () => positionBranch(branch, x, mainWireY, instructionContext),
-    [branch, x, mainWireY, instructionContext],
-  );
   return <BranchLayoutRenderer layout={layout} />;
 }
 
@@ -899,5 +878,3 @@ export function VirtualizedLadderDiagram({
     </LadderInstructionContext.Provider>
   );
 }
-
-export default VirtualizedLadderDiagram;

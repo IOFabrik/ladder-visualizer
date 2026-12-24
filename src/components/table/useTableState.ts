@@ -34,7 +34,7 @@ export interface UseTableStateResult<T> {
 
 /**
  * Shared hook for table filtering and sorting logic.
- * Used by TagTable, AOILocalTagTable, and AOIParameterTable.
+ * Used by GenericTable.
  */
 export function useTableState<T>({
   data,

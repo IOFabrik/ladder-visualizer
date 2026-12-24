@@ -25,25 +25,26 @@ import type {
   AOILocalTag,
   NormalizedModule,
   NormalizedRoutineType,
+  PlcResource,
 } from '../types';
 
 // ============================================================================
-// Generic Change Wrapper
+// Change Kinds
 // ============================================================================
 
 /** The kind of change detected for an entity. */
 export type ChangeKind = 'added' | 'removed' | 'modified';
 
-/**
- * A generic change record wrapping an entity with its old/new values.
- * - added:    `oldValue` is undefined, `newValue` is present.
- * - removed:  `oldValue` is present, `newValue` is undefined.
- * - modified: Both `oldValue` and `newValue` are present.
- */
-export interface Change<T> {
-  kind: ChangeKind;
-  oldValue?: T;
-  newValue?: T;
+/** One changed preview file, as reported by the caller's version control. */
+export interface GitPreviewFileChange {
+  readonly path: string;
+  readonly oldPath?: string;
+  readonly status: 'added' | 'removed' | 'modified' | 'renamed' | 'copied';
+}
+export interface PreviewResourcePair {
+  readonly state: 'matched' | 'added' | 'removed' | 'unavailable';
+  readonly previous?: PlcResource;
+  readonly current?: PlcResource;
 }
 
 // ============================================================================

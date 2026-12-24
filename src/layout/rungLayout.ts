@@ -25,7 +25,6 @@ export const INSTRUCTION_GAP = 0;
 export const BRANCH_VERTICAL_GAP = 5;
 export const LINE_SPACING = 20;
 export const LABEL_OFFSET = 18;
-export const ADDRESS_LABEL_OFFSET = 12;
 export const RUNG_PADDING = 15;
 export const MIN_CONDITION_OPERATION_GAP = 40;
 export const SYMBOL_WIDTH = 30;

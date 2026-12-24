@@ -2,6 +2,7 @@ import { closeSync, openSync, readFileSync, readdirSync, readSync, statSync } fr
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as api from '../../src';
+import { compareProducerNames } from '../../src/parsers/exploded-preview/v2/shared/read-xml-collection';
 
 const root = 'RSLogix5000Content';
 const options = `${root}/export-options.yaml`;
@@ -293,6 +294,32 @@ describe('verified exploded preview Organizer index', () => {
     expect(reads.some(read => read.path.endsWith('.st'))).toBe(false);
   });
 
+  // Signs captured with .NET 10.0.12 StringComparer.OrdinalIgnoreCase, which the program that writes the folders uses.
+  it.each([
+    ['a', 'a.b', -1], ['a10', 'a2', -1], ['a', 'A', 0],
+    ['ß', 'ss', 1], ['ß', 'ẞ', -1], ['é', 'É', 0], ['é', 'e\u0301', 1],
+    ['σ', 'ς', 0], ['σ', 'Σ', 0], ['ı', 'I', 1], ['İ', 'I', 1], ['ſ', 'S', 1],
+    ['ﬁ', 'fi', 1], ['ﬃ', 'ffi', 1], ['\u212A', 'K', 1], ['\u2126', 'Ω', 1],
+    ['\u{10428}', '\u{10400}', 0], ['\u{104D8}', '\u{104B0}', 0],
+    ['\u{10400}', '\uFFFF', 1], ['\u{10400}', '\uE000', 1],
+    ['ᾀ', 'ᾈ', 0], ['ᾳ', 'ᾼ', 0], ['ῃ', 'ῌ', 0], ['ῳ', 'ῼ', 0],
+    ['\uA7CF', '\uA7CE', 1], ['\u{16EBB}', '\u{16EA0}', 1],
+  ])('compares the names %s and %s as the producer does', (left, right, expected) => {
+    expect(Math.sign(compareProducerNames(left, right))).toBe(expected);
+  });
+
+  it.each([['É', 'é', true], ['ß', 'ss', false], ['ı', 'I', false]])(
+    'pairs routine %s with the text file %s.st: %s', async (name, file, paired) => {
+      const path = `${root}/Programs/P/Routines/${file}.st`;
+      const { source } = recordingSource({
+        [`${root}/Programs/P/P.xml`]: '<Program Name="P"/>',
+        [`${root}/Programs/P/Routines/Physical.xml`]: `<Routine Name="${name}" Type="ST"><STContent/></Routine>`, [path]: 'Count := 1;',
+      });
+      const index = await api.indexExplodedPreview(source);
+      expect(index.programs[0].routines[0].structuredTextPath).toBe(paired ? path : undefined);
+      expect(index.diagnostics.map(issue => issue.code)).toEqual(paired ? [] : ['MISSING_PREVIEW_ST_ROUTINE']);
+    });
+
   it('diagnoses duplicate semantic ST owners and duplicate edit variants', async () => {
     const owner = `${root}/Programs/P`;
     const ambiguous = `${owner}/Routines/Duplicate.Original.st`;
@@ -398,19 +425,12 @@ describe('verified exploded preview Organizer index', () => {
 });
 
 const samplesRoot = process.env.AB_SAMPLES_ROOT;
-describe.runIf(!!samplesRoot)('pinned AB-samples Organizer parity', () => {
+describe.runIf(!!samplesRoot)('project tree of real previews', () => {
   for (const sample of ['Add_On_Instructions_Samples', 'SOE_Module_FIFOExtract', 'PLC5_status', 'Smart_Belt']) {
-    it(`matches the eager verified tree for ${sample}`, async () => {
-      const directory = join(samplesRoot!, 'ACD files', 'v34', `${sample}.preview`);
-      const source = fixtureSource(directory);
-      const index = await api.indexExplodedPreview(source);
-      const eager = await api.openExplodedPreview({
-        entries: source.entries,
-        readBytes: path => source.readBytes(path, { offset: 0, length: source.entries.find(entry => entry.path === path)!.sizeBytes }),
-      });
-      expect(eager.parseResult.success, JSON.stringify(eager.diagnostics)).toBe(true);
+    it(`lists the tasks, programs, AOIs and routines of ${sample} as its L5X file does`, async () => {
+      const index = await api.indexExplodedPreview(fixtureSource(join(samplesRoot!, 'ACD files', 'v34', `${sample}.preview`)));
       expect(index.diagnostics).toEqual([]);
-      const resources = eager.parseResult.data!.resources;
+      const { resources } = api.parseDocumentString(readFileSync(join(samplesRoot!, `${sample}.L5X`), 'utf8')).data!;
       const controller = resources.find(resource => resource.kind === 'controller')!;
       expect(index.tasks.map(task => [task.name, task.scheduledPrograms]).sort()).toEqual(
         controller.data.tasks.map(task => [task.name, task.scheduledProgramNames]).sort(),

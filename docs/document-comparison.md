@@ -65,8 +65,7 @@ try {
 Each revision input is `present` with a `VerifiedExplodedPreviewSource`, proven
 `absent`, or `unavailable` with diagnostics. The verification contract is the
 same as [selected preview browsing](selected-preview-browsing.md). This API does
-not authenticate manifests, invoke the SDK, or call `openExplodedPreview` as a
-preparation step.
+not authenticate manifests or invoke the SDK.
 
 Preparation indexes both revisions and resolves every supplied Git file subject
 with the declarations, type definitions, and routine context required for that
@@ -157,91 +156,9 @@ must also obey byte, depth, time, cancellation, and work limits. Full-source
 validation is independent of semantic node accounting. A readable prefix cannot
 prove that the unretained suffix is valid XML.
 
-The named `inspectVerifiedPreviewPair` export in
-[the public example](../examples/exploded-preview.ts) accepts verified sources
-directly and resolves one prepared subject. Its standalone folder command uses
-the separate complete-preview API below.
-
-<a id="exploded-preview-revisions"></a>
-
-## Complete preview comparisons
-
-Use `openExplodedPreview` to capture each complete preview directory, then pass
-explicit file records to the synchronous comparator:
-
-```ts
-import { openExplodedPreview, compareExplodedPreviews } from 'ladder-visualizer';
-
-const previous = await openExplodedPreview(previousSource);
-const current = await openExplodedPreview(currentSource);
-const comparison = compareExplodedPreviews(previous, current, [
-  { path: 'RSLogix5000Content/Programs/Main/Routines/Logic.xml', status: 'modified' },
-  { path: 'RSLogix5000Content/Programs/Main/Routines/Current.st',
-    oldPath: 'RSLogix5000Content/Programs/Main/Routines/Previous.st', status: 'renamed' },
-]);
-
-for (const subject of comparison.subjects) {
-  const changes = subject.typed?.programs;
-  const previousOriginal = subject.previous.evidence;
-  const currentOriginal = subject.current.evidence;
-}
-```
-
-The app supplies Git records. The [executable folder example](../examples/exploded-preview.ts)
-and [README command](../README.md#run-the-folder-example) instead use public
-`diffPreviewFiles` byte observations as illustrative folder subjects. Those
-observations do not establish Git history. Both use package-root functions and
-public types.
-
-`previous` and `current` retain the complete opened snapshots. Comparison does
-not reread or reparse them. Each subject retains its original file record and
-both physical paths, original byte evidence, owners, typed records, coverage,
-and affected routine wrappers. Only explicit file records create subjects;
-changes elsewhere in the full contexts cannot add files. A rename record
-preserves both paths without proving that logical declarations are counterparts.
-
-`subject.source.fidelity` is `bytes`, in contrast to the L5X wrapper's
-`decoded-text`. `subject.state` distinguishes supported changes, source-only
-changes, unchanged input, and unavailable comparison. Formatting, BOM, line
-endings, or protected-payload changes can remain source-only. Missing or
-unreadable evidence remains unavailable; it does not establish deletion.
-`subject.correspondence` retains the uncertain old/current objects and owner even
-when typed comparison is unavailable. Missing nested names still have physical
-source ownership. They require Raw instead of becoming an unchanged declaration
-or a proven addition or removal.
-`metadataFiles` contains only supplied `manifest.json` and `.gitattributes`
-records. Other requested files, including `export-options.yaml`, remain subjects.
-
-`subject.routines` retains each original RoutineDiff and its program/AOI owner
-and routine wrappers. Resolve a previous resource through
-`comparison.previous.resolveSource` and a current resource through
-`comparison.current.resolveSource`, then call that revision's `readRaw`.
-Whole-routine lookup identifies original XML; `stContent.N.text` identifies an
-actual ST sidecar line/edit variant. SFC `rawSource` uses originating-file UTF-16
-coordinates; RLL instruction ranges use `rung.raw` coordinates. Resource IDs and
-source paths locate content within one revision. They do not establish identity
-across revisions.
-
-Full contexts still supply declarations and dependencies for browsing and
-rendering. An AOI interface change can alter the rendered ports of an unchanged
-FBD caller; that does not create a caller subject or a direct caller edit. A
-formatting-only caller subject likewise excludes those inherited port changes.
-
-Inventory integrity, layout support, per-file availability, parse status, and
-comparison coverage are [separate results](l5x-compatibility.md#manifest-backed-exploded-preview-v2).
-A malformed or unavailable file preserves healthy scopes and readable captured
-originals. Missing owner or root context can affect dependent scopes, which
-retain explicit availability evidence. The demo's **Browse previous/current
-revision**, **Open original XML**, **Open original ST**, and **Return to
-comparison** use the captured revisions. Existing single-file L5X opening remains
-available. Protected or unsupported bodies retain Raw access and coverage limits.
-
-The authored DayOfWeek pair exposes its changed rung under `MainProgram` /
-`Test_DOW`; controller-description edits appear in `controllerInfo.changes`.
-Inspect those records and coverage to assess the change. Release evidence combines
-the [parser corpus gate](exploded-preview-corpus.md) and
-[comparison corpus gate](exploded-preview-corpus.md). Those gates do not certify
-project equivalence.
+`inspectVerifiedPreviewPair` in [the example](../examples/exploded-preview.ts)
+accepts two verified sources and resolves one changed file. The example also
+[runs from the command line](../README.md#run-the-folder-example) on two folders.
 
 ## Matching and inspectable details
 
@@ -272,116 +189,15 @@ Comparison models contain no totals or count-only summaries. Inspect actual
 records and coverage to distinguish changed, unchanged, source-only and unavailable
 results. Controller metadata changes remain in `controllerInfo.changes`.
 
-<a id="approved-comparison-design-pending-implementation"></a>
-
-## Application adapter contracts
-
-The bounded API above and the complete-preview API have separate loading
-contracts. An application selects the appropriate API explicitly. Bounded
-comparison does not fall back to complete-project normalization when a selected
-detail fails. The [selected-browsing API reference](selected-preview-browsing.md)
-documents the source callbacks reused by bounded comparison.
-
-### Complete context and file scope
-
-An ACD source capture includes its complete preview directory, with declarations,
-dependencies, routine descriptors, and ST sidecars. Complete captured bytes do
-not require complete normalized models. Bounded comparison uses metadata indexes
-and selected dependency closures. A detached preview XML file or ST sidecar is
-not a standalone L5X project.
-
-Git records determine the files in an ACD comparison and retain each side's
-physical path. The library resolves their logical owners within the full
-contexts. Full-context differences must not add unchanged files to that list.
-Formatting, BOM, metadata, or protected-payload changes can remain source-only
-changes. A Git file change does not prove a typed entity change.
-
-The app excludes only the manifest and `.gitattributes` files from the bundled
-preview and opens their text diffs separately. The current `metadataFiles`
-classification does not justify dropping other requested files, including
-`export-options.yaml`, from that comparison.
-
-Direct source edits and dependency-derived rendering changes remain distinct.
-For example, changing an AOI parameter from Input to Output can change the
-normalized ports of an unchanged FBD routine. That routine does not become a
-changed file. If its XML also has a whitespace edit, owner filtering alone still
-cannot attribute the derived port changes to a direct routine edit.
-
-### Availability and correspondence
-
-Comparison isolates unavailable files or scopes while retaining healthy
-Pretty views, original bytes, navigation evidence, and source origins. Dependent
-views explain missing definitions or context. Root or owner failures can affect
-multiple dependent files, so fallback boundaries must follow actual dependencies.
-Unreadable, unsupported, protected, or missing context never becomes an empty
-implementation or a fabricated addition or removal.
-
-An unavailable historical preview produces a notice and original-source access
-where possible. Historical comparison offers no generation action. Unknown or
-protected representations retain Raw inspection and an explanation of the limit.
-
-Only established unique counterparts are paired. Ambiguous entries remain
-separate and reachable. Git rename evidence preserves old and new file paths;
-it does not prove a semantic rename. Meaningful order changes, including task
-schedules, UDT members, and AOI interfaces, require explicit comparison evidence.
-Export renumbering alone must not cause cascading edits.
-
-Routine edit variants require reliable identities. Base, named, present-empty,
-and absent variants remain distinct. A representation without a reliable
-comparison stays Raw instead of combining competing bodies into one routine.
-
-### Details, shared rendering, and ownership
-
-Comparison totals, count badges and count-only summaries are removed. Parser
-fixture inventory counts remain separate test evidence. Domain numbers, such as
-line numbers, array dimensions and module slots, remain visible.
+## Structured Text comparison
 
 `StructuredTextComparison` uses the full-file viewer's syntax highlighting and the
-existing sequence alignment. Pass `previous` and `current` arrays of `STLine` from
-the selected reliable routine body. Each revision is highlighted in source order
+existing sequence alignment. Pass the `stContent` lines of the previous and
+current routine from a reliable body. Each revision is highlighted in source order
 before alignment, so multiline comments cannot inherit state from the other side.
 Original line numbers, blank lines and trailing newlines remain inspectable.
 An empty array is captured empty content; an omitted array means a proven absent
 body. Callers keep protected, unsupported or uncertain bodies in Raw.
-
-The indexed revisions retain the canonical module hierarchy, including exported
-parent, port, bus, and slot context and unresolved relationships. Selected
-attribute paths remain local to their projections, rather than claiming a
-complete original-file occurrence index.
-
-The app owns Git records, revision pairing, complete source captures, session
-lifetime, navigation, tabs, and native actions. Bounded range and projection
-callbacks read only those captures. Full-file browsing retains its
-selected-content delivery contract. The library
-owns Rockwell parsing, availability, correspondence, direct-source comparison,
-provenance, and reusable rendering. The internal bench exercises those contracts.
-Additional vendors can supply their own models without a universal PLC model.
-
-### Required qualification
-
-Qualification uses independently established source expectations and relevant
-regressions. Library fixture results, application integration, and native
-execution remain separate evidence.
-
-Qualification requires compatible real cases from both
-[AB-samples](https://github.com/IOFabrik/AB-samples) and
-[proj_1-studio5000](https://github.com/nikteworks/proj_1-studio5000), selected after
-inspection of their contents and export versions. Candidate cases include AB
-ST, AOI, module, and equipment-phase previews; the CF_Read_Write description pair;
-TemperatureControl contact, duplicate-JSR, and FBD changes; and Delta
-coordinate-system tag data. Expected results must come from independent source
-inspection or a suitable native oracle, never from the comparator under test.
-Controlled copies must be labeled separately from unmodified real projects.
-
-Evidence must record full source commits, the installed library revision,
-export and controller versions, input hashes, and expected and observed results.
-Private corpus payloads must stay out of public fixtures and public reports. App
-qualification must use the installed public package, including its exports,
-types, and styles, without source aliases or local-library symlinks.
-Authored fixture results, component and browser checks, native exporter results,
-Windows desktop acceptance, and SDK acceptance remain separate evidence.
-The existing corpus gates and examples establish only their recorded library
-contracts. They do not establish the remaining application, desktop, or SDK criteria.
 
 ## Export evidence and remaining acceptance work
 

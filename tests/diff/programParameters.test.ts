@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { diffControllers, diffDocuments, parseString } from '../../src';
+import { diffControllers, diffDocuments } from '../../src';
 import type {
   NormalizedController, NormalizedProgram, NormalizedProgramParameter, NormalizedTask,
 } from '../../src';
+import { parseController } from '../parse-controller';
 
 const parameter = (name: string, overrides: Partial<NormalizedProgramParameter> = {}): NormalizedProgramParameter => ({
   name, dataType: 'DINT', usage: 'Input', scope: 'Program', programName: 'Main', comments: [],
@@ -140,7 +141,7 @@ describe('program parameter comparison', () => {
   it.each(['33', '34', '35'])('compares v%s schema-probe parameter defaults through the public parser', (version) => {
     // These probes test existing normalization, not Studio export provenance.
     const source = readFileSync(new URL(`../fixtures/l5x/program-parameters-v${version}.L5X`, import.meta.url), 'utf8');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result.data).toBeDefined();
     const value = result.data!.programs[0].parameters[0];
     const renamed = structuredClone(result.data!);
@@ -232,7 +233,7 @@ describe('program properties and task assignment ownership', () => {
     const oldNames = side === 'previous' ? ['P', 'p'] : ['P'];
     const newNames = side === 'current' ? ['P', 'p'] : ['P'];
     const beforeSource = document('A', oldNames, []), afterSource = document('B', [], newNames);
-    const before = parseString(beforeSource, 'l5x'), after = parseString(afterSource, 'l5x');
+    const before = parseController(beforeSource), after = parseController(afterSource);
     expect(before.success).toBe(true);
     expect(after.success).toBe(true);
     expect(before.data?.programs[0].executingTaskName).toBe('A');
@@ -273,7 +274,7 @@ describe('program properties and task assignment ownership', () => {
         return `<RSLogix5000Content SoftwareRevision="34.01" TargetName="C" TargetType="Controller"><Controller Name="C"><Programs><Program Name="P" ExecutingTaskName="${assignment}"><Tags/><Routines/></Program>${extraProgram}</Programs><Tasks><Task Name="A" Type="CONTINUOUS"><ScheduledPrograms>${assignment === 'A' ? schedule : ''}</ScheduledPrograms></Task><Task Name="B" Type="CONTINUOUS"><ScheduledPrograms>${assignment === 'B' ? schedule : ''}</ScheduledPrograms></Task>${extraTask}</Tasks></Controller></RSLogix5000Content>`;
       };
       const previous = document('A', side === 'previous'), current = document('B', side === 'current');
-      const before = parseString(previous, 'l5x'), after = parseString(current, 'l5x');
+      const before = parseController(previous), after = parseController(current);
       expect(before.success).toBe(true);
       expect(after.success).toBe(true);
       const snapshots = structuredClone([before.data, after.data]);

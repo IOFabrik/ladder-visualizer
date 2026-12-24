@@ -1,9 +1,0 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Fixture" TargetType="Controller">
-  <Controller Name="Fixture">
-    <Modules>
-      <Module Name="Child" ParentModule="Root Part" />
-      <Module Name="Root&#xA;Part" ParentModule="Root&#xA;Part" />
-    </Modules>
-  </Controller>
-</RSLogix5000Content>

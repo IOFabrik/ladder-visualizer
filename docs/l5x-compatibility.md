@@ -12,10 +12,6 @@ This policy leaves parser behavior unchanged: version metadata does not gate par
 
 XML rejection, resource guards, source preservation, and unsupported-content diagnostics remain in place. Runtime validation checks XML and basic L5X structure; XSD checks support fixture QA. Manual XML authoring or repair, Studio import certification, and online PLC operation are outside this offline export scope. Configuration and snapshot values in an export remain in scope as exported data.
 
-The [approved comparison design](document-comparison.md#approved-comparison-design-pending-implementation)
-is pending implementation. Its eager file scope, availability, and detail requirements
-do not change the current profiles, API behavior, or evidence recorded below.
-
 ## Test evidence
 
 The profiles below describe named constructs and export shapes. They are not a percentage derived from the number of entities that happened to survive normalization.
@@ -40,59 +36,30 @@ describes dynamic attributes, exact-text comparison, navigation and coverage lim
 
 “Supported” applies only to the declared fixture shapes and versions. “Partial” means useful content is returned but at least one declared construct is preserved without full normalization, recovered, or rejected. “Unsupported” means the profile must not be advertised as a successful parse contract.
 
-## Manifest-backed exploded preview v2
+## Exploded preview v2
 
-`openExplodedPreview` supports the pinned producer's manifest schema 2 XML
-layout as a separate physical input profile. It assembles controller families,
-program/AOI owners, routines and sidecars before using the shared L5X normalizer.
-The opened revision has `format: 'exploded-preview'`; its structured document
-retains `source.format: 'l5x'`. Existing L5X string/buffer APIs and parser plugins
-retain their contracts. This profile does not add Studio versions or fixtures to
-the standalone L5X matrix below.
+An exploded preview stores one ACD project as a folder of XML and Structured Text
+files. The library reads the layout with these values in `export-options.yaml`:
+`schema_version: 2`, `serialization_format: Xml`, `xml_attribute_per_line: false`,
+`omit_export_date: true`, and `unsafe_skip_dependency_check: false`. Another value
+makes the index unavailable. A file outside the known folders gets a diagnostic
+that names its path, and the rest of the project stays available. This profile
+does not add Studio versions or fixtures to the L5X matrix below.
 
-The supported `export-options.yaml` profile is `schema_version: 2`,
-`serialization_format: Xml`, `xml_attribute_per_line: false`,
-`omit_export_date: true`, and `unsafe_skip_dependency_check: false`.
-Other layouts/options and unrecognized physical routes report unavailable
-structured data with path-specific diagnostics. They are not guessed into a
-supported project. The [folder example](../examples/exploded-preview.ts) and
-[README run command](../README.md#run-the-folder-example) need no ACD.
+`indexExplodedPreview` lists the project, and the `loadExplodedPreview` functions
+read one selected item. See [selected preview browsing](selected-preview-browsing.md)
+and [bounded preview comparisons](document-comparison.md#bounded-preview-comparisons).
+The caller checks the manifest and keeps the original bytes. The
+[folder example](../README.md#run-the-folder-example) needs no ACD file.
 
-| Result | What it establishes |
-| --- | --- |
-| `integrity.status` (`valid` / `invalid`) | Observed files agree with the manifest's inventory, sizes, SHA-256 and configuration digest. This does not authenticate a publisher or pair the preview with an ACD. |
-| `layout.available` | Physical routes and serialization options have a supported reader. It is independent of inventory integrity. |
-| `parseResult.success` and `status` | A usable normalized document and its complete/partial/failed content status. Unsupported or protected content can keep a successful parse partial. |
-| `coverage` from comparison | Supported change details and explicit limits; `complete` remains false. It does not certify whole-project equivalence or Studio importability. |
+Each load has its own budget. By default it accepts 2,048 files, 10 MiB of source,
+100,000 XML elements and 64 levels of nesting. Each line of a Structured Text file
+counts as an element. A load that exceeds a limit returns a diagnostic, never an
+empty item.
 
-A failed revision retains each original that was captured successfully through
-`readRaw`; a healthy comparison side remains browsable. Cancellation or a limit
-can stop capture before all originals exist. Files, UTF-8 bytes and XML nodes
-share one operation budget across the revision, including generated ST lines and
-CDATA segments: defaults are 2,048 files including the manifest, 10 MiB of source,
-100,000 nodes and depth 64. Limits can be configured without treating an abort as
-an empty project.
-
-Assembly applies the producer’s XML load/save value rules to normalized fields,
-preserved subtrees and logical `sourceElements` headers. Character references are
-interpreted once and literal attribute whitespace is normalized. Physical origins
-and `readRaw` still identify the original files and spellings; captured
-`encodedData` payloads and wrapper attributes also remain physical evidence.
-Target selection uses logical `Name`, `EncodedType` and `Use` values.
-
-[ST origins](#structured-text-boundary) identify the physical sidecar's one-based
-line and exact edit variant; normalized line numbers restart at zero per body.
-Resolve `stContent.N.text` for that line, and the whole routine for its XML
-original. [SFC raw-source spans](#sfc-raw-source-boundary) identify the originating
-XML file and half-open UTF-16 offsets in that file's decoded text, including
-inline routines. RLL instruction `textSpan` is instead relative to `rung.raw`.
-Encoded bodies remain opaque; captured bytes and wrapper metadata are inspectable
-without inventing decoded implementations.
-
-The authorized evidence is the [64-project parser gate](exploded-preview-corpus.md)
-and [two-revision comparison gate](exploded-preview-corpus.md#two-revision-comparison-gate),
-with release results recorded in [parent issue #127](https://github.com/IOFabrik/ladder-visualizer/issues/127).
-Ordinary CI uses authored native references and needs no private corpus or SDK.
+A selected routine has the values that Studio's own tool writes to L5X. Character
+references are read once, and tabs and line breaks in an attribute become spaces.
+`sourceElements` keeps the spelling of the original file.
 
 ## Corpus matrix
 
@@ -121,7 +88,7 @@ Three additional `full-project-vXX` fixtures exercise the same semantic families
 
 Focused v33-v35 FBD fixtures, an AOI-owned FBD fixture, a complete FBD collection/cardinality fixture, and focused v35 SFC and protected-routine fixtures retain small loss-regression cases. Truncated v35 XML, mismatched v34 XML, and a v35 entity-declaration fixture cover malformed and adversarial handling.
 
-Public parser results expose both the legacy `success` boolean and a `status` of `complete`, `partial`, or `failed`. Built-in parsers and result helpers always provide `status`. The field remains optional on the `PLCParser` implementation contract so custom parsers compiled against the earlier boolean-only result remain source-compatible; registry and document orchestration fill a missing status deterministically.
+Parse results have a `success` boolean and a `status` of `complete`, `partial`, or `failed`.
 
 The v33-v35 matrix now covers `EncodedData` routine targets, encoded AOI targets, and mixed documents. The v35 AOI fixture is a sanitized, schema-valid derivative of the public Studio 5000 v35.00 export [`Par_Cast_AOI.L5X` at `b27a0e7`](https://github.com/JeremyMedders/LogixLibraries/blob/b27a0e7fdf99f644d3d32fb84d45810db469a8f7/src/Parameter/Par_Cast_AOI.L5X). Its wrapper attributes and placement follow that export; payload, names, and children were reduced to synthetic content. The public document parser also recognizes the original export and selects its encoded AOI target. The original export includes fields that the pinned v35 XSD rejects, so the derivative is the schema fixture, while the original is shape evidence. The v33-v34 encoded AOI cases and all encoded routine cases are schema-backed synthetic boundaries, not claims of observed exports for those versions.
 
@@ -149,7 +116,7 @@ Controller name, description, project serial, project dates, processor type, and
 
 ## Target-aware document API
 
-`parseDocumentString`, `parseDocumentBuffer`, `parseDocumentFile`, and `L5XParser.parseDocument` return a `PlcDocument`. Ordinary members of all eight target families appear in `resources`, including context and reference dependencies. Each discriminated resource has a `kind`, typed `data`, a `role`, a one-based XML `sourcePath` used as its document-local `id`, and an `ownerId` where applicable. `targetIds` identifies only the declared export family; it can point to a resource or an opaque encoded item. Owned descendants inherit target roles unless explicitly overridden. IDs are not stable across exports.
+`parseDocumentString` returns a `PlcDocument`. Ordinary members of all eight target families appear in `resources`, including context and reference dependencies. Each discriminated resource has a `kind`, typed `data`, a `role`, a one-based XML `sourcePath` used as its document-local `id`, and an `ownerId` where applicable. `targetIds` identifies only the declared export family; it can point to a resource or an opaque encoded item. Owned descendants inherit target roles unless explicitly overridden. IDs are not stable across exports.
 
 `sourceElements` captures every XML element header in source order, with its own
 attribute map, source path and parent path. Names and XML-decoded string values
@@ -160,9 +127,9 @@ normalization diagnostics, source fragments and typed diff counts unchanged.
 It does not flatten child content or parse opaque payloads; see the
 [attribute inspection contract](configuration-attributes.md).
 
-Every `<EncodedData>` wrapper appears in XML order at `PlcDocument.encodedData`, independently of Routine, AOI, UDT, and Tag models. Each item retains its source path, containing path, wrapper attributes, and untrimmed direct text or CDATA payload. Its capabilities say the payload can be inspected while decoded visualization and semantic queries are unavailable. Encoded routine and AOI targets select the encoded item's path without making an empty normalized routine or AOI. `diffEncodedData` compares exact payload text for matched items; it does not infer decoded changes or Studio importability. The controller-shaped entry point remains partial for encoded content and does not expose the payload collection.
+Every `<EncodedData>` wrapper appears in XML order at `PlcDocument.encodedData`, independently of Routine, AOI, UDT, and Tag models. Each item retains its source path, containing path, wrapper attributes, and untrimmed direct text or CDATA payload. Its capabilities say the payload can be inspected while decoded visualization and semantic queries are unavailable. Encoded routine and AOI targets select the encoded item's path without making an empty normalized routine or AOI.
 
-Explicit resource `Use` takes precedence over the immediate collection's `Use`. Otherwise targets are selected by name, a unique eligible candidate, or an export without context. The parser checks declared target counts and reports `AMBIGUOUS_L5X_TARGET` instead of choosing between unresolved candidates. Missing targets produce `MISSING_L5X_TARGET` through document and controller-shaped APIs.
+Explicit resource `Use` takes precedence over the immediate collection's `Use`. Otherwise targets are selected by name, a unique eligible candidate, or an export without context. The parser checks declared target counts and reports `AMBIGUOUS_L5X_TARGET` instead of choosing between unresolved candidates. Missing targets produce `MISSING_L5X_TARGET`.
 
 `fragments` retains unmodeled elements, protected/encoded content, and source representations that extend or overlap existing normalized fields. Each fragment has a path, parsed subtree, and reason (`unmodeled`, `protected`, or `source-representation`). Attributes use `@_`; text and CDATA use `#text` and `#cdata`. `mappings` accounts for source leaves represented by typed fields. Tests require every parsed leaf to be mapped or preserved. This is parsed-subtree preservation, without a byte-perfect XML or comment guarantee. Normalized decorated structures retain heterogeneous member declaration order. Opaque trend templates are retained as source representations.
 
@@ -179,14 +146,8 @@ attribute spelling/order, XML escapes, whitespace, and original line endings.
 `sourcePath` identifies the owning routine by one-based element occurrence;
 `startOffset` and `endOffset` are UTF-16 indexes into the decoded input, with an
 exclusive end. Slicing that input with those offsets yields `text` exactly.
-The XML-object-only `l5xToNormalized()` mapper cannot recover original source text.
 
-Exploded previews retain those spans in the originating XML file, including
-routines inline in controller, program, or AOI descriptors. Resolve the routine
-resource with `revision.resolveSource(routine.id)` to find that physical file.
-Its `rawSource.sourcePath` and UTF-16 offsets refer to that file's decoded text;
-the resource ID and resource source path still identify its assembled owner.
-`revision.readRaw(filePath)` separately retains the exact original UTF-8 bytes.
+Selected preview routines do not include SFC. Open the original routine file instead.
 
 The `sfc-raw-v33`, `sfc-raw-v34`, and `sfc-raw-v35` fixtures validate against the
 pinned matching schemas. They cover empty/single/repeated bodies, repeated actions,
@@ -233,37 +194,23 @@ establish that the source entities were actually added or removed. Parser diagno
 are not treated as source edits. The API compares normalized content only and does
 not establish whole-document equivalence or compare preserved XML fragments.
 
-`FBDDiffDiagram` draws unchanged overlay content once in normal theme colors. For
-stationary blocks, only changed fields show older red/newer green values; moved
-blocks are colored in full at each version's source position. Added/deleted elements
-and changed wire routes are green/red. Small stroke offsets keep coincident changed
-geometry visible. Label placement may move text to avoid collisions and draw a
-leader to its original anchor; source geometry and semantic results are unchanged.
-Unchanged metadata appears once; changed metadata shows both colored values.
-Side-by-side views retain full version colors. Ambiguous sheet numbers force
-separate-version rendering. Layout failures, unplaceable elements and unresolved
-connections remain explicit diagnostics. The viewer offers side-by-side mode and
-native pan/zoom, and uses the existing light/dark diff theme colors. No change list,
-live state or composed-document validation is involved.
-
 The comparison tests use the existing sanitized v35 level-control export fixture
-and controlled normalized deltas. These tests exercise comparisons and rendering;
+and controlled normalized deltas. These tests exercise comparisons;
 they do not expand the parser's export compatibility claims or conformance counts.
 
 ### Structured Text boundary
 
 Program-owned and AOI-owned `Type="ST"` routines normalize their ordered `STContent/Line` collections across v33-v35. Each `STLine` retains its declared numeric line number and exact body whether Rockwell encoded it as CDATA or ordinary XML text; an absent line collection normalizes to an empty array. This is source preservation for viewing and diffing, not an ST grammar, symbol model, or execution engine. The real v17 `Equipment_Phase_Sequencer.L5X` export from AB-samples is exercised as a regression input, but does not expand the XSD conformance matrix beyond v33-v35.
 
-Manifest-backed v2 previews restore `.st` sidecars within their program or AOI
+Exploded previews restore `.st` sidecars within their program or AOI
 owner, using the routine's XML name and exact `OnlineEditType` variant. Numbers
 restart at zero per body. CRLF and LF split lines without trimming spaces or
 dropping blank/trailing lines; zero bytes produce one empty line. A UTF-8 BOM is
 encoding metadata. A lone CR remains within its physical line but normalizes to
 LF in the reconstructed XML text, matching the pinned producer; original bytes
 remain available. Literal XML-looking text and adjacent CDATA segments retain a
-single string value. Source lookups report actual sidecar lines and variants,
-with regenerated numbers distinguished from original text. Generated lines share
-the operation's aggregate XML node budget and are counted before allocation,
+single string value. Generated lines share the load's XML element budget and
+are counted before allocation,
 including extra CDATA sections required by literal `]]>` text.
 
 ### Program parameters and state
@@ -274,7 +221,7 @@ The pinned v33, v34, and v35 schemas use the same `ProgramType` and `AOIParamete
 
 ### Program LocalTags
 
-Program locals remain separate from ordinary tags, parameters, and AOI locals. Each normalized local carries its owning program, source order, optional dimensions and metadata, comments, and all declared `NormalizedTagData` defaults in source order. A supported scalar default also has a convenience `defaultValue`. Missing and empty collections normalize to `[]`. `TagResolver.getProgramTagCandidates` returns same-name ordinary and local declarations together without choosing one. FBD Block operand resolution treats them as one program scope; duplicate names in that scope are ambiguous, and Controller tags remain in the outer scope. The v33–v35 schema-backed fixtures cover declared locals and repeated defaults; focused v17 and v32 parser inputs exercise the older compatibility range without claiming matching XSD validation. See the [slice contract](l5x-program-local-tags-slice.md).
+Program locals remain separate from ordinary tags, parameters, and AOI locals. Each normalized local carries its owning program, source order, optional dimensions and metadata, comments, and all declared `NormalizedTagData` defaults in source order. A supported scalar default also has a convenience `defaultValue`. Missing and empty collections normalize to `[]`. FBD Block operand resolution treats them as one program scope; duplicate names in that scope are ambiguous, and Controller tags remain in the outer scope. The v33–v35 schema-backed fixtures cover declared locals and repeated defaults; focused v17 and v32 parser inputs exercise the older compatibility range without claiming matching XSD validation. See the [slice contract](l5x-program-local-tags-slice.md).
 
 ### Program hierarchy and Equipment Phases
 
@@ -283,8 +230,6 @@ Programs retain schema-declared `UId` and `ParentUId` values as exact strings, p
 Equipment Phase programs remain distinguishable through `programType: "EquipmentPhase"`. Their existing state and command attributes are joined by safe-integer `equipmentId` and the exact, opaque `recipePhaseNames` string. `RecipePhaseNames` is not split into inferred relationships because the supported XSDs define only an unconstrained string. An out-of-range `EquipmentId` is preserved in document fragments and reported with `UNSUPPORTED_L5X_PROGRAM_NUMERIC_VALUE`.
 
 The v33, v34, and v35 schemas do not declare an EquipmentSequence entity. The sanitized AB-Samples regression represents sequencing as an SFC whose embedded Structured Text invokes `PCMD` against Equipment Phase programs. The parser therefore does not invent a canonical sequence model: it preserves the `SFCContent` fragment and emits `UNSUPPORTED_L5X_EQUIPMENT_SEQUENCE` at that source path. SFC body normalization remains outside this profile.
-
-The document capability is optional on `PLCParser`; existing custom parsers remain compatible. JSON parsing continues through the existing APIs. Calling a document API with a parser lacking that capability returns `UNSUPPORTED_FORMAT`.
 
 ## Count rules
 

@@ -10,11 +10,9 @@ export type {
   InlineTextChange,
 } from './types';
 
-export { classifyInstructionChange, getInstructionRenderMetadata } from './classifyInstructionChange';
-export type { InstructionChangeClassification } from './classifyInstructionChange';
+export { classifyInstructionChange } from './classifyInstructionChange';
 
 export { matchRungElements } from './matchRungElements';
-export type { InlineDiffElementMatch, InlineDiffElementMatchKind } from './matchRungElements';
 
 export { buildInlineDiffModel } from './buildInlineDiffModel';
 export type { BuildInlineDiffModelInput } from './buildInlineDiffModel';

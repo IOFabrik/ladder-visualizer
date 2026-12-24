@@ -1,4 +1,4 @@
-import { FBD_FONT_FAMILY, fbdNodeBackground } from './elements';
+import { FBD_FONT_FAMILY } from './elements';
 import {
   useEffect,
   useId,
@@ -423,12 +423,10 @@ export function FBDDiagram({
         '--fbd-background': theme.bgPrimary,
         '--fbd-border': theme.boxBorderColor,
         '--fbd-border-subtle': theme.borderColor,
-        '--fbd-node-background': fbdNodeBackground(theme),
         '--fbd-surface': theme.rungNumberBg,
         '--fbd-text': theme.boxTextColor,
         '--fbd-muted': theme.addressColor,
         '--fbd-focus': theme.powerRailColor,
-        '--fbd-wire': theme.wireColor,
         ...style,
       } as CSSProperties}
       data-sheet-number={sheet.number.value}

@@ -93,15 +93,14 @@ const encodedXmlParser = new XMLParser({
 });
 
 /** Guard and decode one XML document or fragment without requiring an L5X root. */
-export function readXml(input: string | ArrayBuffer, options?: ParseOptions, onScanned?: (nodes: number) => void): ParseResult<DecodedXml> {
+export function readXml(content: string, options?: ParseOptions, onScanned?: (nodes: number) => void): ParseResult<DecodedXml> {
   const executionOptions = withParseDeadline(options);
   const limits = resolveResourceLimits(executionOptions);
   const executionError = checkParseExecution(executionOptions);
   if (executionError) return createFailureResult([executionError]);
-  if (exceedsSourceByteLimit(input, limits.maxSourceBytes)) {
+  if (exceedsSourceByteLimit(content, limits.maxSourceBytes)) {
     return createFailureResult([createSourceSizeError(limits.maxSourceBytes)]);
   }
-  const content = typeof input === 'string' ? input : new TextDecoder('utf-8').decode(input);
   const resourceError = inspectXmlResources(content, limits, executionOptions, onScanned);
   if (resourceError) return createFailureResult([resourceError]);
   const validationError = validateXML(content);
