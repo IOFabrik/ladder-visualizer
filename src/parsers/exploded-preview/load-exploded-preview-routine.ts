@@ -1,11 +1,11 @@
-import { createPredefinedDataTypes } from '../../data-types/predefined';
+import { createPredefinedDataType } from '../../data-types/predefined';
 import { createInstructionRegistry, getRLLResolutionContext, type InstructionContext } from '../../types/instruction-registry';
 import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
-import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
+import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
 import { readRootAttributes } from './v2/shared/read-root-attributes';
@@ -261,7 +261,6 @@ async function resolveReferences(
     }
   }
   const dataTypes = new Map<string, L5XDataType | undefined>();
-  let predefined: ReturnType<typeof createPredefinedDataTypes> | undefined;
   const unique = (values: readonly ExplodedPreviewDeclaration[]) => values.length === 1 ? values[0] : undefined;
   const lookup = (name: string, ownerPath: string | undefined, qualified = false) => {
     const matching = (declarations.get(nameKey(name)) ?? []).filter(item => item.kind !== 'dataType');
@@ -324,7 +323,7 @@ async function resolveReferences(
         const moduleTypes = moduleCatalog?.filter(item => nameKey(item.name) === nameKey(typeName)) ?? [];
         const moduleType = moduleTypes.length === 1 ? moduleTypes[0] : undefined;
         const definitions = candidates.length || moduleTypes.length > 1 || moduleType?.resolution === 'Conflict' ? [] : moduleType?.members
-          ?? (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
+          ?? createPredefinedDataType(typeName)?.members ?? [];
         const aoi = index.aois.filter(item => item.nameAvailable !== false && nameKey(item.name) === nameKey(typeName));
         const parameters = aoi.length === 1 ? completeAOIParameters(index, aoi[0]) ?? [] : [];
         const matching = [...definitions, ...parameters].filter(item => nameKey(item.name) === nameKey(member));
@@ -376,7 +375,7 @@ export async function loadExplodedPreviewRoutine(
   }
   const operation = createPreviewOperation(options);
   const bytesByPath = new Map<string, Uint8Array>();
-  const inventory = new Map<string, PreviewSourceEntry & { supplierPath: string }>();
+  let inventory: ReadonlyMap<string, PreviewFile> = new Map();
   const state: XmlAssemblyState = { diagnostics, files: new Map(), origins: new Map() };
   const snapshot = { operation, readRaw: (path: string) => bytesByPath.get(path) };
   const read = async (path: string) => {
@@ -405,10 +404,7 @@ export async function loadExplodedPreviewRoutine(
   let structuredText: string | undefined;
   let comparisonDocument: PlcDocument | undefined;
   try {
-    const entries = source.entries;
-    operation.checkFileCount(entries.length);
-    const indexed = indexPreviewEntries(entries, operation);
-    for (const entry of indexed.entries) inventory.set(entry.path, entry);
+    inventory = previewInventory(source.entries, operation).files;
     if (await read(sourcePath)) {
       const root = readXmlFile(snapshot, sourcePath, state);
       const grouped = root?.grouped as L5XRoutine | undefined;

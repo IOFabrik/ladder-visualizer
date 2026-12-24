@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { indexExplodedPreview } from '../../src';
-import { indexPreviewEntries } from '../../src/parsers/exploded-preview/inventory';
+import { previewInventory } from '../../src/parsers/exploded-preview/inventory';
 import { createPreviewOperation } from '../../src/parsers/exploded-preview/operation';
 
 function check(paths: string[], timeoutMs?: number) {
   const operation = createPreviewOperation({ timeoutMs });
-  try { return indexPreviewEntries(paths.map(path => ({ path, sizeBytes: 1 })), operation); }
+  try {
+    const { files, diagnostics } = previewInventory(paths.map(path => ({ path, sizeBytes: 1 })), operation);
+    return { entries: [...files.values()], diagnostics };
+  }
   finally { operation.dispose(); }
 }
 
@@ -23,7 +26,9 @@ describe('preview file paths', () => {
     const operation = createPreviewOperation();
     let accesses = 0;
     const entry = { get path() { return ++accesses === 1 ? 'safe.xml' : '../escape.xml'; }, sizeBytes: 1 };
-    expect(indexPreviewEntries([entry], operation).entries).toMatchObject([{ path: 'safe.xml', supplierPath: 'safe.xml' }]);
+    const entries = [entry];
+    expect([...previewInventory(entries, operation).files.values()]).toEqual([{ path: 'safe.xml', supplierPath: 'safe.xml', sizeBytes: 1 }]);
+    expect(previewInventory(entries, operation).files.has('safe.xml')).toBe(true);
     expect(accesses).toBe(1);
     operation.dispose();
   });

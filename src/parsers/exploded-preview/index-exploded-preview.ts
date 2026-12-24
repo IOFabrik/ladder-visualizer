@@ -1,8 +1,8 @@
-import { SaxesParser } from 'saxes';
+import { SaxesParser, type SaxesTagNS } from 'saxes';
 import type { NormalizedModule, NormalizedRoutineType } from '../../types';
 import { normalizeModule } from '../l5x/l5x-to-normalized';
 import type { L5XModule, L5XPort } from '../l5x/l5x-types';
-import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
+import { previewInventory, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
 import { classifyPath, optionsPath, readPreviewV2Options, type PreviewLayoutEntry } from './v2/layout';
 import { groupedAttribute } from './v2/shared/read-root-attributes';
@@ -20,6 +20,8 @@ export interface ExplodedPreviewPropertyEntry {
   readonly name: string;
   readonly sourcePath: string;
   readonly attributes: Readonly<Record<string, string>>;
+  /** Set when the file holds a protected program or AOI: the attributes of its EncodedData element. */
+  readonly protectedAttributes?: Readonly<Record<string, string>>;
   /** Value-free module root/port/bus metadata for the canonical hierarchy, not selected details or exported-value evidence. */
   readonly moduleTopology?: NormalizedModule;
 }
@@ -150,6 +152,11 @@ const maxMetadataProjectionBytes = 256 * 1024;
 const routineTypes = new Set<string>(['RLL', 'ST', 'FBD', 'SFC', 'Typeless', 'External', 'Encrypted']);
 const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
 const rootReadComplete = Symbol('root read complete');
+const attributesOf = (tag: SaxesTagNS): Attributes => Object.freeze(Object.fromEntries(Object.values(tag.attributes)
+  .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)])));
+class ProtectedDefinitionError extends Error {
+  constructor(root: string, readonly attributes: Attributes) { super(`Expected an unqualified ${root} XML element.`); }
+}
 
 /** Read XML events without building trees or normalizing values. An empty selection reads only the root start tag. */
 async function readMetadata(
@@ -182,6 +189,7 @@ async function readMetadata(
   parser.on('opentag', tag => {
     operation.chargeNodes(1, entry.path);
     if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
+    if (stack.length === 0 && !tag.uri && tag.local === 'EncodedData') throw new ProtectedDefinitionError(root, attributesOf(tag));
     if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
     if (root === 'Module' && paths.includes('Ports/Port/Bus') && stack.length) {
       const parentPath = stack.slice(1).join('/');
@@ -206,8 +214,7 @@ async function readMetadata(
     }
     stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
     const path = stack.slice(1).join('/');
-    const attributes = Object.freeze(Object.fromEntries(Object.values(tag.attributes)
-      .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)])));
+    const attributes = attributesOf(tag);
     attributeStack.push(attributes);
     const matches = selected.get(path);
     if (matches) matches.push(attributes);
@@ -357,6 +364,7 @@ export async function indexExplodedPreview(
   const aois: ExplodedPreviewOwner[] = [];
   const declarations: ExplodedPreviewDeclaration[] = [];
   const propertyEntries: ExplodedPreviewPropertyEntry[] = [];
+  const protectedDefinitions = new Map<string, Attributes>();
   let available = false;
   let controllerName: string | undefined, softwareRevision: string | undefined, processorType: string | undefined;
   const report = (code: string, path: string, message: string) => { diagnostics.push({ code, path, message }); };
@@ -402,6 +410,7 @@ export async function indexExplodedPreview(
       return result;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
+      if (error instanceof ProtectedDefinitionError) protectedDefinitions.set(entry.path, error.attributes);
       report('INVALID_PREVIEW_METADATA', entry.path, error instanceof Error ? error.message : 'The preview metadata could not be read.');
       return undefined;
     }
@@ -424,12 +433,11 @@ export async function indexExplodedPreview(
   };
 
   try {
-    operation.checkFileCount(source.entries.length);
-    const inventory = indexPreviewEntries(source.entries, operation);
+    const inventory = previewInventory(source.entries, operation);
     diagnostics.push(...inventory.diagnostics);
     if (inventory.diagnostics.length) return finish();
     const unsupported: PreviewDiagnostic[] = [];
-    const files = inventory.entries.flatMap(entry => {
+    const files = [...inventory.files.values()].flatMap(entry => {
       if (!Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
         report('INVALID_PREVIEW_SIZE', entry.path, 'A verified preview file requires a nonnegative byte size.');
         return [];
@@ -540,7 +548,9 @@ export async function indexExplodedPreview(
       const nameAvailable = !!attributes?.Name;
       const owner = { kind, name: attributes?.Name || stem(descriptor.path), nameAvailable, sourcePath: descriptor.path };
       if (!nameAvailable) report('UNAVAILABLE_PREVIEW_OWNER_IDENTITY', descriptor.path, 'The owner requires a declared logical name. Its physical filename is only a navigation label.');
-      propertyEntries.push(Object.freeze({ kind: owner.kind, name: owner.name, sourcePath: owner.sourcePath, attributes: attributes ?? Object.freeze({}) }));
+      const protectedAttributes = protectedDefinitions.get(owner.sourcePath);
+      propertyEntries.push(Object.freeze({ kind: owner.kind, name: owner.name, sourcePath: owner.sourcePath, attributes: attributes ?? Object.freeze({}),
+        ...(protectedAttributes ? { protectedAttributes } : {}) }));
       const routines = entries.filter(entry => entry.role === 'routine').map(entry => {
         const attributes = rootAttributes(entry);
         const type = routineTypes.has(attributes?.Type ?? '') ? attributes!.Type as NormalizedRoutineType : 'Typeless';
