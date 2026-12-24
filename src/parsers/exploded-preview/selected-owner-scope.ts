@@ -51,3 +51,7 @@ export function completeAOIParameters(index: ExplodedPreviewIndex, owner: Explod
     || !['Input', 'Output', 'InOut'].includes(parameter.attributes.Usage))) return undefined;
   return parameters;
 }
+
+/** Whether an element has the attributes that the index read from the same file. */
+export const matchesHeader = (node: Readonly<Record<string, unknown>>, expected: Readonly<Record<string, string>>): boolean =>
+  Object.entries(expected).every(([name, value]) => node[`@_${name}`] === value);

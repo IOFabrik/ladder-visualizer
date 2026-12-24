@@ -13,7 +13,10 @@ export interface PreviewResourceLimits extends ParserResourceLimits {
 export interface PreviewOperationOptions extends ParseOptions {
   resourceLimits?: Partial<PreviewResourceLimits>;
   readConcurrency?: number;
+  /** @internal Work already done, which several operations of one job share. */
+  usage?: PreviewUsage;
 }
+export interface PreviewUsage { files: number; bytes: number; xmlNodes: number }
 
 export class PreviewOperationError extends Error {
   constructor(readonly issue: ParseError) { super(issue.message); this.name = 'PreviewOperationError'; }
@@ -31,7 +34,7 @@ export class PreviewOperation {
   readonly limits: Readonly<PreviewResourceLimits>;
   readonly options: Readonly<ParseOptions>;
   readonly readConcurrency: number;
-  private counts = { files: 0, bytes: 0, xmlNodes: 0 };
+  private readonly counts: PreviewUsage;
   private firstFailure?: ParseError;
   private closed = false;
   private cleaned = false;
@@ -41,6 +44,7 @@ export class PreviewOperation {
   private readonly onAbort = () => this.stop(createParseError('Parsing was cancelled.', { code: ParseErrorCodes.PARSE_CANCELLED }));
 
   constructor(options?: PreviewOperationOptions) {
+    this.counts = options?.usage ?? { files: 0, bytes: 0, xmlNodes: 0 };
     this.stopped = new Promise(resolve => { this.release = resolve; });
     this.limits = Object.freeze({ ...DEFAULT_PARSER_RESOURCE_LIMITS, maxFiles: 2048, ...options?.resourceLimits });
     this.readConcurrency = options?.readConcurrency ?? 4;
@@ -61,7 +65,7 @@ export class PreviewOperation {
   }
 
   get failure(): ParseError | undefined { return this.firstFailure; }
-  get usage(): Readonly<typeof this.counts> { return Object.freeze({ ...this.counts }); }
+  get usage(): Readonly<PreviewUsage> { return Object.freeze({ ...this.counts }); }
 
   private armDeadline(): void {
     const deadline = this.options.deadlineMs;
@@ -142,23 +146,25 @@ export class PreviewOperation {
     }
   }
 
-  decodeXml(input: string, path: string): ParseResult<DecodedXml> {
+  /** Decode one file. Damaged content fails that file only; a limit or a cancellation stops the operation. */
+  decodeXml(bytes: Uint8Array, path: string): ParseResult<DecodedXml> {
     try {
       this.check(path);
+      let input: string;
+      // Positions in the source include a byte order mark.
+      try { input = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes); }
+      catch { return createFailureResult([createParseError('Preview XML requires valid UTF-8 bytes.', { code: 'INVALID_PREVIEW_XML_ENCODING' })]); }
       const result = readXml(input, { ...this.options, resourceLimits: {
         ...this.limits, maxXmlNodes: this.limits.maxXmlNodes - this.counts.xmlNodes,
       } }, nodes => this.chargeNodes(nodes, path));
-      if (!result.success || !result.data) {
-        const issue = result.errors?.[0] ?? createParseError('Could not decode preview XML.', { code: ParseErrorCodes.INVALID_XML });
-        // Malformed content belongs to its physical file. Safety, resource and
-        // execution failures still terminate this revision's shared operation.
-        if (issue.code === ParseErrorCodes.INVALID_XML) return result;
-        this.stop(issue.code === ParseErrorCodes.XML_NODE_LIMIT_EXCEEDED ? {
-          ...issue, message: previewNodeLimitMessage(this.limits.maxXmlNodes, this.limits.maxXmlNodes - this.counts.xmlNodes), cause: issue,
-        } : issue, path);
-        return createFailureResult([this.firstFailure!]);
-      }
-      return result;
+      if (result.data) return !result.data.encoding || /^utf-8$/i.test(result.data.encoding) ? result : createFailureResult([
+        createParseError('Preview XML supports only an omitted encoding or a UTF-8 declaration.', { code: 'UNSUPPORTED_PREVIEW_XML_ENCODING' })]);
+      const issue = result.errors![0];
+      if (issue.code === ParseErrorCodes.INVALID_XML) return result;
+      this.stop(issue.code === ParseErrorCodes.XML_NODE_LIMIT_EXCEEDED ? {
+        ...issue, message: previewNodeLimitMessage(this.limits.maxXmlNodes, this.limits.maxXmlNodes - this.counts.xmlNodes), cause: issue,
+      } : issue, path);
+      return createFailureResult([this.firstFailure!]);
     } catch (error) {
       if (error instanceof PreviewOperationError) return createFailureResult([error.issue]);
       throw error;

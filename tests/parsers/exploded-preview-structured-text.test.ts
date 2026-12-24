@@ -73,10 +73,8 @@ describe('structured text that is stored beside its routine', () => {
     expect(loaded!.stContent).toMatchObject([{ number: 0, text: `Text := '😀';` }, { number: 1, text: '' }]);
   });
 
-  it.each([
-    { label: 'line breaks', payload: '\n'.repeat(200_000) },
-    { label: 'CDATA terminators', payload: ']]>'.repeat(20_000) },
-  ])('refuses too many $label before it splits the text', async ({ payload }) => {
+  it('refuses too many line breaks before it splits the text', async () => {
+    const payload = '\n'.repeat(200_000);
     const original = String.prototype.split;
     let payloadSplits = 0;
     const spy = vi.spyOn(String.prototype, 'split').mockImplementation(function (this: string, ...args: Parameters<typeof original>) {

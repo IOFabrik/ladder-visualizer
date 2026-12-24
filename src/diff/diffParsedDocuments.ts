@@ -1,5 +1,4 @@
 import type { ParseResult } from '../parsers/parser-interface';
-import { encodedDataAttributeLookup } from '../parsers/l5x/l5x-encoded-data';
 import { assignmentAgrees, sameName } from '../names';
 import { documentIndex, type DocumentIndex } from '../source-elements';
 import type { NormalizedController, NormalizedRoutine, PlcDocument } from '../types';
@@ -74,10 +73,9 @@ export function diffParsedDocuments(
     if (parseResult.status === 'partial') {
       limits.push({ code: 'PARTIAL_PARSE', revision: side, message: 'This revision is partially normalized. Parsing status does not establish comparison coverage.' });
     }
-    const encodedAttributes = encodedDataAttributeLookup(document.sourceElements);
     const index = documentIndex(document);
     for (const encoded of document.encodedData) {
-      const attributes = encodedAttributes(encoded);
+      const { attributes } = encoded;
       const owner = index.resourcesByPath().get(encoded.containerPath.slice(0, encoded.containerPath.lastIndexOf('/')))
         ?.find(resource => ['controller', 'program', 'aoi'].includes(resource.kind));
       const own = index.element(encoded.sourcePath);

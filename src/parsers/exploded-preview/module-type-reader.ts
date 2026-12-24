@@ -5,7 +5,6 @@ import type { ExplodedPreviewDeclaration, VerifiedExplodedPreviewSource } from '
 import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import { PreviewOperationError, type PreviewOperation } from './operation';
 import { readModuleSchema } from './module-schema';
-import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
 
 /** One selected operation shares bounded schema reads across all required module type providers. */
 export function createModuleTypeReader(
@@ -13,9 +12,6 @@ export function createModuleTypeReader(
   operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
   indexedDeclarations: readonly ExplodedPreviewDeclaration[],
 ): (declarations: readonly ExplodedPreviewDeclaration[]) => Promise<readonly NormalizedDataType[]> {
-  const bytesByPath = new Map<string, Uint8Array>();
-  const state: XmlAssemblyState = {diagnostics, files:new Map(), origins:new Map()};
-  const snapshot = {operation, readRaw:(path:string) => bytesByPath.get(path)};
   const fail = (code:string, path:string, message:string) => diagnostics.push({code,path,message});
   const moduleRoots = new Map<string, L5XModule | undefined>();
   const moduleCatalogs = new Map<string, readonly NormalizedDataType[]>();
@@ -26,20 +22,16 @@ export function createModuleTypeReader(
     const entry = inventory.get(path);
     if (!entry || !declaration.moduleTag) return undefined;
     try {
-      bytesByPath.set(path, await readModuleSchema(source, entry, operation));
-      const detail = readXmlFile(snapshot, path, state);
-      const module = detail?.grouped as L5XModule | undefined;
-      if (detail?.name !== 'Module' || module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
+      const { data } = operation.decodeXml(await readModuleSchema(source, entry, operation), path);
+      operation.check(path);
+      const module = data?.xml.Module as L5XModule | undefined;
+      if (module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
       moduleRoots.set(path, module);
       return module;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
       fail('INVALID_PREVIEW_MODULE_SCHEMA', path, 'The module member schema could not be read.');
       return undefined;
-    } finally {
-      bytesByPath.delete(path);
-      state.files.delete(path);
-      state.origins.clear();
     }
   };
   const readModuleTypes = async (declarations: readonly ExplodedPreviewDeclaration[]): Promise<readonly NormalizedDataType[]> => {
