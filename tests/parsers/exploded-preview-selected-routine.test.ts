@@ -496,6 +496,30 @@ describe('on-demand exploded preview routines', () => {
     expect(invalid.diagnostics.every(issue => issue.path === malformed)).toBe(true);
     expect(invalid.instructionContext).toBeUndefined();
   });
+
+  it('tells an ST call from a reference across comments and at the end of the text', async () => {
+    const { source } = syntheticPreview({ [stSidecar]: 'JSR /* skip */ (* skip *) (NotATag,0,Count); Count := Status.Ready /* tail */' });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), st);
+    expect(result.references.map(reference => reference.operand)).toEqual(['Count', 'Status.Ready']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it.each([
+    ['ladder', ladder, ladder, 40, (extra: string) => routine('Logic', 'RLL', `<RLLContent>${rung('NOP()')}${rung('NOP()'.repeat(12) + extra + ';')}</RLLContent>`), 'NOP()'],
+    ['Structured Text', st, stSidecar, 200, (extra: string) => 'x:=1;'.repeat(20) + '\n' + 'x:=1;'.repeat(20) + extra, ';'],
+  ] as const)('refuses to compare a %s routine above its token limit but still opens it', async (_, id, path, limit, text, extra) => {
+    const load = async (more: string, comparisonSource: boolean) => {
+      const { source } = syntheticPreview({ [path]: text(more) });
+      return loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), id, { comparisonSource, resourceLimits: { maxXmlNodes: 20 } });
+    };
+    expect((await load('', true)).comparisonDocument).toBeDefined();
+    expect((await load(extra, false)).routine).toBeDefined();
+    const refused = await load(extra, true);
+    expect(refused.routine).toBeUndefined();
+    expect(refused.comparisonDocument).toBeUndefined();
+    expect(refused.diagnostics).toEqual([expect.objectContaining({
+      code: 'PREVIEW_TEXT_LIMIT_EXCEEDED', path, message: expect.stringContaining(`more than ${limit} names, numbers and symbols`) })]);
+  });
 });
 
 const corpus = process.env.AB_SAMPLES_ROOT;

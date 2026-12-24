@@ -84,9 +84,11 @@ Pass `resourceLimits` to change what one comparison accepts:
 | `maxXmlDepth` | 64 | Nesting in each XML file |
 
 The total size of a revision has no limit, because the caller already holds its
-bytes. Each permitted XML element allows 10 objects in the loaded change. A
-change over a limit is `unavailable` with a diagnostic, and the other subjects
-stay usable. Tag, type, and property reads above 8 MiB, and arrays of more than
+bytes. Each permitted XML element allows 10 objects in the loaded change. It
+also allows 2 names, numbers, or symbols in the text of one ladder routine, or
+10 in one Structured Text routine: 200,000 and 1,000,000 by default. A change
+over a limit is `unavailable` with a diagnostic, and the other subjects stay
+usable. Tag, type, and property reads above 8 MiB, and arrays of more than
 16,384 elements, stay Raw only at any setting. Time and memory grow with the
 change, so raise a limit only as far as your host can hold.
 
