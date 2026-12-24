@@ -219,6 +219,8 @@ function annotateSource(parsedRoot: XmlNode, orderedRoot: OrderedXmlNode[]): Plc
       // Share the captured map with configuration normalization without changing
       // the primary tree's trimmed values or existing typed normalization rules.
       if (isXmlNode(parsedChild)) {
+        // Exporters split text that contains "]]>" across CDATA sections. The sections are one value.
+        if (Array.isArray(parsedChild['#cdata'])) parsedChild['#cdata'] = parsedChild['#cdata'].join('');
         Object.defineProperty(parsedChild, L5X_SOURCE_ATTRIBUTES, { value: attributes, enumerable: false });
       }
 

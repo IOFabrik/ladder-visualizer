@@ -13,9 +13,9 @@ export function buildModuleHierarchy(modules: readonly NormalizedModule[]): Modu
   const parents = modules.map((module, index) => {
     if (!module.parentModuleName) return undefined;
     const matches = modules.flatMap((parent, parentIndex) => parent.name === module.parentModuleName ? [parentIndex] : []);
-    // Rockwell's local processor points to its own chassis port.
-    if (matches.length === 1 && matches[0] === index && module.category === 'Processor'
-      && module.ports.some(port => port.busSize !== undefined && port.id === module.parentPortId)) return undefined;
+    // Only the local controller names itself as parent, through one of its own ports.
+    if (matches.length === 1 && matches[0] === index
+      && module.ports.some(port => port.id === module.parentPortId)) return undefined;
     if (matches.length !== 1) { unresolved.add(index); return undefined; }
     return matches[0];
   });
@@ -53,7 +53,7 @@ export function buildModuleHierarchy(modules: readonly NormalizedModule[]): Modu
       return { kind: 'bus', module, port, children: members };
     });
     const ownBus = ports[buses.findIndex(port => port.id === module.parentPortId)];
-    if (module.category === 'Processor' && module.parentModuleName === module.name && ownBus && !node.unresolved) {
+    if (module.parentModuleName === module.name && ownBus && !node.unresolved) {
       ownBus.children.unshift({ ...node, children: rest });
       ownBus.children.sort((left, right) => slot(left) - slot(right));
       return ports.length === 1 ? ownBus : { kind: 'buses', module, children: ports };

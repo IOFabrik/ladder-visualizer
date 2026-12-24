@@ -428,17 +428,20 @@ export async function indexExplodedPreview(
     const inventory = indexPreviewEntries(source.entries, operation);
     diagnostics.push(...inventory.diagnostics);
     if (inventory.diagnostics.length) return finish();
+    const unsupported: PreviewDiagnostic[] = [];
     const files = inventory.entries.flatMap(entry => {
       if (!Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
         report('INVALID_PREVIEW_SIZE', entry.path, 'A verified preview file requires a nonnegative byte size.');
         return [];
       }
       const route = classifyPath(entry.path);
-      if (route.diagnostic) diagnostics.push(route.diagnostic);
+      // An unsupported file stays available as Raw and cannot hide the rest of the project.
+      if (route.diagnostic) { unsupported.push(route.diagnostic); return []; }
       return [{ ...route.entry, sizeBytes: entry.sizeBytes, supplierPath: entry.supplierPath }];
     });
 
     if (diagnostics.length) return finish();
+    diagnostics.push(...unsupported);
     const config = files.find(entry => entry.role === 'options');
     if (!config) {
       report('MISSING_PREVIEW_OPTIONS', optionsPath, 'The v2 layout requires export-options.yaml.');

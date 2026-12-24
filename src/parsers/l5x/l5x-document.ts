@@ -630,8 +630,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
                   : lineKey === '#text' || lineKey === '#cdata'
                     ? `${prefix}.text`
                     : undefined;
-              const value = lineKey === '#cdata' && Array.isArray(lineValue) ? lineValue.join('') : lineValue;
-              if (!mapping(value, linePath, field, currentOwner))
+              if (!mapping(lineValue, linePath, field, currentOwner))
                 preserve(lineValue, linePath, 'source-representation');
             }
             if (typeof item === 'string') preserve(item, childPath, 'source-representation');

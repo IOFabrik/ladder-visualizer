@@ -144,7 +144,7 @@ export function restoreStructuredTextBody(
       boundary = logical.indexOf(']]>', start);
     }
     parts.push(logical.slice(start));
-    groupedLines.push({ '#cdata': parts.length === 1 ? parts[0] : parts, '@_Number': String(number) });
+    groupedLines.push({ '#cdata': logical, '@_Number': String(number) });
     const node = { Line: parts.map(part => ({ '#cdata': [{ '#text': part }] })), ':@': { '@_Number': String(number) } };
     (orderedBody!.STContent as OrderedXmlNode[]).push(node);
     (state.textOrigins ??= new Map()).set(node, { kind: 'structured-text', path, line: number + 1,

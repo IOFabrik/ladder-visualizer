@@ -539,6 +539,39 @@ describe('L5XParser', () => {
       }));
     });
 
+    it('joins text that the exporter split across CDATA sections', () => {
+      const split = (text: string) => `<![CDATA[${text.split(']]>').join(']]]]><![CDATA[>')}]]>`;
+      const document = (cdata: (text: string) => string) => `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="Split" TargetType="Controller">
+<Controller Use="Target" Name="Split"><Description>${cdata('Limits [[x]]>1')}</Description>
+<Tags><Tag Name="Text" TagType="Base" DataType="STRING"><Data Format="String" Length="6">${cdata("'a]]>b'")}</Data></Tag></Tags>
+<Programs><Program Name="Main"><Routines>
+<Routine Name="Ladder" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Comment>${cdata('A[B[0]]>5')}</Comment><Text>${cdata('CMP(A[B[0]]>5)OTE(C);')}</Text></Rung></RLLContent></Routine>
+<Routine Name="Text" Type="ST"><STContent><Line Number="0">${cdata('C := A[B[0]]>5;')}</Line></STContent></Routine>
+<Routine Name="Blocks" Type="FBD"><FBDContent SheetSize="Letter"><Sheet Number="1"><TextBox ID="0" X="1" Y="1" Width="9"><Text>${cdata('A[B[0]]>5')}</Text></TextBox></Sheet></FBDContent></Routine>
+</Routines></Program></Programs></Controller></RSLogix5000Content>`;
+      const result = parseDocumentString(document(split), 'l5x');
+      // Escaped text is the same XML content without any CDATA boundary.
+      const escaped = parseDocumentString(document(text => text.replace(/>/g, '&gt;')), 'l5x');
+
+      expect(result.errors).toBeUndefined();
+      expect(result.success).toBe(true);
+      const controllerOf = (parsed: typeof result) => {
+        const resource = parsed.data!.resources.find(item => item.kind === 'controller');
+        return resource?.kind === 'controller' ? resource.data : undefined;
+      };
+      const controller = controllerOf(result)!;
+      expect(controller.description).toBe('Limits [[x]]>1');
+      expect(controller.tags[0].value).toBe("'a]]>b'");
+      const [ladder, text, blocks] = controller.programs[0].routines;
+      expect(ladder.rungs[0]).toMatchObject({ comment: 'A[B[0]]>5', raw: 'CMP(A[B[0]]>5)OTE(C);' });
+      expect(ladder.rungs[0].instructions.map(({ mnemonic, operands }) => [mnemonic, operands])).toEqual([['CMP', ['A[B[0]]>5']], ['OTE', ['C']]]);
+      expect(text.stContent).toEqual([{ number: 0, text: 'C := A[B[0]]>5;' }]);
+      expect(blocks.fbd!.sheets[0].elements[0]).toMatchObject({ kind: 'text-box', text: 'A[B[0]]>5' });
+      expect(controller).toEqual(controllerOf(escaped));
+      expect(result.data!.mappings.map(item => item.sourcePath.split('/').slice(-2).join('/')))
+        .toEqual(expect.arrayContaining(['Description[1]/#cdata', 'Comment[1]/#cdata', 'Text[1]/#cdata', 'Line[1]/#cdata']));
+    });
+
     it('should parse minimal controller L5X content', () => {
       const l5xContent = `<?xml version="1.0" encoding="UTF-8"?>
 <RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="TestController" TargetType="Controller">

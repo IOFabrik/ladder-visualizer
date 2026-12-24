@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildModuleHierarchy } from '../src/module-hierarchy';
+import { buildModuleHierarchy, type ModuleHierarchyNode } from '../src/module-hierarchy';
+import { parseString } from '../src/parsers';
 import type { NormalizedModule } from '../src/types';
 
 const module = (name: string, extra: Partial<NormalizedModule> = {}): NormalizedModule => ({
@@ -18,6 +19,26 @@ describe('canonical Rockwell module hierarchy', () => {
       { kind: 'module', module: processor, children: [] }, { kind: 'module', module: input, children: [] },
     ]);
     expect(tree[0].kind === 'bus' && tree[0].port).toBe(processor.ports[0]);
+  });
+
+  const names = (nodes: ModuleHierarchyNode[]): unknown[] => nodes.map(node =>
+    [node.kind, ...(node.kind === 'unresolved' ? [] : [node.module.name]), names(node.children)]);
+  const exportedTree = (modules: string) => {
+    const result = parseString(`<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="20.04" TargetType="Controller" TargetName="C"><Controller Name="C"><Modules>${modules}</Modules></Controller></RSLogix5000Content>`, 'l5x');
+    return names(buildModuleHierarchy(result.data!.modules));
+  };
+
+  it('roots a CompactLogix controller whose own port has no bus size', () => {
+    expect(exportedTree(`<Module Name="Local" CatalogNumber="1769-L35E" ProductType="14" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="0" Type="CompactLogixL35Controller" Upstream="false"><Bus/></Port></Ports></Module>
+      <Module Name="Ethernet" CatalogNumber="1769-L35E Ethernet Port" ProductType="12" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="1" Type="CompactLogixL35Ethernet" Upstream="true"/></Ports></Module>
+      <Module Name="Card" CatalogNumber="1769-IQ16" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="2" Type="Compact" Upstream="true"/></Ports></Module>`))
+      .toEqual([['module', 'Local', [['module', 'Ethernet', []], ['module', 'Card', []]]]]);
+  });
+
+  it('groups the backplane of a controller with an unlisted catalog number', () => {
+    expect(exportedTree(`<Module Name="Local" CatalogNumber="5069-L306ER" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="0" Type="ICP" Upstream="false"><Bus Size="17"/></Port></Ports></Module>
+      <Module Name="Card" CatalogNumber="5069-IB16" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="2" Type="ICP" Upstream="true"/></Ports></Module>`))
+      .toEqual([['bus', 'Local', [['module', 'Local', []], ['module', 'Card', []]]]]);
   });
 
   it('groups multiple exported buses, sorts slots numerically, and retains invalid-port children', () => {
