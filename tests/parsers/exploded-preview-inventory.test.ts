@@ -54,7 +54,8 @@ describe('preview file paths', () => {
   ])('rejects both entries when %j and %j collide', (first, second) => {
     const result = check([first, second, 'safe.xml']);
     expect(result.entries.map(entry => entry.path)).toEqual(['safe.xml']);
-    expect(result.diagnostics).toHaveLength(2);
+    const code = first === 'Programs' ? 'PREVIEW_PATH_CONFLICT' : 'PREVIEW_PATH_COLLISION';
+    expect(result.diagnostics.map(issue => issue.code)).toEqual([code, code]);
   });
 
   it.each([false, true])('reports every file that is also a folder (reversed %s)', reverse => {

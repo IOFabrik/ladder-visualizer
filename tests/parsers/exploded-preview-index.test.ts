@@ -2,6 +2,7 @@ import { closeSync, openSync, readFileSync, readdirSync, readSync, statSync } fr
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as api from '../../src';
+import { compareProducerNames } from '../../src/parsers/exploded-preview/v2/shared/read-xml-collection';
 
 const root = 'RSLogix5000Content';
 const options = `${root}/export-options.yaml`;
@@ -292,6 +293,32 @@ describe('verified exploded preview Organizer index', () => {
     expect(index.aois[0].routines[0]).toMatchObject({ structuredTextPath: aoiSource, structuredTextSources: [{ path: aoiSource }] });
     expect(reads.some(read => read.path.endsWith('.st'))).toBe(false);
   });
+
+  // Signs captured with .NET 10.0.12 StringComparer.OrdinalIgnoreCase, which the program that writes the folders uses.
+  it.each([
+    ['a', 'a.b', -1], ['a10', 'a2', -1], ['a', 'A', 0],
+    ['ß', 'ss', 1], ['ß', 'ẞ', -1], ['é', 'É', 0], ['é', 'e\u0301', 1],
+    ['σ', 'ς', 0], ['σ', 'Σ', 0], ['ı', 'I', 1], ['İ', 'I', 1], ['ſ', 'S', 1],
+    ['ﬁ', 'fi', 1], ['ﬃ', 'ffi', 1], ['\u212A', 'K', 1], ['\u2126', 'Ω', 1],
+    ['\u{10428}', '\u{10400}', 0], ['\u{104D8}', '\u{104B0}', 0],
+    ['\u{10400}', '\uFFFF', 1], ['\u{10400}', '\uE000', 1],
+    ['ᾀ', 'ᾈ', 0], ['ᾳ', 'ᾼ', 0], ['ῃ', 'ῌ', 0], ['ῳ', 'ῼ', 0],
+    ['\uA7CF', '\uA7CE', 1], ['\u{16EBB}', '\u{16EA0}', 1],
+  ])('compares the names %s and %s as the producer does', (left, right, expected) => {
+    expect(Math.sign(compareProducerNames(left, right))).toBe(expected);
+  });
+
+  it.each([['É', 'é', true], ['ß', 'ss', false], ['ı', 'I', false]])(
+    'pairs routine %s with the text file %s.st: %s', async (name, file, paired) => {
+      const path = `${root}/Programs/P/Routines/${file}.st`;
+      const { source } = recordingSource({
+        [`${root}/Programs/P/P.xml`]: '<Program Name="P"/>',
+        [`${root}/Programs/P/Routines/Physical.xml`]: `<Routine Name="${name}" Type="ST"><STContent/></Routine>`, [path]: 'Count := 1;',
+      });
+      const index = await api.indexExplodedPreview(source);
+      expect(index.programs[0].routines[0].structuredTextPath).toBe(paired ? path : undefined);
+      expect(index.diagnostics.map(issue => issue.code)).toEqual(paired ? [] : ['MISSING_PREVIEW_ST_ROUTINE']);
+    });
 
   it('diagnoses duplicate semantic ST owners and duplicate edit variants', async () => {
     const owner = `${root}/Programs/P`;

@@ -51,6 +51,7 @@ async function folderChanges(previous: FolderProject, current: FolderProject, si
     identity: `${previous.name}:${current.name}`, files: changedFiles(previous, current), signal,
     previous: { state: 'present', source: previous.source }, current: { state: 'present', source: current.source },
   });
+  signal.addEventListener('abort', () => comparison.dispose(), { once: true });
   return comparison.subjects.map(subject => ({
     id: subject.id, group: subject.state, name: subject.file.path, load: async selected => {
       const detail = await comparison.resolve(subject.id, selected);

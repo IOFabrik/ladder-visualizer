@@ -4,7 +4,7 @@ test('inspects motion groups, coordinates and messages with exact attribute comp
   await page.goto('/preview/configuration.html');
   const inspector = page.getByRole('region', { name: 'Configuration inspector' });
   await expect(inspector.getByRole('table')).toContainText('AxisUpdateSchedule');
-  await page.getByRole('button', { name: 'MotionGroup', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Tag' }).selectOption('1');
   await expect(inspector.getByRole('table')).toContainText('3000');
   await page.getByRole('checkbox', { name: 'Compare example changes' }).check();
   await expect(inspector.getByRole('row').filter({ hasText: 'CoarseUpdatePeriod' })).toContainText('modified');
