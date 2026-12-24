@@ -1,8 +1,8 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { L5XParser } from '../../src/parsers/l5x';
-import { parseDocumentString, parseString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 
@@ -12,7 +12,7 @@ function readFixture(name: string): string {
 
 describe('L5X trends and quick-watch lists', () => {
   it('normalizes exact trend, pen, and watch-tag semantics from a singleton v33 shape', () => {
-    const result = parseString(readFixture('trends-watch-lists-v33.L5X'), 'l5x');
+    const result = parseController(readFixture('trends-watch-lists-v33.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');
@@ -80,7 +80,7 @@ describe('L5X trends and quick-watch lists', () => {
   });
 
   it('preserves source order for repeated v34 trends, pens, lists, and watch tags', () => {
-    const result = new L5XParser().parse(readFixture('trends-watch-lists-v34.L5X'));
+    const result = parseController(readFixture('trends-watch-lists-v34.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');
@@ -117,7 +117,7 @@ describe('L5X trends and quick-watch lists', () => {
   });
 
   it('keeps omitted optional fields and empty v35 children absent', () => {
-    const result = parseString(readFixture('trends-watch-lists-v35.L5X'), 'l5x');
+    const result = parseController(readFixture('trends-watch-lists-v35.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');
@@ -132,7 +132,7 @@ describe('L5X trends and quick-watch lists', () => {
 <RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="Empty" TargetType="Controller" ContainsContext="false">
   <Controller Use="Target" Name="Empty" />
 </RSLogix5000Content>`;
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
 
     expect(result.data?.trends).toEqual([]);
     expect(result.data?.quickWatchLists).toEqual([]);
@@ -179,7 +179,7 @@ describe('L5X trends and quick-watch lists', () => {
   });
 
   it('reports unsafe trend and pen integers without discarding the usable controller', () => {
-    const result = parseString(readFixture('trend-numeric-overflow-v35.L5X'), 'l5x');
+    const result = parseController(readFixture('trend-numeric-overflow-v35.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');

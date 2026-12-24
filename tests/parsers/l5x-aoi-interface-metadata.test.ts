@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { diffControllers } from '../../src/diff/diffControllers';
-import { parseDocumentString, parseString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const fixture = (version: string) => readFileSync(
   join(__dirname, `../fixtures/l5x/aoi-interface-metadata-v${version}.L5X`),
@@ -12,7 +13,7 @@ const fixture = (version: string) => readFileSync(
 describe('AOI export interface metadata', () => {
   it.each(['33', '34', '35'])('retains v%s parameter and local-tag metadata through both public entry points', (version) => {
     const source = fixture(version);
-    const controller = parseString(source, 'l5x');
+    const controller = parseController(source);
     const document = parseDocumentString(source, 'l5x');
     expect(controller).toMatchObject({ success: true, status: 'complete' });
     expect(document).toMatchObject({ success: true, status: 'complete' });
@@ -43,8 +44,8 @@ describe('AOI export interface metadata', () => {
       .replace('Name="RefA" TagType="Base" DataType="DINT" Usage="InOut" Required="true" Visible="true" Constant="true"', 'Name="RefA" TagType="Base" DataType="DINT" Usage="InOut" Required="true" Visible="true" Constant="false"')
       .replace('Bit zero', 'Bit one')
       .replace('Read', 'Write');
-    const oldController = parseString(oldSource, 'l5x').data;
-    const newController = parseString(newSource, 'l5x').data;
+    const oldController = parseController(oldSource).data;
+    const newController = parseController(newSource).data;
     expect(oldController).toBeDefined();
     expect(newController).toBeDefined();
     const diff = diffControllers(oldController!, newController!);
@@ -59,7 +60,7 @@ describe('AOI export interface metadata', () => {
 
   it('keeps absent interface metadata absent in the v17 Studio export fixture', () => {
     const source = readFileSync(join(__dirname, '../fixtures/l5x/aoi-defaults-v17.L5X'), 'utf8');
-    const aoi = parseString(source, 'l5x').data?.aois[0];
+    const aoi = parseController(source).data?.aois[0];
     expect(aoi?.parameters[0]).not.toHaveProperty('constant');
     expect(aoi?.parameters[0]).not.toHaveProperty('comments');
     expect(aoi?.localTags[0]).not.toHaveProperty('comments');

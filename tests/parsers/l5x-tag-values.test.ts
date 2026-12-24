@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseString } from '../../src/parsers';
-import { L5XParser } from '../../src/parsers/l5x';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const versions = [
@@ -17,7 +17,7 @@ function fixture(name: string): string {
 
 describe('L5X complete tag normalization', () => {
   it.each(versions)('normalizes the v%s golden tag fixture (%s)', (version) => {
-    const result = parseString(fixture(`tag-values-v${version}.L5X`), 'l5x');
+    const result = parseController(fixture(`tag-values-v${version}.L5X`));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');
@@ -224,7 +224,7 @@ describe('L5X complete tag normalization', () => {
   it('leaves the tag value shortcut absent for a Decorated-only array', () => {
     const source = fixture('tag-values-v35.L5X')
       .replace('<Data Format="L5K"><![CDATA[[[1,2],[3,4]]]]></Data>', '');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result.success).toBe(true);
     const matrix = result.data?.tags.find((tag) => tag.name === 'Matrix');
     expect(matrix?.value).toBeUndefined();
@@ -233,7 +233,7 @@ describe('L5X complete tag normalization', () => {
 
   it.each(versions)('marks schema-valid unsupported v%s tag encodings partial (%s)', (version) => {
     const source = fixture(`tag-unsupported-v${version}.L5X`);
-    const result = new L5XParser().parseDocument(source);
+    const result = parseDocumentString(source);
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');
@@ -258,7 +258,7 @@ describe('L5X complete tag normalization', () => {
   });
 
   it.each(versions)('marks unnormalized standard v%s tag metadata partial (%s)', (version) => {
-    const result = new L5XParser().parseDocument(fixture(`tag-metadata-v${version}.L5X`));
+    const result = parseDocumentString(fixture(`tag-metadata-v${version}.L5X`));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');
@@ -272,7 +272,7 @@ describe('L5X complete tag normalization', () => {
   });
 
   it('represents absent optional tag data without invented defaults', () => {
-    const result = parseString(fixture('tags-v33.L5X'), 'l5x');
+    const result = parseController(fixture('tags-v33.L5X'));
     const alias = result.data?.tags.find((tag) => tag.name === 'Done');
 
     expect(result).toMatchObject({ success: true, status: 'complete' });
@@ -294,7 +294,7 @@ describe('L5X complete tag normalization', () => {
   });
 
   it('keeps normalized tag resource ownership and scope aligned', () => {
-    const result = new L5XParser().parseDocument(fixture('tag-values-v35.L5X'));
+    const result = parseDocumentString(fixture('tag-values-v35.L5X'));
     expect(result.success).toBe(true);
 
     const controllerTag = result.data?.resources.find(

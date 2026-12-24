@@ -1,17 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import {
-  parseRung,
-  parseRungDetailed,
-  parseRungs,
-  parseRungWithBranches,
-  tokenizeRung,
-} from '../../src/parsers/rung-parser';
+import { parseRungSyntax, tokenizeRung } from '../../src/parsers/rung-parser';
+import { boundRung } from '../bound-rung';
 import { isBranchGroup } from '../../src/types';
 
-describe('parseRung', () => {
+describe('rung instructions', () => {
   it('should parse a simple XIC/OTE rung', () => {
     const rung = 'XIC(TagA)OTE(TagB);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({
@@ -28,7 +23,7 @@ describe('parseRung', () => {
 
   it('should parse a rung with multiple operands', () => {
     const rung = 'GEQ(WBGT_Fahreheit,87)XIC(Associates_Classified_as_Heavy_Duty)OTE(ThresholdLimitReachHeavy_0to25);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(3);
     expect(result[0]).toMatchObject({
@@ -50,7 +45,7 @@ describe('parseRung', () => {
 
   it('should parse CPT instruction with expression', () => {
     const rung = 'CPT(Tw,V5+V7-V9+(V11*V13)-4.686035);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(1);
     expect(result[0].mnemonic).toBe('CPT');
@@ -62,7 +57,7 @@ describe('parseRung', () => {
 
   it('should parse ATN instruction', () => {
     const rung = 'ATN(V6,V7);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
@@ -74,7 +69,7 @@ describe('parseRung', () => {
 
   it('should parse XPY (exponent) instruction', () => {
     const rung = 'XPY(V1,0.5,V2);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
@@ -86,7 +81,7 @@ describe('parseRung', () => {
 
   it('should parse LIM (limit) instruction', () => {
     const rung = 'LIM(78,WBGT_Fahreheit,81.99)XIC(Associates_Classified_as_Heavy_Duty)OTE(ActionLimitReached_for_HeavyWork_25to50);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(3);
     expect(result[0]).toMatchObject({
@@ -98,7 +93,7 @@ describe('parseRung', () => {
 
   it('should handle XIO (normally closed contact)', () => {
     const rung = 'XIO(StopButton)OTE(Motor);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({
@@ -110,7 +105,7 @@ describe('parseRung', () => {
 
   it('should handle OTL and OTU (latch/unlatch)', () => {
     const rung = 'XIC(Start)OTL(Latch);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result[1]).toMatchObject({
       mnemonic: 'OTL',
@@ -119,7 +114,7 @@ describe('parseRung', () => {
     });
 
     const rung2 = 'XIC(Stop)OTU(Latch);';
-    const result2 = parseRung(rung2);
+    const result2 = parseRungSyntax(rung2).instructions;
 
     expect(result2[1]).toMatchObject({
       mnemonic: 'OTU',
@@ -129,33 +124,22 @@ describe('parseRung', () => {
   });
 
   it('should return empty array for empty rung', () => {
-    const result = parseRung('');
+    const result = parseRungSyntax('').instructions;
     expect(result).toEqual([]);
   });
 
   it('should handle rung without trailing semicolon', () => {
     const rung = 'XIC(Tag1)OTE(Tag2)';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     expect(result).toHaveLength(2);
   });
 });
 
-describe('parseRungs', () => {
-  it('should parse multiple rungs', () => {
-    const rungs = ['XIC(A)OTE(B);', 'XIC(C)OTE(D);'];
-    const result = parseRungs(rungs);
-
-    expect(result).toHaveLength(2);
-    expect(result[0]).toHaveLength(2);
-    expect(result[1]).toHaveLength(2);
-  });
-});
-
-describe('parseRungWithBranches', () => {
+describe('rung branches', () => {
   it('should parse a simple branch with two legs', () => {
     const rung = '[XIC(A),XIC(B)]OTE(Output);';
-    const result = parseRungWithBranches(rung);
+    const result = parseRungSyntax(rung).elements;
 
     expect(result).toHaveLength(2);
     
@@ -179,7 +163,7 @@ describe('parseRungWithBranches', () => {
 
   it('should parse nested branches', () => {
     const rung = '[XIC(A),[XIC(B),XIC(C)]]GEQ(X,89)OTE(Output);';
-    const result = parseRungWithBranches(rung);
+    const result = parseRungSyntax(rung).elements;
 
     expect(result).toHaveLength(3);
     
@@ -207,7 +191,7 @@ describe('parseRungWithBranches', () => {
 
   it('should parse branch with multiple instructions per leg', () => {
     const rung = '[XIC(A)XIC(B),XIC(C)]OTE(Out);';
-    const result = parseRungWithBranches(rung);
+    const result = parseRungSyntax(rung).elements;
 
     expect(result).toHaveLength(2);
     
@@ -224,9 +208,9 @@ describe('parseRungWithBranches', () => {
     }
   });
 
-  it('should flatten branches in parseRung for backward compatibility', () => {
+  it('should list the instructions of every branch leg in source order', () => {
     const rung = '[XIC(A),XIC(B)]OTE(Output);';
-    const result = parseRung(rung);
+    const result = parseRungSyntax(rung).instructions;
 
     // Should flatten to 3 instructions: XIC(A), XIC(B), OTE(Output)
     expect(result).toHaveLength(3);
@@ -238,7 +222,7 @@ describe('parseRungWithBranches', () => {
   });
 });
 
-describe('parseRungDetailed grammar', () => {
+describe('rung grammar', () => {
   it('tokenizes identifiers, delimiters, strings, separators, and raw expressions', () => {
     expect(tokenizeRung('CPT(Dest,MAX(A,B)+1)VendorOp("A,B",Tag);').map((token) => [
       token.kind,
@@ -268,7 +252,7 @@ describe('parseRungDetailed grammar', () => {
 
   it('keeps nested calls and quoted delimiters inside their operands', () => {
     const rung = 'CPT(Destination,MAX(A,B)+1)VendorOp("A,B[0]",Tag);';
-    const result = parseRungDetailed(rung);
+    const result = parseRungSyntax(rung);
 
     expect(result.diagnostics).toEqual([]);
     expect(result.instructions.map(({ mnemonic, operands, category }) => ({
@@ -289,7 +273,7 @@ describe('parseRungDetailed grammar', () => {
 
   it('treats backslashes as string content rather than quote escapes', () => {
     const rung = String.raw`VendorOp('C:\path\',Tag)OTE(Output);`;
-    const result = parseRungDetailed(rung);
+    const result = parseRungSyntax(rung);
 
     expect(result.diagnostics).toEqual([]);
     expect(result.instructions.map(({ mnemonic, operands }) => ({ mnemonic, operands }))).toEqual([
@@ -299,7 +283,7 @@ describe('parseRungDetailed grammar', () => {
   });
 
   it('preserves deterministic nested branch order', () => {
-    const result = parseRungDetailed('[XIC(A),[XIC(B),XIC(C)]]OTE(Output);');
+    const result = parseRungSyntax('[XIC(A),[XIC(B),XIC(C)]]OTE(Output);');
     const outer = result.elements[0];
 
     expect(isBranchGroup(outer)).toBe(true);
@@ -323,7 +307,7 @@ describe('parseRungDetailed grammar', () => {
 
   it('recovers after a mismatched delimiter with a location-aware diagnostic', () => {
     const rung = 'XIC(Start]OTE(Output);';
-    const result = parseRungDetailed(rung);
+    const result = parseRungSyntax(rung);
 
     expect(result.instructions.map((instruction) => instruction.mnemonic)).toEqual(['XIC', 'OTE']);
     expect(result.instructions[0].operands).toEqual(['Start']);
@@ -336,7 +320,7 @@ describe('parseRungDetailed grammar', () => {
 
   it('reports raw tokens instead of silently skipping them', () => {
     const rung = 'XIC(A)@OTE(B);';
-    const result = parseRungDetailed(rung);
+    const result = parseRungSyntax(rung);
 
     expect(result.instructions.map((instruction) => instruction.mnemonic)).toEqual(['XIC', 'OTE']);
     expect(result.diagnostics).toContainEqual({
@@ -347,14 +331,14 @@ describe('parseRungDetailed grammar', () => {
   });
 
   it('preserves unterminated strings and branches with explicit diagnostics', () => {
-    const stringResult = parseRungDetailed('VendorOp("A,B);');
+    const stringResult = parseRungSyntax('VendorOp("A,B);');
     expect(stringResult.instructions[0].source).toBe('VendorOp("A,B);');
     expect(stringResult.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
       'RLL_UNTERMINATED_STRING',
       'RLL_UNTERMINATED_INSTRUCTION',
     ]);
 
-    const branchResult = parseRungDetailed('[XIC(A),XIC(B)');
+    const branchResult = parseRungSyntax('[XIC(A),XIC(B)');
     expect(branchResult.instructions.map((instruction) => instruction.operands[0])).toEqual([
       'A',
       'B',
@@ -367,7 +351,7 @@ describe('parseRungDetailed grammar', () => {
 
   it('includes trailing whitespace in recovered unterminated branch source spans', () => {
     const rung = '[XIC(A)   ';
-    const result = parseRungDetailed(rung);
+    const result = parseRungSyntax(rung);
     const branch = result.elements[0];
 
     expect(isBranchGroup(branch)).toBe(true);
@@ -384,7 +368,7 @@ describe('parseRungDetailed grammar', () => {
 
 describe('contextual rung binding', () => {
   it('keeps absent metadata generic even for familiar mnemonics', () => {
-    const result = parseRungDetailed('XIC(Start)OTE(Run);');
+    const result = boundRung('XIC(Start)OTE(Run);');
     expect(result.diagnostics).toEqual([]);
     expect(result.instructions.map(instruction => instruction.category)).toEqual(['other', 'other']);
     for (const instruction of result.instructions) {
@@ -397,12 +381,12 @@ describe('contextual rung binding', () => {
 
   it('binds raw input only with applicable version and controller metadata', () => {
     const source = 'XIC(Start)OTE(Run);';
-    const parsed = parseRungDetailed(source, { softwareRevision: '34.01', processorType: '1756-L85E' });
+    const parsed = boundRung(source, { softwareRevision: '34.01', processorType: '1756-L85E' });
     expect(parsed.instructions.map(instruction => instruction.binding?.presentation.symbolType)).toEqual(['contact', 'coil']);
     expect(parsed.instructions[0].source).toBe('XIC(Start)');
     expect(parsed.instructions[0].operandSpans).toEqual([{ start: 4, end: 9 }]);
     expect(parsed.elements[0]).toBe(parsed.instructions[0]);
-    expect(parseRungDetailed(source, { softwareRevision: '99.00', processorType: '1756-L85E' })
+    expect(boundRung(source, { softwareRevision: '99.00', processorType: '1756-L85E' })
       .instructions.every(instruction => instruction.binding?.status === 'unavailable')).toBe(true);
   });
 });

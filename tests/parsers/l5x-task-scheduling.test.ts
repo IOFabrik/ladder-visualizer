@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseString } from '../../src/parsers';
-import { L5XParser } from '../../src/parsers/l5x';
+import { parseDocumentString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const versions = [
@@ -17,7 +17,7 @@ function fixture(name: string): string {
 
 describe('L5X task scheduling normalization', () => {
   it.each(versions)('normalizes v%s tasks and ordered program relationships (%s)', (version) => {
-    const result = parseString(fixture(`task-scheduling-v${version}.L5X`), 'l5x');
+    const result = parseController(fixture(`task-scheduling-v${version}.L5X`));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');
@@ -71,14 +71,14 @@ describe('L5X task scheduling normalization', () => {
   });
 
   it('returns an empty task collection when Tasks is absent', () => {
-    const result = parseString(fixture('controller-rll-v35.L5X'), 'l5x');
+    const result = parseController(fixture('controller-rll-v35.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.data?.tasks).toEqual([]);
   });
 
   it('preserves schema-valid task metadata outside the canonical task model', () => {
-    const result = new L5XParser().parseDocument(fixture('task-scheduling-v35.L5X'));
+    const result = parseDocumentString(fixture('task-scheduling-v35.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('complete');
@@ -94,7 +94,7 @@ describe('L5X task scheduling normalization', () => {
   });
 
   it('reports schema-valid task integers outside the normalized safe range as partial', () => {
-    const result = parseString(fixture('task-numeric-overflow-v35.L5X'), 'l5x');
+    const result = parseController(fixture('task-numeric-overflow-v35.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');
@@ -113,7 +113,7 @@ describe('L5X task scheduling normalization', () => {
   });
 
   it('returns stable partial diagnostics for invalid task/program relationships', () => {
-    const result = parseString(fixture('task-relationships-invalid-v35.L5X'), 'l5x');
+    const result = parseController(fixture('task-relationships-invalid-v35.L5X'));
 
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDocumentString, parseString, type ParseResult } from '../../src/parsers';
-import { L5XParser } from '../../src/parsers/l5x';
+import { parseDocumentString, type ParseResult } from '../../src/parsers';
 import { readXml } from '../../src/parsers/l5x/read-xml';
 import type { PlcDocument } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 const fixture = (name: string) => readFileSync(join(__dirname, '../fixtures/l5x', `${name}.L5X`), 'utf8');
 const paired = (side: string) => readFileSync(join(__dirname, '../fixtures/exploded-preview/day-of-week', `${side}.L5X`), 'utf8');
@@ -30,13 +30,13 @@ const scoped = (aoi = 'FixtureAOI', parameter = 'Input') => `
 
 describe('captured public document construction behavior', () => {
   it('keeps synchronous controller parsing compatible and binds the final owner scope', () => {
-    const result = new L5XParser().parse(scoped());
+    const result = parseController(scoped());
     expect(result).not.toBeInstanceOf(Promise);
     expect(result.success).toBe(true);
     expect(result.data?.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[1])
       .toMatchObject({ raw: '?', memberReference: 'ScopedTimer.PRE' });
     expect(result.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual(['Instance', 'Input']);
-    expect(parseString(scoped(), 'l5x').data).toEqual(result.data);
+    expect(parseController(scoped()).data).toEqual(result.data);
   });
 
   it('preserves a protected target as opaque rather than fabricating decoded resources', () => {

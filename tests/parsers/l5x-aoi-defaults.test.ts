@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseDocumentString, parseString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
 import { diffControllers } from '../../src/diff/diffControllers';
+import { parseController } from '../parse-controller';
 
 const fixture = (name: string) =>
   readFileSync(join(__dirname, `../fixtures/l5x/${name}.L5X`), 'utf8');
@@ -10,7 +11,7 @@ const fixture = (name: string) =>
 describe('AOI defaults', () => {
   it.each(['33', '34', '35'])('retains v%s parameter and local composite defaults', (version) => {
     const source = fixture(`normalization-coverage-v${version}`);
-    const controller = parseString(source, 'l5x');
+    const controller = parseController(source);
     const document = parseDocumentString(source, 'l5x');
     const aois = [controller.data?.aois[0], document.data?.resources.find((r) => r.kind === 'aoi')?.data];
 
@@ -68,7 +69,7 @@ describe('AOI defaults', () => {
 
   it('retains sanitized v17 export arrays, structures, and array elements with structures', () => {
     const source = fixture('aoi-defaults-v17');
-    const controller = parseString(source, 'l5x');
+    const controller = parseController(source);
     const document = parseDocumentString(source, 'l5x');
     expect(controller).toMatchObject({ success: true, status: 'partial' });
     expect(document).toMatchObject({ success: true, status: 'partial' });
@@ -110,7 +111,7 @@ describe('AOI defaults', () => {
     const source = fixture('aoi-v35')
       .replace('<![CDATA[0]]></DefaultData>', '<![CDATA[2]]></DefaultData><DefaultData Format="Decorated"><DataValue DataType="BOOL" Value="9" /></DefaultData>')
       .replace('<![CDATA[1]]></DefaultData>', '3</DefaultData><DefaultData Format="Decorated"><DataValue DataType="BOOL" Value="8" /></DefaultData>');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result).toMatchObject({ success: true, status: 'complete' });
     expect(result.data?.aois[0].parameters.find((p) => p.name === 'In')).toMatchObject({
       defaultValue: 9, defaultData: [
@@ -125,14 +126,14 @@ describe('AOI defaults', () => {
       ],
     });
     const tagSource = fixture('tag-values-v35').replace('<![CDATA[10]]></Data>', '<![CDATA[2]]></Data>');
-    expect(parseString(tagSource, 'l5x').data?.tags.find((tag) => tag.name === 'ConstantCounter')?.value).toBe(10);
+    expect(parseController(tagSource).data?.tags.find((tag) => tag.name === 'ConstantCounter')?.value).toBe(10);
   });
 
   it('keeps missing defaults absent and reads String CDATA without inventing a number', () => {
     const source = fixture('aoi-v35')
       .replace('<DefaultData Format="L5K"><![CDATA[0]]></DefaultData>', '<DefaultData Format="String"><![CDATA[\'abc\']]></DefaultData>')
       .replace('<DefaultData Format="L5K"><![CDATA[1]]></DefaultData>', '<DefaultData Format="Decorated"><DataValue DataType="BOOL" Value="" /></DefaultData>');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result).toMatchObject({ success: true, status: 'complete' });
     expect(result.data?.aois[0].parameters.find((p) => p.name === 'EnableIn')?.defaultData).toBeUndefined();
     expect(result.data?.aois[0].parameters.find((p) => p.name === 'In')).toMatchObject({
@@ -143,7 +144,7 @@ describe('AOI defaults', () => {
 
   it('reports dimensions that cannot be represented as integer extents', () => {
     const source = fixture('normalization-coverage-v35').replace('Name="Matrix" DataType="DINT" Dimensions="2,3"', 'Name="Matrix" DataType="DINT" Dimensions="2,x"');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result).toMatchObject({ success: true, status: 'partial' });
     expect(result.data?.aois[0].localTags[0].dimensions).toEqual([]);
     expect(result.warnings).toContainEqual(expect.objectContaining({
@@ -200,7 +201,7 @@ describe('AOI defaults', () => {
     expect(base).toContain(before);
     const source = base.replace(before, after);
     expect(source).toContain(after);
-    const controller = parseString(source, 'l5x');
+    const controller = parseController(source);
     const document = parseDocumentString(source, 'l5x');
     const aoiPath = '/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[1]';
     const expectedPath = aoiPath + path;
@@ -244,8 +245,8 @@ describe('AOI defaults', () => {
     const newSource = oldSource
       .replace('<Element Index="[1]" Value="9" /><Element Index="[0]" Value="7" />', '<Element Index="[1]" Value="10" /><Element Index="[0]" Value="7" />')
       .replace('<Element Index="[1,2]" Value="6" />', '<Element Index="[1,2]" Value="8" />');
-    const oldController = parseString(oldSource, 'l5x').data;
-    const newController = parseString(newSource, 'l5x').data;
+    const oldController = parseController(oldSource).data;
+    const newController = parseController(newSource).data;
     expect(oldController).toBeDefined();
     expect(newController).toBeDefined();
 

@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { L5XParser } from '../../src/parsers/l5x';
 import type { NormalizedController } from '../../src/types/normalized';
 import {
   L5X_COMPATIBILITY_MATRIX_VERSION,
@@ -11,6 +10,7 @@ import {
   type L5XParseStatus,
   type L5XSourceCounts,
 } from '../fixtures/l5x/manifest';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 
@@ -286,7 +286,7 @@ describe('L5X compatibility contract', () => {
 
   it.each(L5X_FIXTURES)('$id matches the declared current parser baseline', (fixture) => {
     const source = readFileSync(join(fixtureDirectory, fixture.file), 'utf-8');
-    const result = new L5XParser().parse(source);
+    const result = parseController(source);
 
     expect(result.success).toBe(fixture.currentParser.success);
     expect(result.status).toBe(fixture.expectedParseStatus);

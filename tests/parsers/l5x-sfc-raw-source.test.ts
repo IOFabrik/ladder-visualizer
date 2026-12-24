@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { L5XParser, parseString, parseBuffer, parseFile, parseDocumentString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
 import type { NormalizedRoutine } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 const read = (name: string) => readFileSync(join(__dirname, '../fixtures/l5x', `${name}.L5X`), 'utf8');
 const cp = '/RSLogix5000Content/Controller[1]';
@@ -23,7 +24,7 @@ function assertSource(routine: NormalizedRoutine, source: string, text: string, 
 describe('complete original SFC routine XML', () => {
   it.each([33, 34, 35])('v%i retains every body and nested construct through public parsing', major => {
     const source = read(`sfc-raw-v${major}`);
-    const result = parseString(source);
+    const result = parseController(source);
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');
     const routines = result.data!.programs[0].routines;
@@ -46,7 +47,7 @@ describe('complete original SFC routine XML', () => {
     const source = '\uFEFF' + read('sfc-raw-v35')
       .replace('<!-- Keep', '<!-- <Routine Name="Fake" Type="SFC" /> </Routine> -->\n          <?view text="</Routine> >"?>\n          <!-- Keep')
       .replaceAll('\n', ending);
-    const result = new L5XParser().parseDocument(source);
+    const result = parseDocumentString(source);
     expect(result.success).toBe(true);
     const resource = result.data!.resources.find(r => r.sourcePath === firstPath)!;
     expect(resource.kind).toBe('routine');
@@ -74,36 +75,33 @@ describe('complete original SFC routine XML', () => {
   it('attaches source to AOI-owned SFC routines independently of program ownership', () => {
     const routine = '<Routine Name="Sequence" Type="SFC"><SFCContent SheetOrientation="Portrait" /></Routine>';
     const source = read('aoi-v35').replace('<Routine Name="EmptyStructured" Type="ST"><STContent /></Routine>', routine);
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result.success).toBe(true);
     assertSource(result.data!.aois[0].routines[2], source, routine, `${cp}/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[1]/Routines[1]/Routine[3]`);
   });
 
   it.each([17, 32])('transports original SFC source in v%i envelopes without claiming XSD coverage', major => {
     const source = read('sfc-raw-v35').replace('SoftwareRevision="35.01"', `SoftwareRevision="${major}.00"`);
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result.success).toBe(true);
     assertSource(result.data!.programs[0].routines[1], source, expectedRoutine(source), firstPath);
   });
 
-  it('retains the same source through buffer and asynchronous file entry points', async () => {
+  it('keeps source offsets exact for CRLF exports', () => {
     const source = read('sfc-raw-v35').replaceAll('\n', '\r\n');
-    const buffer = new TextEncoder().encode(source).buffer;
-    const file = { name: 'Sequence.L5X', size: buffer.byteLength, text: async () => source } as File;
-    for (const result of [parseBuffer(buffer, 'l5x'), await parseFile(file)]) {
-      expect(result.success).toBe(true);
-      assertSource(result.data!.programs[0].routines[1], source, expectedRoutine(source), firstPath);
-    }
+    const result = parseController(source);
+    expect(result.success).toBe(true);
+    assertSource(result.data!.programs[0].routines[1], source, expectedRoutine(source), firstPath);
   });
 
   it('keeps a bodyless non-self-closing routine intact', () => {
     const source = read('sfc-raw-v35').replace('<Routine Name="Empty" Type="SFC" />', '<Routine Name="Empty" Type="SFC"> <!-- no body --> </Routine>');
-    assertSource(parseString(source, 'l5x').data!.programs[0].routines[2], source, '<Routine Name="Empty" Type="SFC"> <!-- no body --> </Routine>', `${cp}/Programs[1]/Program[1]/Routines[1]/Routine[3]`);
+    assertSource(parseController(source).data!.programs[0].routines[2], source, '<Routine Name="Empty" Type="SFC"> <!-- no body --> </Routine>', `${cp}/Programs[1]/Program[1]/Routines[1]/Routine[3]`);
   });
 
   it('preserves opaque nested XML without claiming semantic completeness', () => {
     const source = read('sfc-v35').replace('</SFCContent>', '<VendorExtension Keep="&amp;"><![CDATA[uninterpreted]]></VendorExtension></SFCContent>');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result.success).toBe(true);
     expect(result.status).toBe('partial');
     expect(result.data!.programs[0].routines[0].rawSource!.text).toContain('<VendorExtension Keep="&amp;"><![CDATA[uninterpreted]]></VendorExtension>');
@@ -111,9 +109,9 @@ describe('complete original SFC routine XML', () => {
 
   it('continues to reject malformed, unsafe and resource-limited inputs before extraction', () => {
     const source = read('sfc-raw-v35');
-    expect(parseString(source.slice(0, source.indexOf('</SFCContent>')), 'l5x').success).toBe(false);
-    expect(parseString('<!DOCTYPE RSLogix5000Content>' + source, 'l5x').errors?.[0].code).toBe('UNSAFE_XML_ENTITY');
-    expect(parseString(source, 'l5x', { resourceLimits: { maxXmlNodes: 5 } }).errors?.[0].code).toBe('XML_NODE_LIMIT_EXCEEDED');
-    expect(parseString(source, 'l5x', { timeoutMs: 0 }).errors?.[0].code).toBe('PARSE_TIMEOUT');
+    expect(parseController(source.slice(0, source.indexOf('</SFCContent>'))).success).toBe(false);
+    expect(parseController('<!DOCTYPE RSLogix5000Content>' + source).errors?.[0].code).toBe('UNSAFE_XML_ENTITY');
+    expect(parseController(source, { resourceLimits: { maxXmlNodes: 5 } }).errors?.[0].code).toBe('XML_NODE_LIMIT_EXCEEDED');
+    expect(parseController(source, { timeoutMs: 0 }).errors?.[0].code).toBe('PARSE_TIMEOUT');
   });
 });

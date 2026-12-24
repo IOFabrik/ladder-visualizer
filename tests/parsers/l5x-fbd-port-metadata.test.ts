@@ -2,15 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildFBDSheetLayout } from '../../src/layout';
-import { parseString } from '../../src/parsers';
-import * as l5xPublic from '../../src/parsers/l5x';
-import { FBD_INSTRUCTION_METADATA } from '../../src/parsers/l5x';
+import { FBD_FUNCTION_METADATA } from '../../src/parsers/l5x/fbd-metadata';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const read = (name: string) => readFileSync(join(fixtureDirectory, `${name}.L5X`), 'utf8');
 
 function routine(source: string, name = 'LevelControl') {
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   expect(result.success).toBe(true);
   return {
     result,
@@ -81,7 +80,7 @@ function blockProgram(options: {
 }
 
 function parsedElements(source: string) {
-  const result = parseString(source, 'l5x');
+  const result = parseController(source);
   expect(result.success).toBe(true);
   return {
     result,
@@ -90,13 +89,8 @@ function parsedElements(source: string) {
 }
 
 describe('generic FBD Block port inference', () => {
-  it('publishes Function-only built-in metadata while preserving the deprecated catalog alias', () => {
-    const functionMetadata = Reflect.get(l5xPublic, 'FBD_FUNCTION_METADATA');
-    const functionResolver = Reflect.get(l5xPublic, 'resolveBuiltInFBDFunctionMetadata');
-
-    expect(functionMetadata).toBe(FBD_INSTRUCTION_METADATA);
-    expect(typeof functionResolver).toBe('function');
-    expect(FBD_INSTRUCTION_METADATA.map((entry) => [entry.mnemonic, entry.forms])).toEqual([
+  it('has built-in metadata for functions only', () => {
+    expect(FBD_FUNCTION_METADATA.map((entry) => [entry.mnemonic, entry.forms])).toEqual([
       ['ADD', ['function']],
       ['MUL', ['function']],
       ['SUB', ['function']],
@@ -247,7 +241,7 @@ describe('generic FBD Block port inference', () => {
   });
 
   it('resolves AOI-owned Blocks from LocalTag decorated DefaultData', () => {
-    const result = parseString(read('fbd-aoi-v35'), 'l5x');
+    const result = parseController(read('fbd-aoi-v35'));
     const block = result.data?.aois[0]?.routines[0]?.fbd?.sheets[0]?.elements.find(
       (element) => element.kind === 'block'
     );
@@ -561,9 +555,7 @@ describe('generic FBD Block port inference', () => {
       arrays: [{ name: 'StorageArray' }],
       arrayRequirements: [],
     });
-    expect(
-      body?.diagnostics.some((diagnostic) => diagnostic.code === 'FBD_MISSING_REQUIRED_ARRAY')
-    ).toBe(false);
+    expect(body?.diagnostics).toEqual([]);
   });
 
   it('does not borrow a decorated structure from another Tag with the same DataType', () => {

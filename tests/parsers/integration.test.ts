@@ -1,35 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { parseFile, parseString, parserRegistry } from '../../src/parsers';
-import { createTagResolver } from '../../src/parsers/tag-resolver';
 import {
   clearAOIs,
   globalInstructionRegistry,
   registerAOI,
 } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 const l5xPath = join(__dirname, '../../examples/ACDTestsWithAOI.L5X');
 const l5xContent = readFileSync(l5xPath, 'utf-8');
-const parsedExample = parseString(l5xContent, 'l5x');
+const parsedExample = parseController(l5xContent);
 
 if (!parsedExample.success || !parsedExample.data) {
   throw new Error(parsedExample.errors?.map((error) => error.message).join(', ') || 'Failed to parse example L5X');
 }
 
 const controller = parsedExample.data;
-
-const minimalJsonContent = JSON.stringify({
-  serial_number: 'TEST-JSON',
-  comm_path: '',
-  created_date: '',
-  modified_date: '',
-  data_types: [],
-  tags: [],
-  programs: [],
-  aois: [],
-  map_devices: [],
-});
 
 function createAOIController(parameterName: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -79,12 +66,9 @@ describe('Integration: Sanitized L5X Controller Export', () => {
     }
   });
 
-  it('indexes tags and data types from the example controller', () => {
-    const resolver = createTagResolver(controller);
-
-    expect(resolver.getAllTags().length).toBeGreaterThan(0);
-    expect(resolver.getTag('DINT')?.dataType).toBe('DINT');
-    expect(resolver.getDataType('UDT_Test')).toBeDefined();
+  it('reads tags and data types from the example controller', () => {
+    expect(controller.tags.find(({ name }) => name === 'DINT')?.dataType).toBe('DINT');
+    expect(controller.dataTypeCatalog?.some(({ name }) => name === 'UDT_Test')).toBe(true);
   });
 
   it('parses contact and coil instructions from the example controller', () => {
@@ -98,46 +82,7 @@ describe('Integration: Sanitized L5X Controller Export', () => {
   });
 });
 
-describe('Integration: Unified parseString API', () => {
-  it('auto-detects the sanitized L5X example', () => {
-    const result = parseString(l5xContent);
-
-    expect(result.success).toBe(true);
-    expect(result.data?.sourceFormat).toBe('l5x');
-    expect(result.data?.name).toBe('ACDTests');
-    expect(result.data?.programs.length).toBeGreaterThan(0);
-    expect(result.data?.dataTypes.length).toBeGreaterThan(0);
-  });
-
-  it('parses the sanitized L5X example with an explicit format hint', () => {
-    const result = parseString(l5xContent, 'l5x');
-
-    expect(result.success).toBe(true);
-    expect(result.data?.sourceFormat).toBe('l5x');
-  });
-
-  it('still auto-detects JSON without keeping a second multi-megabyte fixture', () => {
-    const result = parseString(minimalJsonContent);
-
-    expect(result.success).toBe(true);
-    expect(result.data?.sourceFormat).toBe('json');
-  });
-
-  it('still parses JSON with an explicit format hint', () => {
-    const result = parseString(minimalJsonContent, 'json');
-
-    expect(result.success).toBe(true);
-    expect(result.data?.sourceFormat).toBe('json');
-  });
-
-  it('has both JSON and L5X parsers registered', () => {
-    const allParsers = parserRegistry.getAllParsers();
-
-    expect(allParsers.length).toBeGreaterThanOrEqual(2);
-    expect(parserRegistry.getParser('rockwell-json')).toBeDefined();
-    expect(parserRegistry.getParser('rockwell-l5x')).toBeDefined();
-  });
-
+describe('Integration: AOI definitions stay with their document', () => {
   it('does not mutate the global AOI registry while parsing', () => {
     const sentinelMnemonic = '__PARSE_ISOLATION_SENTINEL__';
     clearAOIs(globalInstructionRegistry);
@@ -147,7 +92,7 @@ describe('Integration: Unified parseString API', () => {
     });
 
     try {
-      const result = parseString(createAOIController('ControllerInput'), 'l5x');
+      const result = parseController(createAOIController('ControllerInput'));
 
       expect(result.success).toBe(true);
       expect(globalInstructionRegistry.has(sentinelMnemonic)).toBe(true);
@@ -167,7 +112,7 @@ describe('Integration: Unified parseString API', () => {
     }, { overwrite: true });
 
     try {
-      const result = parseString(createAOIController('ControllerInput'), 'l5x');
+      const result = parseController(createAOIController('ControllerInput'));
       const rung = result.data?.programs[0]?.routines[0]?.rungs[0];
 
       expect(result.success).toBe(true);
@@ -183,8 +128,8 @@ describe('Integration: Unified parseString API', () => {
   });
 
   it('keeps AOI metadata isolated across interleaved controller results', () => {
-    const first = parseString(createAOIController('FirstControllerInput'), 'l5x');
-    const second = parseString(createAOIController('SecondControllerInput'), 'l5x');
+    const first = parseController(createAOIController('FirstControllerInput'));
+    const second = parseController(createAOIController('SecondControllerInput'));
 
     expect(first.context?.instructionRegistry).not.toBe(second.context?.instructionRegistry);
     expect(first.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
@@ -201,35 +146,5 @@ describe('Integration: Unified parseString API', () => {
       mnemonic: 'SharedAOI',
       category: 'aoi',
     });
-  });
-
-  it('keeps overlapping asynchronous file parses isolated', async () => {
-    const firstContent = createAOIController('DelayedInput');
-    const secondContent = createAOIController('ImmediateInput');
-    let releaseFirstRead: (() => void) | undefined;
-    const firstFile = {
-      name: 'delayed.L5X',
-      size: new TextEncoder().encode(firstContent).byteLength,
-      text: () => new Promise<string>((resolve) => {
-        releaseFirstRead = () => resolve(firstContent);
-      }),
-    } as File;
-    const secondFile = {
-      name: 'immediate.L5X',
-      size: new TextEncoder().encode(secondContent).byteLength,
-      text: async () => secondContent,
-    } as File;
-
-    const delayedParse = parseFile(firstFile);
-    const immediateResult = await parseFile(secondFile);
-    releaseFirstRead?.();
-    const delayedResult = await delayedParse;
-
-    expect(immediateResult.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'Instance', 'ImmediateInput',
-    ]);
-    expect(delayedResult.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'Instance', 'DelayedInput',
-    ]);
   });
 });

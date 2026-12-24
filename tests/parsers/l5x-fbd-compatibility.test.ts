@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
-import { L5XParser, parseDocumentString, parseString } from '../../src/parsers';
-import type { L5XContent, L5XFBDContent } from '../../src/parsers/l5x';
+import { parseDocumentString } from '../../src/parsers';
+import type { L5XContent, L5XFBDContent } from '../../src/parsers/l5x/l5x-types';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const read = (name: string) => readFileSync(join(fixtureDirectory, `${name}.L5X`), 'utf8');
@@ -35,9 +36,7 @@ function body(onlineEditType?: string): string {
 
 function expectUnsupported(source: string, path = routinePath, states?: string) {
   for (const result of [
-    new L5XParser().parse(source),
-    new L5XParser().validate(source),
-    parseString(source, 'l5x'),
+    parseController(source),
     parseDocumentString(source, 'l5x'),
   ]) {
     expect(result).toMatchObject({

@@ -2,23 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { XMLParser } from 'fast-xml-parser';
-import {
-  L5XParser,
-  parseDocumentString,
-  parseDocumentBuffer,
-  parseDocumentFile,
-  parseString,
-  parseBuffer,
-  parseFile,
-} from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
 import type { PlcDocument, PlcResource } from '../../src/types';
 import { L5X_FIXTURES } from '../fixtures/l5x/manifest';
+import { parseController } from '../parse-controller';
 
 const read = (name: string) =>
   readFileSync(join(__dirname, '../fixtures/l5x', `${name}.L5X`), 'utf8');
-const buffer = (source: string) => new TextEncoder().encode(source).buffer;
-const file = (source: string): File =>
-  ({ name: 'fixture.L5X', size: buffer(source).byteLength, text: async () => source }) as File;
 const cp = '/RSLogix5000Content/Controller[1]';
 const kinds: Record<string, PlcResource['kind']> = {
   Controller: 'controller',
@@ -87,7 +77,7 @@ describe('L5X target-aware document contract', () => {
         if (resource.kind !== 'controller')
           expect(doc.resources.some((owner) => owner.id === resource.ownerId)).toBe(true);
       }
-      const legacy = parseString(source, 'l5x');
+      const legacy = parseController(source);
       expect(legacy.success).toBe(true);
       expect(doc.resources.find((resource) => resource.kind === 'controller')?.data).toEqual(
         legacy.data
@@ -354,7 +344,7 @@ describe('L5X target-aware document contract', () => {
 
   it('rejects ambiguous targets instead of choosing the first same-name routine', () => {
     const source = read('document-envelope-v35').replace('Name="Other"', 'Name="Main"');
-    for (const result of [parseDocumentString(source, 'l5x'), parseString(source, 'l5x')]) {
+    for (const result of [parseDocumentString(source, 'l5x'), parseController(source)]) {
       expect(result.success).toBe(false);
       expect(result.data).toBeUndefined();
       expect(result.errors?.[0]).toMatchObject({
@@ -381,7 +371,7 @@ describe('L5X target-aware document contract', () => {
     const source =
       '<RSLogix5000Content TargetName="Missing" TargetType="Program"><Controller Name="Context"/></RSLogix5000Content>';
     expect(parseDocumentString(source, 'l5x').errors?.[0]?.code).toBe('MISSING_L5X_TARGET');
-    expect(parseString(source, 'l5x').errors?.[0]?.code).toBe('MISSING_L5X_TARGET');
+    expect(parseController(source).errors?.[0]?.code).toBe('MISSING_L5X_TARGET');
   });
 
   it('rejects unsupported export families explicitly', () => {
@@ -423,17 +413,7 @@ describe('L5X target-aware document contract', () => {
     expect(first.data).not.toBe(second.data);
   });
 
-  it('supports direct parser, buffer and asynchronous file entry points', async () => {
-    const source = read('tags-v35');
-    const expected = document(source);
-    expect(new L5XParser().parseDocument(source).data).toEqual(expected);
-    expect(parseDocumentBuffer(buffer(source)).data).toEqual(expected);
-    expect((await parseDocumentFile(file(source))).data).toEqual(expected);
-    expect(parseBuffer(buffer(source)).success).toBe(true);
-    expect((await parseFile(file(source))).success).toBe(true);
-  });
-
-  it('preserves malformed XML, cancellation, timeout, entity and byte/node/depth guards', async () => {
+  it('preserves malformed XML, cancellation, timeout, entity and byte/node/depth guards', () => {
     expect(parseDocumentString(read('malformed-truncated-v35'), 'l5x').errors?.[0]?.code).toBe(
       'INVALID_XML'
     );
@@ -450,8 +430,7 @@ describe('L5X target-aware document contract', () => {
       'PARSE_TIMEOUT'
     );
     expect(
-      parseDocumentBuffer(buffer(source), 'l5x', { resourceLimits: { maxSourceBytes: 2 } })
-        .errors?.[0]?.code
+      parseDocumentString(source, 'l5x', { resourceLimits: { maxSourceBytes: 2 } }).errors?.[0]?.code
     ).toBe('SOURCE_BYTE_LIMIT_EXCEEDED');
     expect(
       parseDocumentString(source, 'l5x', { resourceLimits: { maxXmlNodes: 2 } }).errors?.[0]?.code
@@ -459,35 +438,6 @@ describe('L5X target-aware document contract', () => {
     expect(
       parseDocumentString(source, 'l5x', { resourceLimits: { maxXmlDepth: 2 } }).errors?.[0]?.code
     ).toBe('XML_DEPTH_LIMIT_EXCEEDED');
-    const unread = {
-      name: 'huge.L5X',
-      size: 100,
-      text: () => {
-        throw new Error('must not read');
-      },
-    } as unknown as File;
-    expect(
-      (await parseDocumentFile(unread, { resourceLimits: { maxSourceBytes: 2 } })).errors?.[0]?.code
-    ).toBe('SOURCE_BYTE_LIMIT_EXCEEDED');
-    expect((await parseDocumentFile({ ...unread, size: 1 } as File)).errors?.[0]?.code).toBe(
-      'FILE_READ_ERROR'
-    );
-  });
-
-  it('preserves existing JSON parsing and explicitly limits document parsing to capable parsers', () => {
-    const source = JSON.stringify({
-      serial_number: 'test',
-      comm_path: '',
-      created_date: '',
-      modified_date: '',
-      data_types: [],
-      tags: [],
-      programs: [],
-      aois: [],
-      map_devices: [],
-    });
-    expect(parseString(source).success).toBe(true);
-    expect(parseDocumentString(source).errors?.[0]?.code).toBe('UNSUPPORTED_FORMAT');
   });
 
   it('parses the sanitized example through the public document API', () => {

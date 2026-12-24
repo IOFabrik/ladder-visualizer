@@ -4,16 +4,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createPredefinedDataTypes, withPredefinedDataTypes } from '../../src/data-types/predefined';
-import { parseString, parseDocumentString, createTagResolver } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
 import { diffControllers } from '../../src/diff';
 import type { NormalizedDataType } from '../../src/types';
 import fingerprints from '../fixtures/data-types/pdf-catalog-fingerprints.json';
+import { parseController } from '../parse-controller';
 
 const source = readFileSync(join(__dirname, '../fixtures/l5x/data-type-catalog-v35.L5X'), 'utf8');
-const emptyJSON = {
-  serial_number: '', comm_path: 'Catalog', created_date: '', modified_date: '',
-  data_types: [], tags: [], programs: [], aois: [], map_devices: [],
-};
 
 describe('Studio 5000 reference catalog', () => {
   it('preserves every PDF-derived definition, member order and field against the source fingerprints', () => {
@@ -99,53 +96,40 @@ describe('catalog integration', () => {
       /<Structure DataType="TIMER">[\s\S]*?<\/Structure>/,
       '<Structure DataType="TIMER"/>'
     );
-    const result = parseString(emptyTimer, 'l5x');
+    const result = parseController(emptyTimer);
     expect(result.success).toBe(true);
-    const timer = createTagResolver(result.data!).getDataType('TIMER')!;
+    const timer = result.data!.dataTypeCatalog!.find((type) => type.name === 'TIMER')!;
     expect(timer.resolution).toBe('Inferred');
     expect(timer.members).toEqual([]);
     expect(timer.sizeInBytes).toBeUndefined();
     expect(timer.provenance).toContain('Tags/TimerValue');
   });
 
-  it('exposes all predefined types in L5X and JSON without adding source declarations or resources', () => {
-    const l5x = parseString(source, 'l5x').data!;
-    const json = parseString(JSON.stringify(emptyJSON), 'json').data!;
+  it('exposes all predefined types without adding source declarations or resources', () => {
+    const l5x = parseController(source).data!;
     const expected = createPredefinedDataTypes().map((type) => type.name);
-    for (const controller of [l5x, json]) {
-      expect(controller.dataTypeCatalog?.map((type) => type.name)).toEqual(expect.arrayContaining(expected));
-      expect(createTagResolver(controller).getDataType('AXIS_CIP_DRIVE')?.members).toHaveLength(782);
-    }
+    expect(l5x.dataTypeCatalog?.map((type) => type.name)).toEqual(expect.arrayContaining(expected));
+    expect(l5x.dataTypeCatalog?.find((type) => type.name === 'AXIS_CIP_DRIVE')?.members).toHaveLength(782);
     expect(l5x.dataTypes.map((type) => type.name)).toEqual(['PumpState', 'STRING_12']);
-    expect(json.dataTypes).toEqual([]);
     const document = parseDocumentString(source, 'l5x').data!;
     expect(document.resources.filter((resource) => resource.kind === 'dataType')).toHaveLength(2);
     const withoutCatalog = { ...l5x, dataTypeCatalog: undefined };
     expectNoTypedChanges(diffControllers(withoutCatalog, l5x));
   });
 
-  it('uses exported member types instead of catalog member types in L5X and JSON', () => {
-    // Synthetic disagreement probes; not new Studio export compatibility evidence.
+  it('uses exported member types instead of catalog member types', () => {
+    // Synthetic disagreement probe; not new Studio export compatibility evidence.
     const differentTimer = source.replace('Name="PRE" DataType="DINT"', 'Name="PRE" DataType="INT"');
-    const l5x = parseString(differentTimer, 'l5x').data!;
+    const l5x = parseController(differentTimer).data!;
     const timer = l5x.dataTypeCatalog!.find((type) => type.name === 'TIMER')!;
     expect(timer.members.map((member) => member.name)).toEqual(['PRE', 'ACC', 'EN']);
     expect(timer.members[0].dataType).toBe('INT');
     expect(timer.sizeInBytes).toBeUndefined();
-    const input = { ...emptyJSON, data_types: [{
-      name: 'TIMER', family: 'NoFamily', cls: 'ProductDefined',
-      members: [{ name: 'Exported', data_type: 'INT', dimension: 0, radix: 'Hex', hidden: false, external_access: 'Read Only' }],
-    }] };
-    const json = parseString(JSON.stringify(input), 'json').data!;
-    expect(json.dataTypeCatalog!.find((type) => type.name === 'TIMER')).toMatchObject({
-      resolution: 'Declared', members: [{ name: 'Exported', dataType: 'INT', externalAccess: 'ReadOnly' }],
-    });
-    expect(json.dataTypeCatalog!.find((type) => type.name === 'TIMER')?.members).toHaveLength(1);
   });
 
   it('uses the same reference snapshot without gating input versions', () => {
     for (const version of ['17.00', '38.00', '99.00']) {
-      const result = parseString(source.replace('35.01', version), 'l5x');
+      const result = parseController(source.replace('35.01', version));
       expect(result.success).toBe(true);
       expect(result.data?.dataTypeCatalog?.find((type) => type.name === 'MESSAGE')?.resolution).toBe('Predefined');
     }

@@ -1,18 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseString, parseDocumentString } from '../../src/parsers';
+import { parseDocumentString } from '../../src/parsers';
 import { diffAttributes, diffControllers } from '../../src/diff';
 import type { NormalizedConfigurationTagValue } from '../../src/types';
+import { parseController } from '../parse-controller';
 
 const fixture = readFileSync(join(__dirname, '../fixtures/l5x/configuration/motion-message-v34.L5X'), 'utf8');
 const envelope = (body: string) => `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetType="Controller" TargetName="Test"><Controller Name="Test">${body}</Controller></RSLogix5000Content>`;
 const tag = (data: string) => `<Tags><Tag Name="Axis" TagType="Base" DataType="AXIS_VIRTUAL">${data}</Tag></Tags>`;
-const configuration = (source: string) => parseString(source, 'l5x').data!.tags[0].data![0].values[0] as NormalizedConfigurationTagValue;
+const configuration = (source: string) => parseController(source).data!.tags[0].data![0].values[0] as NormalizedConfigurationTagValue;
 
 describe('exported motion and message configuration', () => {
   it('retains all attributes from the v34 export-derived fixture through the public API', () => {
-    const result = parseString(fixture, 'l5x');
+    const result = parseController(fixture);
     expect(result).toMatchObject({ success: true, status: 'complete' });
     const tags = result.data!.tags;
     expect(tags.map(t => [t.name, Object.keys((t.data![0].values[0] as NormalizedConfigurationTagValue).attributes).length]))
@@ -30,7 +31,7 @@ describe('exported motion and message configuration', () => {
 
   it('keeps unknown attributes, precision, whitespace, empty strings and XML-decoded text', () => {
     const source = envelope(tag('<Data Format="Axis"><AxisParameters FutureField="9007199254740993" Leading="0001" Empty="" Whitespace="  A  B  " Text="&lt;NA&gt; &amp; &quot;x&quot;" __proto__="vendor" /></Data>'));
-    expect(parseString(source, 'l5x').status).toBe('complete');
+    expect(parseController(source).status).toBe('complete');
     expect(configuration(source).attributes).toEqual({ FutureField: '9007199254740993', Leading: '0001', Empty: '',
       Whitespace: '  A  B  ', Text: '<NA> & "x"', ['__proto__']: 'vendor' });
     expect(Object.getPrototypeOf(configuration(source).attributes)).toBe(Object.prototype);
@@ -42,7 +43,7 @@ describe('exported motion and message configuration', () => {
       <Parameters><Parameter Name="P" TagType="Base" DataType="MESSAGE" Usage="Input">${data}</Parameter></Parameters>
       <LocalTags><LocalTag Name="L" DataType="MESSAGE">${data}</LocalTag></LocalTags></Program></Programs>
       <AddOnInstructionDefinitions><AddOnInstructionDefinition Name="A" Revision="1.0"><Parameters><Parameter Name="P" TagType="Base" DataType="MESSAGE" Usage="Input">${data}</Parameter></Parameters><LocalTags><LocalTag Name="L" DataType="MESSAGE">${data}</LocalTag></LocalTags></AddOnInstructionDefinition></AddOnInstructionDefinitions>`);
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result).toMatchObject({ success: true, status: 'complete' });
     const c = result.data!;
     const expected = [{ format: 'Message', values: [{ kind: 'configuration', elementName: 'MessageParameters', attributes: { Future: '00' } }] }];
@@ -51,8 +52,8 @@ describe('exported motion and message configuration', () => {
     expect(c.programs[0].localTags[0].defaultData).toEqual(expected);
     expect(c.aois[0].parameters[0].defaultData).toEqual(expected);
     expect(c.aois[0].localTags[0].defaultData).toEqual(expected);
-    const nested = parseString(source.replaceAll('<MessageParameters Future="00" />',
-      '<MessageParameters Future="00"><Unmodeled /></MessageParameters>'), 'l5x');
+    const nested = parseController(source.replaceAll('<MessageParameters Future="00" />',
+      '<MessageParameters Future="00"><Unmodeled /></MessageParameters>'));
     expect(nested.status).toBe('partial');
     expect(nested.warnings?.filter(warning => warning.location?.path?.endsWith('/MessageParameters[1]/Unmodeled[1]'))
       .map(warning => warning.code).sort()).toEqual([
@@ -84,7 +85,7 @@ describe('exported motion and message configuration', () => {
   });
 
   it('keeps empty and repeated configuration records separate', () => {
-    const result = parseString(envelope(tag('<Data Format="Axis"><AxisParameters /><AxisParameters A="2" /></Data>')), 'l5x');
+    const result = parseController(envelope(tag('<Data Format="Axis"><AxisParameters /><AxisParameters A="2" /></Data>')));
     expect(result).toMatchObject({ success: true, status: 'complete' });
     expect(result.data!.tags[0].data![0].values).toEqual([
       { kind: 'configuration', elementName: 'AxisParameters', attributes: {} },
@@ -93,8 +94,8 @@ describe('exported motion and message configuration', () => {
   });
 
   it('reports exact exported changes through controller and attribute comparisons', () => {
-    const before = parseString(fixture, 'l5x').data!;
-    const after = parseString(fixture.replace('HomePosition="16.0"', 'HomePosition="16"'), 'l5x').data!;
+    const before = parseController(fixture).data!;
+    const after = parseController(fixture.replace('HomePosition="16.0"', 'HomePosition="16"')).data!;
     expect(diffControllers(before, after).tags).toMatchObject([{ name: 'Rx', kind: 'modified', propertyChanges: [{ property: 'data' }] }]);
     expect(diffAttributes(
       { Same: '0', Precision: '16.0', Removed: '', List: 'A B' },
@@ -106,7 +107,7 @@ describe('exported motion and message configuration', () => {
       { name: 'Removed', kind: 'removed', oldValue: '', newValue: undefined },
       { name: 'Same', kind: 'unchanged', oldValue: '0', newValue: '0' },
     ]);
-    expect(diffControllers(before, parseString(fixture.replace('HomeMode="Active" HomeDirection="Bi-directional Forward"',
-      'HomeDirection="Bi-directional Forward" HomeMode="Active"'), 'l5x').data!).tags).toEqual([]);
+    expect(diffControllers(before, parseController(fixture.replace('HomeMode="Active" HomeDirection="Bi-directional Forward"',
+      'HomeDirection="Bi-directional Forward" HomeMode="Active"')).data!).tags).toEqual([]);
   });
 });

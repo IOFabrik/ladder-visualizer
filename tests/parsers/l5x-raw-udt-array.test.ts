@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseString } from '../../src/parsers';
+import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const versions = ['33', '34', '35'] as const;
@@ -9,7 +9,7 @@ const versions = ['33', '34', '35'] as const;
 describe('L5X raw-only user-defined type arrays', () => {
   it.each(versions)('preserves v%s raw data and declared packed-bit metadata', (version) => {
     const source = readFileSync(join(fixtureDirectory, `raw-udt-array-v${version}.L5X`), 'utf8');
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
 
     expect(result).toMatchObject({ success: true, status: 'partial' });
     expect(result.warnings).toContainEqual(
@@ -45,7 +45,7 @@ describe('L5X raw-only user-defined type arrays', () => {
         <Controller Use="Target" Name="LegacyDimensions"><Tags><Tag Name="Matrix" TagType="Base" DataType="DINT" Dimensions="4 5" Radix="Decimal" /></Tags></Controller>
       </RSLogix5000Content>`;
 
-    const result = parseString(source, 'l5x');
+    const result = parseController(source);
     expect(result).toMatchObject({ success: true });
     expect(result.data?.tags[0].dimensions).toEqual([4, 5]);
   });
