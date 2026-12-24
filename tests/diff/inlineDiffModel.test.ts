@@ -131,7 +131,7 @@ describe('matchRungElements', () => {
 });
 
 describe('classifyInstructionChange', () => {
-  it('treats a single contact label change as text-only and reuses shared address visibility metadata', () => {
+  it('treats a single contact label change as text-only', () => {
     const oldInstruction = instruction('XIC', 'input', ['Local:1:I.Data.0']);
     const newInstruction = instruction('XIC', 'input', ['Local:2:I.Data.1']);
 
@@ -143,18 +143,6 @@ describe('classifyInstructionChange', () => {
     expect(result.labelChange).toEqual({
       oldText: 'Local:1:I.Data.0',
       newText: 'Local:2:I.Data.1',
-    });
-    expect(result.oldRenderMetadata).toEqual({
-      label: 'Local:1:I.Data.0',
-      address: '<Local:1:I.Data.0>',
-      hasLabel: true,
-      hasAddress: true,
-    });
-    expect(result.newRenderMetadata).toEqual({
-      label: 'Local:2:I.Data.1',
-      address: '<Local:2:I.Data.1>',
-      hasLabel: true,
-      hasAddress: true,
     });
   });
 
@@ -247,22 +235,11 @@ describe('buildInlineDiffModel', () => {
       kind: 'instruction',
       state: 'text-modified',
       id: 'rung:7/seq:0',
-      oldRenderMetadata: {
-        label: 'Local:1:I.Data.0',
-        address: '<Local:1:I.Data.0>',
-        hasLabel: true,
-        hasAddress: true,
-      },
-      newRenderMetadata: {
-        label: 'Local:2:I.Data.1',
-        address: '<Local:2:I.Data.1>',
-        hasLabel: true,
-        hasAddress: true,
-      },
+      labelChange: { oldText: 'Local:1:I.Data.0', newText: 'Local:2:I.Data.1' },
     });
   });
 
-  it('keeps the same label and address metadata for the same payload inside a branch leg', () => {
+  it('builds the same text-only change for a contact inside a branch leg', () => {
     const model = buildInlineDiffModel({
       oldRung: rung(8, [
         branch(
@@ -298,18 +275,7 @@ describe('buildInlineDiffModel', () => {
     expect(firstBranch.legs[0].nodes[0]).toMatchObject({
       id: 'rung:8/seq:0/leg:0/seq:0',
       state: 'text-modified',
-      oldRenderMetadata: {
-        label: 'Local:1:I.Data.0',
-        address: '<Local:1:I.Data.0>',
-        hasLabel: true,
-        hasAddress: true,
-      },
-      newRenderMetadata: {
-        label: 'Local:2:I.Data.1',
-        address: '<Local:2:I.Data.1>',
-        hasLabel: true,
-        hasAddress: true,
-      },
+      labelChange: { oldText: 'Local:1:I.Data.0', newText: 'Local:2:I.Data.1' },
     });
   });
 

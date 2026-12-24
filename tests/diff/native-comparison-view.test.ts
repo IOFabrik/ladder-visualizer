@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDocumentString } from '../../src/parsers';
 import { diffParsedDocuments } from '../../src/diff/diffParsedDocuments';
 import type { L5XDiff } from '../../src/diff/types';
-import { sourceNamespaces } from '../../src/diff/nativeComparisonView';
+import { documentIndex } from '../../src/source-elements';
 
 const envelope = (content: string) => `<RSLogix5000Content TargetType="Controller" TargetName="C"><Controller Name="C">${content}</Controller></RSLogix5000Content>`;
 const program = (content: string) => `<Programs><Program Name="P">${content}</Program></Programs>`;
@@ -83,7 +83,7 @@ describe('source-aware native document comparison views', () => {
     expect(result.typed?.programs).toMatchObject([{ name: 'P', kind: 'added', routineDiffs: [{ name: 'New', kind: 'added' }] }]);
     expect(result.typed?.programs[0].newProgram).toBe(current.data!.resources.find(resource => resource.kind === 'program')!.data);
     expect(previous.data!.resources.some(resource => resource.kind === 'program' && resource.data.name === 'P')).toBe(true);
-    const child = previous.data!.resources.find(resource => resource.kind === 'routine')!, namespaces = sourceNamespaces(previous.data!);
+    const child = previous.data!.resources.find(resource => resource.kind === 'routine')!, namespaces = documentIndex(previous.data!);
     expect(namespaces.foreign(child.sourcePath)).toBe(false);
     expect(namespaces.resourceForeign(child)).toBe(true);
   });

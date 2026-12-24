@@ -56,40 +56,27 @@ function rung(number: number, elements: RungElement[], comment?: string): Normal
   };
 }
 
-function metadata(label: string, address?: string) {
-  return {
-    label,
-    address,
-    hasLabel: true,
-    hasAddress: Boolean(address),
-  };
-}
-
-function addedInstructionNode(id: string, value: Instruction, renderMetadata?: ReturnType<typeof metadata>) {
+function addedInstructionNode(id: string, value: Instruction) {
   return {
     kind: 'instruction',
     id,
     state: 'added',
     instruction: value,
     newInstruction: value,
-    renderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
-    newRenderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
   };
 }
 
-function removedInstructionNode(id: string, value: Instruction, renderMetadata?: ReturnType<typeof metadata>) {
+function removedInstructionNode(id: string, value: Instruction) {
   return {
     kind: 'instruction',
     id,
     state: 'removed',
     instruction: value,
     oldInstruction: value,
-    renderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
-    oldRenderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
   };
 }
 
-function unchangedInstructionNode(id: string, oldValue: Instruction, newValue = oldValue, renderMetadata?: ReturnType<typeof metadata>) {
+function unchangedInstructionNode(id: string, oldValue: Instruction, newValue = oldValue) {
   return {
     kind: 'instruction',
     id,
@@ -97,9 +84,6 @@ function unchangedInstructionNode(id: string, oldValue: Instruction, newValue = 
     instruction: newValue,
     oldInstruction: oldValue,
     newInstruction: newValue,
-    renderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
-    oldRenderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
-    newRenderMetadata: renderMetadata ?? { hasLabel: false, hasAddress: false },
   };
 }
 
@@ -110,22 +94,6 @@ function replacedInstructionNode(id: string, oldValue: Instruction, newValue: In
     state: 'replaced',
     oldInstruction: oldValue,
     newInstruction: newValue,
-    oldRenderMetadata: oldValue.category === 'input' || oldValue.category === 'output'
-      ? metadata(
-        oldValue.operands[0] ?? '',
-        oldValue.operands[0]?.includes(':') || oldValue.operands[0]?.includes('.')
-          ? `<${oldValue.operands[0]}>`
-          : undefined,
-      )
-      : { hasLabel: false, hasAddress: false },
-    newRenderMetadata: newValue.category === 'input' || newValue.category === 'output'
-      ? metadata(
-        newValue.operands[0] ?? '',
-        newValue.operands[0]?.includes(':') || newValue.operands[0]?.includes('.')
-          ? `<${newValue.operands[0]}>`
-          : undefined,
-      )
-      : { hasLabel: false, hasAddress: false },
   };
 }
 
@@ -142,8 +110,8 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
       rungNumber: 20,
       rungState: 'added',
       nodes: [
-        addedInstructionNode('rung:20/seq:0', instruction('XIC', 'input', ['StartPB']), metadata('StartPB')),
-        addedInstructionNode('rung:20/seq:1', instruction('OTE', 'output', ['RunMotor']), metadata('RunMotor')),
+        addedInstructionNode('rung:20/seq:0', instruction('XIC', 'input', ['StartPB'])),
+        addedInstructionNode('rung:20/seq:1', instruction('OTE', 'output', ['RunMotor'])),
       ],
       hasStructuralChanges: true,
       hasTextOnlyChanges: false,
@@ -161,8 +129,8 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
       rungNumber: 21,
       rungState: 'removed',
       nodes: [
-        removedInstructionNode('rung:21/seq:0', instruction('XIC', 'input', ['Permissive']), metadata('Permissive')),
-        removedInstructionNode('rung:21/seq:1', instruction('OTE', 'output', ['Clamp']), metadata('Clamp')),
+        removedInstructionNode('rung:21/seq:0', instruction('XIC', 'input', ['Permissive'])),
+        removedInstructionNode('rung:21/seq:1', instruction('OTE', 'output', ['Clamp'])),
       ],
       hasStructuralChanges: true,
       hasTextOnlyChanges: false,
@@ -189,7 +157,7 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
           instruction('XIC', 'input', ['StartPB']),
           instruction('XIO', 'input', ['StartPB']),
         ),
-        unchangedInstructionNode('rung:22/seq:1', instruction('OTE', 'output', ['RunMotor']), undefined, metadata('RunMotor')),
+        unchangedInstructionNode('rung:22/seq:1', instruction('OTE', 'output', ['RunMotor'])),
       ],
       hasStructuralChanges: true,
       hasTextOnlyChanges: false,
@@ -226,9 +194,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
               },
             },
           ],
-          renderMetadata: { hasLabel: false, hasAddress: false },
-          oldRenderMetadata: { hasLabel: false, hasAddress: false },
-          newRenderMetadata: { hasLabel: false, hasAddress: false },
         },
       ],
       hasStructuralChanges: false,
@@ -262,11 +227,8 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
             oldText: 'Local:1:I.Data.0',
             newText: 'Local:2:I.Data.1',
           },
-          renderMetadata: metadata('Local:2:I.Data.1', '<Local:2:I.Data.1>'),
-          oldRenderMetadata: metadata('Local:1:I.Data.0', '<Local:1:I.Data.0>'),
-          newRenderMetadata: metadata('Local:2:I.Data.1', '<Local:2:I.Data.1>'),
         },
-        unchangedInstructionNode('rung:24/seq:1', instruction('OTE', 'output', ['RunMotor']), undefined, metadata('RunMotor')),
+        unchangedInstructionNode('rung:24/seq:1', instruction('OTE', 'output', ['RunMotor'])),
       ],
       hasStructuralChanges: false,
       hasTextOnlyChanges: true,
@@ -305,8 +267,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                 unchangedInstructionNode(
                   'rung:25/seq:0/leg:0/seq:0',
                   instruction('XIC', 'input', ['AutoMode']),
-                  undefined,
-                  metadata('AutoMode'),
                 ),
               ],
             },
@@ -326,9 +286,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                     oldText: 'Local:1:O.Data.0',
                     newText: 'Local:2:O.Data.1',
                   },
-                  renderMetadata: metadata('Local:2:O.Data.1', '<Local:2:O.Data.1>'),
-                  oldRenderMetadata: metadata('Local:1:O.Data.0', '<Local:1:O.Data.0>'),
-                  newRenderMetadata: metadata('Local:2:O.Data.1', '<Local:2:O.Data.1>'),
                 },
               ],
             },
@@ -373,8 +330,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                 unchangedInstructionNode(
                   'rung:26/seq:0/leg:0/seq:0',
                   instruction('XIC', 'input', ['AutoMode']),
-                  undefined,
-                  metadata('AutoMode'),
                 ),
               ],
             },
@@ -396,8 +351,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                         unchangedInstructionNode(
                           'rung:26/seq:0/leg:1/seq:0/leg:0/seq:0',
                           instruction('XIC', 'input', ['ManualMode']),
-                          undefined,
-                          metadata('ManualMode'),
                         ),
                       ],
                     },
@@ -409,8 +362,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                         unchangedInstructionNode(
                           'rung:26/seq:0/leg:1/seq:0/leg:1/seq:0',
                           instruction('XIC', 'input', ['RemoteMode']),
-                          undefined,
-                          metadata('RemoteMode'),
                         ),
                       ],
                     },
@@ -426,7 +377,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                 addedInstructionNode(
                   'rung:26/seq:0/leg:2/seq:0',
                   instruction('OTE', 'output', ['AlarmLatch']),
-                  metadata('AlarmLatch'),
                 ),
               ],
             },
@@ -471,8 +421,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                 unchangedInstructionNode(
                   'rung:27/seq:0/leg:0/seq:0',
                   instruction('XIC', 'input', ['AutoMode']),
-                  undefined,
-                  metadata('AutoMode'),
                 ),
               ],
             },
@@ -484,7 +432,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                 removedInstructionNode(
                   'rung:27/seq:0/leg:1/seq:0',
                   instruction('OTE', 'output', ['AlarmLatch']),
-                  metadata('AlarmLatch'),
                 ),
               ],
             },
@@ -506,8 +453,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                         unchangedInstructionNode(
                           'rung:27/seq:0/leg:2/seq:0/leg:0/seq:0',
                           instruction('XIC', 'input', ['ManualMode']),
-                          undefined,
-                          metadata('ManualMode'),
                         ),
                       ],
                     },
@@ -519,8 +464,6 @@ export const INLINE_DIFF_MODEL_GOLDEN_FIXTURES: InlineDiffModelGoldenFixture[] =
                         unchangedInstructionNode(
                           'rung:27/seq:0/leg:2/seq:0/leg:1/seq:0',
                           instruction('XIC', 'input', ['RemoteMode']),
-                          undefined,
-                          metadata('RemoteMode'),
                         ),
                       ],
                     },

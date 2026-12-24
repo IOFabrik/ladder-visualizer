@@ -1,11 +1,13 @@
 import type { ParseResult } from '../parsers/parser-interface';
 import { encodedDataAttributeLookup } from '../parsers/l5x/l5x-encoded-data';
-import type { NormalizedController, NormalizedRoutine, NormalizedProgram, NormalizedAOI, PlcDocument } from '../types';
-import { diffControllers, diffRoutines } from './diffControllers';
+import { documentIndex, type DocumentIndex } from '../source-elements';
+import type { NormalizedController, NormalizedRoutine, PlcDocument } from '../types';
+import { compareControllers, type CompareRoutines } from './diffControllers';
+import { diffRoutineHeader, withoutBody } from './diffRoutines';
 import type { ChangeKind, L5XDiff, RoutineDiff } from './types';
-import { compareRoutineSources, indexRoutineSources, type RoutineResource, type RoutineSources } from './compareRoutineSources';
-import { matchByKey } from './matching';
-import { nativeComparisonView, sourceNamespaces } from './nativeComparisonView';
+import { compareRoutineSources, type RoutineResource } from './compareRoutineSources';
+import { matchEntities } from './matching';
+import { nativeComparisonView } from './nativeComparisonView';
 
 /** Proven absence is distinct from read failure and from an unsuccessful present parse. */
 export type ParsedDocumentRevision =
@@ -72,15 +74,14 @@ export function diffParsedDocuments(
       limits.push({ code: 'PARTIAL_PARSE', revision: side, message: 'This revision is partially normalized. Parsing status does not establish comparison coverage.' });
     }
     const encodedAttributes = encodedDataAttributeLookup(document.sourceElements);
-    const namespaces = sourceNamespaces(document);
+    const index = documentIndex(document);
     for (const encoded of document.encodedData) {
       const attributes = encodedAttributes(encoded);
-      const owner = document.resources.find(resource => ['controller', 'program', 'aoi'].includes(resource.kind) &&
-        encoded.containerPath.startsWith(`${resource.sourcePath}/`) &&
-        !encoded.containerPath.slice(resource.sourcePath.length + 1).includes('/'));
-      const own = namespaces.header(encoded.sourcePath);
-      const knownForeign = own && /(^|:)EncodedData$/.test(own.name) && namespaces.foreign(encoded.sourcePath);
-      if (!knownForeign && !namespaces.foreign(owner?.sourcePath)) opaqueResources.push({ revision: side, kind: attributes.EncodedType, name: attributes.Name,
+      const owner = index.resourcesByPath().get(encoded.containerPath.slice(0, encoded.containerPath.lastIndexOf('/')))
+        ?.find(resource => ['controller', 'program', 'aoi'].includes(resource.kind));
+      const own = index.element(encoded.sourcePath);
+      const knownForeign = own && /(^|:)EncodedData$/.test(own.name) && index.foreign(encoded.sourcePath);
+      if (!knownForeign && !index.foreign(owner?.sourcePath)) opaqueResources.push({ revision: side, kind: attributes.EncodedType, name: attributes.Name,
         ...(owner?.kind === 'program' || owner?.kind === 'aoi'
           ? { ownerKind: owner.kind, ownerName: owner.data.name }
           : { ownerKind: owner?.kind === 'controller' ? 'controller' : 'unknown' }) });
@@ -88,7 +89,8 @@ export function diffParsedDocuments(
         message: `Decoded comparison is unavailable for encoded ${attributes.EncodedType ?? 'content'} ${attributes.Name ?? ''}. Use Raw to inspect the payload.` });
     }
     // An opaque target has no decoded implementation to compare against another revision.
-    if (document.targetIds.some(id => document.encodedData.some(item => item.sourcePath === id))) {
+    const encodedPaths = new Set(document.encodedData.map(item => item.sourcePath));
+    if (document.targetIds.some(id => encodedPaths.has(id))) {
       limits.push({ code: 'OPAQUE_EXPORT_TARGET', revision: side, message: 'The export target is encoded. Use Raw to inspect its original payload.' });
       return undefined;
     }
@@ -102,12 +104,12 @@ export function diffParsedDocuments(
       const body = path.match(/^(.*\/Routine\[\d+\]\/(?:RLL|ST)Content)\[\d+\](?:\/|$)/);
       if (body) textBodies.add(body[1]);
     }
-    const protectedFragments = document.fragments.filter(fragment => fragment.reason === 'protected');
+    const protectedRoutines = new Set(document.fragments.filter(fragment => fragment.reason === 'protected')
+      .map(fragment => fragment.path.match(/^(.*\/Routine\[\d+\])\//)?.[1]));
     for (const resource of document.resources) {
       if (resource.kind !== 'routine') continue;
       const routine = resource.data;
-      const protectedBody = protectedFragments.some(fragment => fragment.path.startsWith(`${resource.sourcePath}/`));
-      if (protectedBody || !['RLL', 'ST', 'FBD'].includes(routine.type) ||
+      if (protectedRoutines.has(resource.sourcePath) || !['RLL', 'ST', 'FBD'].includes(routine.type) ||
         (['RLL', 'ST'].includes(routine.type) && !textBodies.has(`${resource.sourcePath}/${routine.type}Content`)) ||
         (routine.type === 'ST' && routine.stContent === undefined) ||
         (routine.type === 'FBD' && routine.fbd === undefined)) {
@@ -118,12 +120,12 @@ export function diffParsedDocuments(
     }
     const controllerResource = document.resources.find(resource => resource.kind === 'controller');
     if (!controllerResource) return undefined;
-    if (namespaces.resourceForeign(controllerResource)) {
+    if (index.resourceForeign(controllerResource)) {
       limits.push({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: side, sourcePath: controllerResource.sourcePath,
         message: 'The captured controller is in a foreign XML namespace. Use Raw to inspect its source.' });
       return undefined;
     }
-    const model = nativeComparisonView(document, controllerResource.data, namespaces, originals);
+    const model = nativeComparisonView(index, controllerResource.data, originals);
     for (const program of model.programs) {
       if (program.executingTaskName === undefined || model.tasks.length === 0) continue;
       const assignments = model.tasks.flatMap(task => task.scheduledProgramNames
@@ -142,117 +144,63 @@ export function diffParsedDocuments(
   const newController = controller(newRevision, 'current');
   const oldDocument = oldRevision.state === 'present' ? oldRevision.parseResult.data : undefined;
   const newDocument = newRevision.state === 'present' ? newRevision.parseResult.data : undefined;
-  const typed = oldController && newController ? diffControllers(oldController, newController) : undefined;
+  const unavailableLimit = (revision: 'previous' | 'current', resource: RoutineResource | undefined, name: string, reason: string) => {
+    if (limits.some(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT' && limit.revision === revision
+      && limit.sourcePath === resource?.sourcePath)) return;
+    limits.push({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision, sourcePath: resource?.sourcePath,
+      message: `Structured body comparison is unavailable for routine ${name}. ${reason} Use Raw to inspect its source.` });
+  };
+  const oldIndex = oldDocument && documentIndex(oldDocument), newIndex = newDocument && documentIndex(newDocument);
+  const routineResource = (index: DocumentIndex | undefined, owner: object | undefined, routine: NormalizedRoutine | undefined,
+    kind: 'program' | 'aoi'): RoutineResource | undefined => {
+    if (!index || !owner || !routine) return undefined;
+    const owners = (index.resourcesByData.get(original(owner)) ?? []).filter(item => item.kind === kind);
+    const resources = (index.resourcesByData.get(routine) ?? []).filter((item): item is RoutineResource =>
+      item.kind === 'routine' && owners.length === 1 && item.ownerId === owners[0].id);
+    return resources.length === 1 ? resources[0] : undefined;
+  };
+  /** Compare each routine once, by the source bodies that its document records. */
+  const compareRoutines: CompareRoutines = (previous, current, owner, correspondence) => {
+    const change = previous ? current ? 'modified' : 'removed' : 'added';
+    if (hasOpaqueCounterpart(owner.kind === 'program' ? 'Program' : 'AddOnInstructionDefinition', owner.name, change)) return [];
+    const { added, removed, matched } = matchEntities(previous?.routines ?? [], current?.routines ?? [],
+      routine => routine.name, correspondence, 'routines', owner);
+    const compare = (oldItem: NormalizedRoutine | undefined, newItem: NormalizedRoutine | undefined): RoutineDiff | undefined => {
+      const header = diffRoutineHeader(oldItem, newItem), { name } = header;
+      if (hasOpaqueCounterpart('Routine', name, header.kind, owner.kind, owner.name)) return undefined;
+      const oldResource = routineResource(oldIndex, previous, oldItem, owner.kind);
+      const newResource = routineResource(newIndex, current, newItem, owner.kind);
+      if ((oldItem && !oldResource) || (newItem && !newResource)) {
+        // A missing wrapper is unknown ownership, never a proven absent implementation.
+        if (oldItem && !oldResource) unavailableLimit('previous', oldResource, name, 'Routine source ownership is unavailable.');
+        if (newItem && !newResource) unavailableLimit('current', newResource, name, 'Routine source ownership is unavailable.');
+        return withoutBody(header);
+      }
+      const compared = compareRoutineSources(oldIndex, newIndex, oldResource, newResource);
+      if (compared.unpairedFBD) limits.push({ code: 'INCOMPLETE_FBD_MATCH',
+        message: `Some FBD identities in routine ${name} could not be paired. Unpaired entries do not prove additions or removals.` });
+      // Valid individual revisions can still lack reliable cross-revision correspondence.
+      const pairOnly = !compared.failed?.length;
+      if (!compared.available) for (const [revision, resource] of [['previous', oldResource], ['current', newResource]] as const) {
+        if (resource && (pairOnly || compared.failed!.includes(revision))) unavailableLimit(revision, resource, name, pairOnly
+          ? 'The source bodies in these revisions do not establish unique counterparts.' : compared.reason!);
+      }
+      return [oldItem, newItem].some(routine => routine && unavailableRoutines.has(routine)) ? withoutBody(header) : compared.diff;
+    };
+    return [...added.map(item => compare(undefined, item)), ...removed.map(item => compare(item, undefined)),
+      ...matched.map(({ oldItem, newItem }) => compare(oldItem, newItem))].filter(diff => diff !== undefined);
+  };
+  const typed = oldController && newController ? compareControllers(oldController, newController, compareRoutines) : undefined;
   if (typed) {
-    const oldSources = oldDocument && indexRoutineSources(oldDocument), newSources = newDocument && indexRoutineSources(newDocument);
     typed.controllerInfo.changes = typed.controllerInfo.changes.map(change => ({ ...change,
       oldValue: oldRevision.state === 'absent' ? undefined : change.oldValue,
       newValue: newRevision.state === 'absent' ? undefined : change.newValue }));
-    // Retain the matching limitation before strict source-body comparison removes uncertain edits.
-    for (const routine of [...typed.programs, ...typed.aois].flatMap(owner => owner.routineDiffs ?? [])) {
-      if (routine.fbdDiff && !routine.fbdDiff.complete) {
-        limits.push({ code: 'INCOMPLETE_FBD_MATCH', message: `Some FBD identities in routine ${routine.name} could not be paired. Unpaired entries do not prove additions or removals.` });
-      }
-    }
-    const headerOnly = (diff: RoutineDiff | undefined): RoutineDiff | undefined => {
-      if (!diff) return undefined;
-      if (diff.kind === 'modified' && !diff.propertyChanges?.length) return undefined;
-      return { name: diff.name, kind: diff.kind, routineType: diff.routineType,
-        oldRoutine: diff.oldRoutine, newRoutine: diff.newRoutine,
-        propertyChanges: diff.propertyChanges, bodyComparison: 'unavailable' };
-    };
-    const pairs = <T extends { name: string }>(previous: T[], current: T[]) => {
-      const matched = matchByKey(previous, current, item => item.name);
-      return [
-        ...matched.added.map(newItem => ({ oldItem: undefined, newItem })),
-        ...matched.removed.map(oldItem => ({ oldItem, newItem: undefined })),
-        ...matched.matched,
-      ];
-    };
-    const sourceResource = (sources: RoutineSources | undefined, owner: NormalizedProgram | NormalizedAOI | undefined,
-      routine: NormalizedRoutine | undefined, kind: 'program' | 'aoi'): RoutineResource | undefined => {
-      if (!sources || !owner || !routine) return undefined;
-      const owners = (sources.resourcesByData.get(original(owner)) ?? []).filter(item => item.kind === kind);
-      if (owners.length !== 1) return undefined;
-      const resources = (sources.resourcesByData.get(routine) ?? []).filter((item): item is RoutineResource =>
-        item.kind === 'routine' && item.ownerId === owners[0].id);
-      return resources.length === 1 ? resources[0] : undefined;
-    };
-    const unavailableLimit = (revision: 'previous' | 'current', resource: RoutineResource | undefined,
-      name: string, reason: string) => {
-      if (limits.some(limit => limit.code === 'UNAVAILABLE_ROUTINE_CONTENT' && limit.revision === revision
-        && limit.sourcePath === resource?.sourcePath)) return;
-      limits.push({ code: 'UNAVAILABLE_ROUTINE_CONTENT', revision, sourcePath: resource?.sourcePath,
-        message: `Structured body comparison is unavailable for routine ${name}. ${reason} Use Raw to inspect its source.` });
-    };
-    const compareOwner = (previous: NormalizedProgram | NormalizedAOI | undefined,
-      current: NormalizedProgram | NormalizedAOI | undefined, kind: 'program' | 'aoi'): RoutineDiff[] => {
-      const owner = { kind, name: (current ?? previous)!.name };
-      const changes: RoutineDiff[] = [];
-      for (const pair of pairs(previous?.routines ?? [], current?.routines ?? [])) {
-        const name = (pair.newItem ?? pair.oldItem)!.name;
-        const change = pair.oldItem ? pair.newItem ? 'modified' : 'removed' : 'added';
-        if (hasOpaqueCounterpart('Routine', name, change, kind, owner.name)) continue;
-        const oldResource = sourceResource(oldSources, previous, pair.oldItem, kind);
-        const newResource = sourceResource(newSources, current, pair.newItem, kind);
-        let diff: RoutineDiff | undefined;
-        if ((pair.oldItem && !oldResource) || (pair.newItem && !newResource)) {
-          // A missing wrapper is unknown ownership, never a proven absent implementation.
-          diff = headerOnly(diffRoutines(pair.oldItem ? [pair.oldItem] : [], pair.newItem ? [pair.newItem] : [], [], owner)[0]);
-          if (pair.oldItem && !oldResource) unavailableLimit('previous', oldResource, name, 'Routine source ownership is unavailable.');
-          if (pair.newItem && !newResource) unavailableLimit('current', newResource, name, 'Routine source ownership is unavailable.');
-        } else {
-          const compared = compareRoutineSources(oldSources, newSources, oldResource, newResource, owner);
-          diff = compared.diff;
-          if (!compared.available) {
-            const sides = [
-              [oldSources, oldResource, 'previous'], [newSources, newResource, 'current'],
-            ] as const;
-            const failedSides = sides.filter(([sources, resource]) => resource
-              && !compareRoutineSources(sources, sources, resource, resource, owner).available);
-            for (const [, resource, side] of failedSides)
-              unavailableLimit(side, resource, name, compared.reason ?? 'Its source bodies cannot be paired.');
-            // Valid individual revisions can still lack reliable cross-revision correspondence.
-            if (!failedSides.length) for (const [, resource, side] of sides) {
-              if (resource) unavailableLimit(side, resource, name,
-                'The source bodies in these revisions do not establish unique counterparts.');
-            }
-          }
-        }
-        if ([pair.oldItem, pair.newItem].some(routine => routine && unavailableRoutines.has(routine))) diff = headerOnly(diff);
-        if (diff) changes.push(diff);
-      }
-      return changes;
-    };
-    // Visit every established owner, even when flattened normalization produced no core diff.
-    for (const pair of pairs(oldController!.programs, newController!.programs)) {
-      const name = (pair.newItem ?? pair.oldItem)!.name;
-      const kind = pair.oldItem ? pair.newItem ? 'modified' : 'removed' : 'added';
-      if (hasOpaqueCounterpart('Program', name, kind)) continue;
-      const routineDiffs = compareOwner(pair.oldItem, pair.newItem, 'program');
-      const existing = typed.programs.find(item => item.oldProgram === pair.oldItem && item.newProgram === pair.newItem);
-      if (existing) existing.routineDiffs = routineDiffs;
-      else if (routineDiffs.length) typed.programs.push({ name, kind, routineDiffs, tagDiffs: [],
-        oldProgram: pair.oldItem, newProgram: pair.newItem });
-    }
-    for (const pair of pairs(oldController!.aois, newController!.aois)) {
-      const name = (pair.newItem ?? pair.oldItem)!.name;
-      const kind = pair.oldItem ? pair.newItem ? 'modified' : 'removed' : 'added';
-      if (hasOpaqueCounterpart('AddOnInstructionDefinition', name, kind)) continue;
-      const routineDiffs = compareOwner(pair.oldItem, pair.newItem, 'aoi');
-      const existing = typed.aois.find(item => item.oldAOI === pair.oldItem && item.newAOI === pair.newItem);
-      if (existing) existing.routineDiffs = routineDiffs;
-      else if (routineDiffs.length) typed.aois.push({ name, kind, routineDiffs,
-        oldAOI: pair.oldItem, newAOI: pair.newItem });
-    }
     typed.programs = typed.programs.filter(program => !hasOpaqueCounterpart('Program', program.name, program.kind))
       .map(program => ({ ...program,
         tagDiffs: program.tagDiffs.filter(tag => !hasOpaqueCounterpart('Tag', tag.name, tag.kind, 'program', program.name)) }))
       .filter(program => program.kind !== 'modified' || program.routineDiffs.length || program.tagDiffs.length ||
         program.localTagDiffs?.length || program.parameterDiffs?.length || program.propertyChanges?.length);
-    typed.aois = typed.aois.filter(aoi => !hasOpaqueCounterpart('AddOnInstructionDefinition', aoi.name, aoi.kind))
-      .filter(aoi => aoi.kind !== 'modified' || aoi.routineDiffs?.length || aoi.propertyChanges?.length ||
-        aoi.parameterDiffs?.length || aoi.localTagDiffs?.length);
+    typed.aois = typed.aois.filter(aoi => !hasOpaqueCounterpart('AddOnInstructionDefinition', aoi.name, aoi.kind));
     typed.tags = typed.tags.filter(item => !hasOpaqueCounterpart('Tag', item.name, item.kind));
     typed.dataTypes = typed.dataTypes.filter(item => !hasOpaqueCounterpart('DataType', item.name, item.kind));
     typed.modules = typed.modules.filter(item => !hasOpaqueCounterpart('Module', item.name, item.kind));

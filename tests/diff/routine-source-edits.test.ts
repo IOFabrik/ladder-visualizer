@@ -1,8 +1,9 @@
 import { expectNoTypedChanges } from './expect-records';
 import { describe, expect, it } from 'vitest';
 import { parseDocumentString } from '../../src/parsers';
-import { compareRoutineSources, indexRoutineSources } from '../../src/diff/compareRoutineSources';
-import { diffRoutines } from '../../src/diff/diffControllers';
+import { compareRoutineSources } from '../../src/diff/compareRoutineSources';
+import { documentIndex } from '../../src/source-elements';
+import { diffRoutines } from '../../src/diff/diffRoutines';
 import { diffDocuments } from '../../src/diff/diffDocuments';
 import type { PlcResource } from '../../src/types';
 
@@ -26,7 +27,7 @@ function parsed(type: string, body: string, description?: string, definition = '
 }
 type Parsed = ReturnType<typeof parsed>;
 const compare = (previous: Parsed | undefined, current: Parsed | undefined) => compareRoutineSources(
-  previous && indexRoutineSources(previous.document), current && indexRoutineSources(current.document), previous?.resource, current?.resource, owner,
+  previous && documentIndex(previous.document), current && documentIndex(current.document), previous?.resource, current?.resource,
 );
 
 describe('routine comparison from physical edit bodies', () => {
@@ -184,7 +185,7 @@ describe('routine comparison from physical edit bodies', () => {
     expect(result.diff?.editComparisons?.[0].previous?.rungs[0]).toBe(previous.resource.data.rungs[0]);
     expect(result.diff?.editComparisons?.[0].current?.rungs[0]).toBe(current.resource.data.rungs[0]);
     expect(JSON.stringify([previous, current])).toBe(before);
-    expect(compareRoutineSources(undefined, indexRoutineSources(current.document), previous.resource, current.resource, owner)).toMatchObject({ available: false, diff: undefined });
+    expect(compareRoutineSources(undefined, documentIndex(current.document), previous.resource, current.resource)).toMatchObject({ available: false, diff: undefined });
   });
 
   it('uses direct FBD source while retaining each side’s full AOI definitions and ports', () => {

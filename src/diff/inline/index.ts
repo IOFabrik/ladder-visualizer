@@ -6,7 +6,6 @@ export type {
   InlineOperandTextChange,
   InlineDiffRungModel,
   InlineDiffState,
-  InlineInstructionRenderMetadata,
   InlineTextChange,
 } from './types';
 
