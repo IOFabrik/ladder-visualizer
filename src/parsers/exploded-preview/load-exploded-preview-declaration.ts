@@ -37,7 +37,9 @@ export type LoadExplodedPreviewDeclarationOptions = PreviewOperationOptions;
 
 const maxDeclarationBytes = 8 * 1024 * 1024;
 const maxExpandedElements = 16_384;
-function boundedExpansion(model: object, sourceElements: readonly PlcSourceElement[]): boolean {
+function boundedExpansion(model: object, sourceElements: readonly PlcSourceElement[], maxXmlNodes: number): boolean {
+  // Raising the element limit raises this one too. Lowering it leaves the default.
+  const maxObjects = Math.max(100_000, maxXmlNodes);
   const dimensionsFit = (dimensions: readonly number[]) => {
     let elements = 1;
     for (const dimension of dimensions) {
@@ -56,7 +58,7 @@ function boundedExpansion(model: object, sourceElements: readonly PlcSourceEleme
   while (pending.length) {
     const current = pending.pop();
     if (!current || typeof current !== 'object') continue;
-    if (++visited > 100_000) return false;
+    if (++visited > maxObjects) return false;
     if (Array.isArray(current)) {
       if (current.length > maxExpandedElements) return false;
       for (const value of current) pending.push(value);
@@ -176,7 +178,7 @@ export async function loadExplodedPreviewDeclaration(
     if (!parsed.success || !parsed.data) { operation.check(sourcePath); throw new Error('Invalid declaration XML'); }
     // Reject declared expansion and raw object work before allocating normalized
     // values or expanding referenced datatype catalogs.
-    if (!boundedExpansion(parsed.data.xml, parsed.data.sourceElements)) {
+    if (!boundedExpansion(parsed.data.xml, parsed.data.sourceElements, operation.limits.maxXmlNodes)) {
       fail('OVERSIZED_PREVIEW_DECLARATION', sourcePath, 'The selected declaration exceeds the supported expansion size. Inspect its captured original file.');
       return result;
     }
@@ -335,7 +337,7 @@ export async function loadExplodedPreviewDeclaration(
       }) };
     }
     operation.check(sourcePath);
-    if (!boundedExpansion({ model, dataTypeCatalog }, parsed.data.sourceElements)) {
+    if (!boundedExpansion({ model, dataTypeCatalog }, parsed.data.sourceElements, operation.limits.maxXmlNodes)) {
       fail('OVERSIZED_PREVIEW_DECLARATION', sourcePath, 'The selected declaration exceeds the supported expansion size. Inspect its captured original file.');
       return { ...result, ...selectedSource };
     }
