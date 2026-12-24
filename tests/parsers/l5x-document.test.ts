@@ -452,4 +452,14 @@ describe('L5X target-aware document contract', () => {
     });
     expect(result.resources.some((r) => r.kind === 'aoi')).toBe(true);
   });
+
+  it('preserves unknown markup inside a description beside its mapped text', () => {
+    const doc = document('<RSLogix5000Content TargetName="C" TargetType="Controller"><Controller Name="C"><Description Marker="m">Main line<Future>kept</Future></Description></Controller></RSLogix5000Content>');
+    const path = `${cp}/Description[1]`;
+    expect(doc.mappings).toContainEqual(expect.objectContaining({ sourcePath: `${path}/#text`, field: 'description' }));
+    expect(doc.fragments.filter(fragment => fragment.path.startsWith(path))).toEqual([
+      { path: `${path}/Future`, reason: 'source-representation', value: 'kept' },
+      { path: `${path}/@Marker`, reason: 'source-representation', value: 'm' },
+    ]);
+  });
 });

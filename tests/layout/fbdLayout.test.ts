@@ -591,6 +591,14 @@ describe('FBD layout', () => {
     ]);
   });
 
+  it('omits an element without a position instead of placing it at the origin', () => {
+    const source = renderElementsBody().sheets[0];
+    const { position: _position, id: _id, ...unplaced } = source.elements.find(element => element.kind === 'placeholder') as Extract<NormalizedFBDElement, { kind: 'placeholder' }>;
+    const layout = buildFBDSheetLayout({ ...source, elements: [unplaced], connections: [], attachments: [] });
+    expect(layout.elements).toEqual([]);
+    expect(layout.diagnostics).toMatchObject([{ code: 'FBD_LAYOUT_UNPLACEABLE_ELEMENT', message: expect.stringContaining('(unknown ID)') }]);
+  });
+
   it('omits only unsafe connections and reports endpoint failures in connection order', () => {
     const source = renderElementsBody().sheets[0];
     const input = source.elements.find(

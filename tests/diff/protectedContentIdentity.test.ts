@@ -19,6 +19,19 @@ describe('identity of protected content', () => {
       message: 'Decoded comparison is unavailable for encoded Routine Protected. Use Raw to inspect the payload.' }));
   });
 
+  it.each([
+    ['Program', 'programs', false], ['Program', 'programs', true],
+    ['AddOnInstructionDefinition', 'aois', false], ['AddOnInstructionDefinition', 'aois', true],
+  ] as const)('reports a protected %s and its readable counterpart as unavailable, and keeps its neighbour: %s, reverse=%s', (element, collection, reverse) => {
+    const body = element === 'Program' ? '<Tags/><Routines/>' : '<Parameters/><LocalTags/><Routines/>';
+    const project = (items: string) => `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetType="Controller" TargetName="C"><Controller Name="C"><${element}s>${items}</${element}s></Controller></RSLogix5000Content>`;
+    const hidden = project(`<EncodedData Name="Protected" EncodedType="${element}" EncryptionConfig="7">opaque</EncodedData>`);
+    const readable = project(`<${element} Name="Protected">${body}</${element}><${element} Name="Neighbour">${body}</${element}>`);
+    const result = reverse ? compare(readable, hidden) : compare(hidden, readable);
+    expect(result.typed![collection]).toMatchObject([{ name: 'Neighbour', kind: reverse ? 'removed' : 'added' }]);
+    expect(result.coverage.limits).toContainEqual(expect.objectContaining({ code: 'UNAVAILABLE_RESOURCE_CONTENT', revision: reverse ? 'current' : 'previous' }));
+  });
+
   it.each(['opaque-target-name-use', 'opaque-target-name-type-use'])('selects the protected export target of %s', id => {
     const parsed = parseDocumentString(native(id), 'l5x');
     expect(parsed.success).toBe(true);

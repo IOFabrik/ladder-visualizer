@@ -46,6 +46,11 @@ describe('ladder routine files without rung numbers', () => {
     expect(routineText(routine!)).toMatchObject({ name: 'Logic', type: 'RLL', rungs: [{ number: 0, raw: 'XIC(Start)OTE(Motor);' }] });
   });
 
+  it('reads single-quoted attributes after a comment and an instruction before the root', async () => {
+    const { routine } = await load("<!-- exported --><?vendor note?>\n<Routine Name='Logic' Type='RLL'><RLLContent><Rung Type='N'><Text>NOP();</Text></Rung></RLLContent></Routine>");
+    expect(routineText(routine!)).toMatchObject({ name: 'Logic', type: 'RLL', rungs: [{ number: 0, raw: 'NOP();' }] });
+  });
+
   // The cases without a ladder body are tested above.
   const ladderCases = nativeCases.flatMap(test => nativeReferences.find(reference => reference.id === test.id)!.routines
     .filter(routine => /^<Routine\b[^>]*Type="RLL"/.test(routine.xml) && routine.xml.includes('<RLLContent'))

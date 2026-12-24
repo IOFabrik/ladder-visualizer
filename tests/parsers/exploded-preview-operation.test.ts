@@ -94,6 +94,20 @@ describe('one preview operation budget', () => {
     expect(op.decodeXml('<A/>', 'a.xml')).toMatchObject({ success: false, errors: [{ code: 'PARSE_TIMEOUT' }] });
   });
 
+  it('stops work that passes the deadline before the timer can run', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const op = operation({ timeoutMs: 1000 });
+    op.check('first.xml');
+    now.mockReturnValue(1000);
+    expect(() => op.check('second.xml')).toThrowError(expect.objectContaining({ issue: expect.objectContaining({ code: 'PARSE_TIMEOUT', location: { path: 'second.xml' } }) }));
+  });
+
+  it('refuses more work after the operation has finished', () => {
+    const op = operation();
+    op.dispose();
+    expect(() => op.check('late.xml')).toThrowError(expect.objectContaining({ issue: expect.objectContaining({ code: 'PREVIEW_OPERATION_CLOSED' }) }));
+  });
+
   it('times out a read that never settles and clears its timer', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const op = operation({ timeoutMs: 5 });

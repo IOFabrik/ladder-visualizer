@@ -820,6 +820,27 @@ And Path OK]]></Comment>
       expect(result.errors).toBeDefined();
       expect(result.errors?.[0].code).toBe('MISSING_REQUIRED_FIELD');
     });
+
+    it.each(['TargetName', 'TargetType'])('names the missing root attribute %s', attribute => {
+      const xml = '<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"/></RSLogix5000Content>';
+      expect(parseController(xml.replace(new RegExp(` ${attribute}="[^"]*"`), ''))).toMatchObject({
+        success: false, errors: [{ code: 'MISSING_REQUIRED_FIELD', location: { path: `RSLogix5000Content.@${attribute}` } }],
+      });
+    });
+
+    it('gives a rung an empty text when its text element has no content', () => {
+      const xml = '<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Programs><Program Name="P"><Routines><Routine Name="R" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text Vendor="x"/></Rung></RLLContent></Routine></Routines></Program></Programs></Controller></RSLogix5000Content>';
+      expect(parseController(xml).data!.programs[0].routines[0].rungs).toMatchObject([{ number: 0, raw: '', elements: [] }]);
+    });
+
+    it.each([
+      ['1756-IB16', 'DigitalInput'], ['1756-OB16E', 'DigitalOutput'], ['1756-IF8', 'AnalogInput'], ['1756-IR6I', 'AnalogInput'],
+      ['1756-OF8', 'AnalogOutput'], ['1756-EN2T', 'Communication'], ['1756-A10', 'Chassis'], [undefined, 'Unknown'],
+    ])('gives the module %s the category %s', (catalogNumber, category) => {
+      const module = `<Module Name="M"${catalogNumber ? ` CatalogNumber="${catalogNumber}"` : ''} ParentModule="Local" ParentModPortId="1"/>`;
+      const result = parseController(`<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Modules>${module}</Modules></Controller></RSLogix5000Content>`);
+      expect(result.data!.modules[0].category).toBe(category);
+    });
   });
 
   describe('resource guards', () => {

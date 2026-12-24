@@ -79,6 +79,12 @@ describe('InlineDiffRung', () => {
     expect(markup).toContain('Context-Specific Input');
   });
 
+  it.each([['added', 'newRung'], ['removed', 'oldRung']] as const)('washes a whole %s rung in its own colour', (state, side) => {
+    const model = buildInlineDiffModel({ [side]: rung(3, [instruction('XIC', 'contact', ['Start'])]) });
+    const markup = renderToStaticMarkup(<InlineDiffRung model={model} theme={{ diffRungAddedWash: '#0a0', diffRungRemovedWash: '#a00' }} />);
+    expect(markup.match(/<rect[^>]*inline-diff-rung-wash[^>]*>/)?.[0]).toContain(state === 'added' ? '#0a0' : '#a00');
+  });
+
   it('retains both parsed AOI bindings in replacement segments despite a conflicting fallback context', () => {
     const source = (parameter: string, usage: 'Input' | 'Output', operand: string) => `
       <RSLogix5000Content TargetName="Fixture" TargetType="Controller" SoftwareRevision="34.01">

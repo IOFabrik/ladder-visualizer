@@ -330,6 +330,12 @@ describe('rung grammar', () => {
     });
   });
 
+  it('keeps an instruction without parentheses and reports it', () => {
+    const result = parseRungSyntax('NOP XIC(A);');
+    expect(result.instructions.map(({ mnemonic, operands }) => [mnemonic, operands])).toEqual([['NOP', []], ['XIC', ['A']]]);
+    expect(result.diagnostics).toEqual([{ code: 'RLL_EXPECTED_OPEN_PAREN', message: 'Expected "(" after instruction "NOP".', span: { start: 0, end: 3 } }]);
+  });
+
   it('preserves unterminated strings and branches with explicit diagnostics', () => {
     const stringResult = parseRungSyntax('VendorOp("A,B);');
     expect(stringResult.instructions[0].source).toBe('VendorOp("A,B);');

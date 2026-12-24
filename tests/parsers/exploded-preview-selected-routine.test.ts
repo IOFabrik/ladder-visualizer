@@ -471,6 +471,15 @@ describe('on-demand exploded preview routines', () => {
     expect(reads.map(({ path }) => path)).toEqual([aoiSt, aoiSidecar]);
   });
 
+  it('finds references inside grouped expressions and spaced subscripts', async () => {
+    const tag = (name: string, more = '') => ({ [`${root}/Tags/${name}.xml`]: `<Tag Name="${name}" TagType="Base" DataType="DINT"${more}/>` });
+    const { source } = syntheticPreview({ [stSidecar]: 'Count := 2 * (Start + Offset) * Values [Position];',
+      ...tag('Start'), ...tag('Offset'), ...tag('Position'), ...tag('Values', ' Dimensions="4"') });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), st);
+    expect(result.references.map(reference => reference.operand).sort()).toEqual(['Count', 'Offset', 'Position', 'Start', 'Values']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('skips C-style block comments when resolving Structured Text references', async () => {
     const text = '/* This is a sample.\r\n   MissingComment */\r\nCount := Count + 1;';
     const { source } = syntheticPreview({ [stSidecar]: text });

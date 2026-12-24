@@ -117,6 +117,19 @@ describe('required selected module-defined member catalog', () => {
     expect(input.reads).toEqual([tagPath, `${root}/DataTypes/Pair.xml`]);
   });
 
+  it.each([['1.0" encoding="utf-8', true], ['1.0" encoding="UTF-16', false], ['1.1', false]])('reads a module schema declared as version="%s": %s', async (declaration, readable) => {
+    const input = await independentModules();
+    const readSchema = input.source.readXmlSchema!;
+    input.source.readXmlSchema = async (path, limit) => {
+      const bytes = await readSchema(path, limit);
+      return path === modulePath ? encode(`<?xml version="${declaration}"?>${new TextDecoder().decode(bytes)}`) : bytes;
+    };
+    const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.selected);
+    expect(!!result.dataTypeCatalog?.some(type => type.name === goodType)).toBe(readable);
+    expect(result.dataTypeCatalog?.some(type => type.name === badType)).toBe(true);
+    if (!readable) unavailable(result.diagnostics);
+  });
+
   it('keeps every matching root type unavailable when a multi-type provider fails', async () => {
     const input = await independentModules(true);
     const readSchema = input.source.readXmlSchema!;

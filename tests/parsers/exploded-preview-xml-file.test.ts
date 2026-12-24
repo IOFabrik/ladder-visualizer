@@ -84,6 +84,19 @@ describe('one preview XML file', () => {
     expect(read(xml)).toMatchObject({ root: undefined, codes: ['INVALID_PREVIEW_XML_DECLARATION'] });
   });
 
+  it.each(['', '<!-- no element -->', '<First/><Second/>'])('rejects a file without exactly one root element: %j', xml => {
+    const { root, codes } = read(xml);
+    expect(root).toBeUndefined();
+    expect(codes).toEqual([xml.startsWith('<First') ? 'INVALID_PREVIEW_XML_ROOT' : 'INVALID_XML']);
+  });
+
+  it('keeps a text of character references that is only a space where xml:space asks for it', () => {
+    const { root } = read('<Tag><Kept xml:space="preserve" Id="1">&#32;</Kept><Dropped Id="2">&#32;</Dropped>'
+      + '<Outer xml:space="preserve"><Inherited Id="3">&#32;</Inherited><Reset xml:space="default" Id="4">&#32;</Reset></Outer></Tag>');
+    const { Kept, Dropped, Outer } = (root!.grouped as Record<string, Record<string, Record<string, string>>>);
+    expect([Kept, Dropped, Outer.Inherited, Outer.Reset].map(node => '#text' in node)).toEqual([true, false, true, false]);
+  });
+
   it('gives the values that XML defines and keeps the physical spelling of the attributes', () => {
     const { root } = read('<Tag Name="&#84;est" Marker="A\tB"><Description>&#55;</Description><Text>a<!-- note -->&#98;<![CDATA[ &#99; ]]></Text></Tag>');
     expect(root!.grouped).toMatchObject({ '@_Name': 'Test', '@_Marker': 'A B', Description: '7' });

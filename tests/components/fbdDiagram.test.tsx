@@ -443,6 +443,16 @@ describe('FBDDiagram', () => {
     expect(markup).toContain('unknown kind, unresolved metadata');
   });
 
+  it('shows the parameters of an unresolved Add-On Instruction on its placeholder', () => {
+    const body = renderElementsBody();
+    const placeholder = body.sheets[0].elements.find(element => element.kind === 'placeholder')!;
+    const bindings = [{ name: 'Speed', argument: 'Motor.Speed' }, {}];
+    const markup = renderToStaticMarkup(<FBDDiagram body={{ ...body, sheets: [{ ...body.sheets[0],
+      elements: [{ ...placeholder, bindings }], connections: [], attachments: [] }] }} />);
+    expect(markup).toContain('Speed: Motor.Speed');
+    expect(markup).toContain('(unnamed): (no value)');
+  });
+
   it('reports stable parser, connector, and layout diagnostics through the callback', async () => {
     const body = renderElementsBody();
     const malformed = {

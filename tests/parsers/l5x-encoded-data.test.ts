@@ -132,6 +132,13 @@ describe('standalone L5X EncodedData', () => {
     expect(document(plain).encodedData[1].payload).toBe('\nfirst\r\nsecond');
   });
 
+  it('ignores a comment that looks like encoded content in a file with CRLF', () => {
+    const source = read('encoded-mixed-v35').replace(/\r?\n/g, '\r\n');
+    const commented = source.replace('<EncodedData', '<!-- <EncodedData Name="Old"><![CDATA[old\r\n]]></EncodedData> --><EncodedData');
+    expect(commented).not.toBe(source);
+    expect(document(commented).encodedData).toEqual(document(source).encodedData);
+  });
+
   it('applies existing XML and source-size guards before exposing encoded payloads', () => {
     const source = read('encoded-aoi-v35');
     expect(parseDocumentString(source, 'l5x', { resourceLimits: { maxSourceBytes: 2 } }).errors?.[0]?.code).toBe('SOURCE_BYTE_LIMIT_EXCEEDED');
