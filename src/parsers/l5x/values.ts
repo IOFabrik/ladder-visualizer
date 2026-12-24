@@ -1,7 +1,5 @@
 /** Readers for text, numbers and lists in parsed L5X. */
 
-
-
 export function extractNodeText(
   value: { '#text'?: string; '#cdata'?: string } | string | undefined
 ): string | undefined {
@@ -22,19 +20,13 @@ export function parseOptionalBoolean(value: string | undefined): boolean | undef
   return value === '1' || ['true', 'yes'].includes(value.toLowerCase());
 }
 
-export function parseOptionalSafeInteger(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : undefined;
-}
-
 export function isString(value: string | undefined): value is string {
   return value !== undefined;
 }
 
+/** A whole number that JavaScript holds exactly. Anything else, also an empty value, is undefined. */
 export function parseOptionalInteger(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const parsed = Number.parseInt(value, 10);
+  const parsed = value?.trim() ? Number(value) : undefined;
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 

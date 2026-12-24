@@ -11,7 +11,8 @@ import type {
   NormalizedTagForceData, NormalizedTagType, TagScope,
 } from '../../types/normalized';
 import { readConfigurationData } from './l5x-configuration';
-import { extractNodeText, isString, parseIntegerList, parseOptionalBoolean } from './values';
+import { readFields, TAG_FIELDS } from './fields';
+import { extractNodeText, isString, parseIntegerList } from './values';
 
 export function normalizeControllerTags(tags: L5XTag | L5XTag[] | undefined): NormalizedTag[] {
   const tagArray = ensureArray(tags);
@@ -35,18 +36,15 @@ export function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string)
   };
 
   return {
+    ...readFields<NormalizedTag>(TAG_FIELDS, tag),
     name: tag['@_Name'],
-    tagType: tagTypeMap[tag['@_TagType']] || 'Unknown',
     dataType: tag['@_DataType'],
-    radix: tag['@_Radix'],
+    tagType: tagTypeMap[tag['@_TagType']] || 'Unknown',
     dimensions: parseIntegerList(tag['@_Dimensions']),
-    constant: parseOptionalBoolean(tag['@_Constant']),
-    canForce: parseOptionalBoolean(tag['@_CanForce']),
     externalAccess: normalizeOptionalExternalAccess(tag['@_ExternalAccess']),
     scope,
     programName,
     description: extractText(tag.Description),
-    aliasFor: tag['@_AliasFor'],
     comments: normalizeTagComments(tag.Comments?.Comment),
     forceData: ensureArray(tag.ForceData).map(normalizeForceData),
     data: ensureArray(tag.Data).map(normalizeTagData),

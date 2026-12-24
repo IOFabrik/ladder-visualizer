@@ -4,7 +4,8 @@ import type {
   NormalizedProgram, NormalizedProgramLocalTag, NormalizedProgramParameter, NormalizedProgramProperties,
   NormalizedTagType, ProgramParameterUsage,
 } from '../../types/normalized';
-import { parseIntegerList, parseOptionalBoolean, parseOptionalSafeInteger } from './values';
+import { parseIntegerList, parseOptionalBoolean } from './values';
+import { PROGRAM_FIELDS, readFields } from './fields';
 import {
   extractDefaultValue, normalizeOptionalExternalAccess, normalizeProgramTags, normalizeTagComments, normalizeTagData,
 } from './tags';
@@ -45,32 +46,9 @@ function normalizeProgram(
 /** Normalize definition properties without loading declarations or routines. */
 export function normalizeProgramProperties(program: L5XProgram): NormalizedProgramProperties {
   return {
+    ...readFields<NormalizedProgramProperties>(PROGRAM_FIELDS, program),
     name: program['@_Name'] ?? '',
-    uid: program['@_UId'],
-    parentUid: program['@_ParentUId'],
-    useAsFolder: parseOptionalBoolean(program['@_UseAsFolder']),
-    programType: program['@_Type'],
     description: extractText(program.Description),
-    mainRoutineName: program['@_MainRoutineName'],
-    preStateRoutineName: program['@_PreStateRoutineName'],
-    faultRoutineName: program['@_FaultRoutineName'],
-    executingTaskName: program['@_ExecutingTaskName'],
-    testEdits: parseOptionalBoolean(program['@_TestEdits']),
-    verified: parseOptionalBoolean(program['@_Verified']),
-    editsExist: parseOptionalBoolean(program['@_EditsExist']),
-    disabled: parseOptionalBoolean(program['@_Disabled']),
-    initialStepIndex: parseOptionalSafeInteger(program['@_InitialStepIndex']),
-    initialState: program['@_InitialState'],
-    completeStateIfNotImplemented: program['@_CompleteStateIfNotImpl'],
-    lossOfCommunicationCommand: program['@_LossOfCommCmd'],
-    externalRequestAction: program['@_ExternalRequestAction'],
-    equipmentId: parseOptionalSafeInteger(program['@_EquipmentId']),
-    recipePhaseNames: program['@_RecipePhaseNames'],
-    lastScanTime: parseOptionalSafeInteger(program['@_LastScanTime']),
-    maxScanTime: parseOptionalSafeInteger(program['@_MaxScanTime']),
-    synchronizeRedundancyDataAfterExecution: parseOptionalBoolean(
-      program['@_SynchronizeRedundancyDataAfterExecution']
-    ),
   };
 }
 

@@ -5,7 +5,7 @@ import type {
   NormalizedDecoratedTagValue, NormalizedModule, NormalizedProgram, NormalizedTag, NormalizedTagData,
 } from '../../types/normalized';
 import { withPredefinedDataTypes } from '../../data-types/predefined';
-import { parseIntegerList, parseOptionalSafeInteger } from './values';
+import { parseIntegerList, parseOptionalInteger } from './values';
 import { normalizeExternalAccess, normalizeTagData } from './tags';
 import { normalizeModules } from './modules';
 
@@ -58,7 +58,7 @@ function normalizeMember(m: L5XMember): NormalizedDataTypeMember {
     radix: m['@_Radix'] !== 'NullType' ? m['@_Radix'] : undefined,
     hidden: parseBoolean(m['@_Hidden']),
     storageTarget: m['@_Target'],
-    bitNumber: parseOptionalSafeInteger(m['@_BitNumber']),
+    bitNumber: parseOptionalInteger(m['@_BitNumber']),
     externalAccess: normalizeExternalAccess(m['@_ExternalAccess']),
     description: extractText(m.Description),
   };
