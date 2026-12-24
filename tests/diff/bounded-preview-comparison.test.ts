@@ -978,6 +978,15 @@ describe('bounded comparison resource limits', () => {
     expect(review.subjects[0].state).toBe('changed');
   });
 
+  it('refuses a routine of 210,000 ladder tokens and keeps the other change', async () => {
+    const large = { ...program, [routinePath]: `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${'NOP()'.repeat(70_000)};</Text></Rung></RLLContent></Routine>` };
+    const review = await prepare(present(source(large).input), present(source({ ...large, [routinePath]: large[routinePath].replace('NOP()', 'NOP()NOP()'), [timerPath]: timer(200) }).input),
+      [file(routinePath), file()]);
+    expect(review.subjects.map(subject => subject.state)).toEqual(['unavailable', 'changed']);
+    expect(codes(review)).toContain('PREVIEW_TEXT_LIMIT_EXCEEDED');
+    review.dispose();
+  });
+
   it('shares maxXmlNodes across both sides and names the configured limit', async () => {
     const path = `${root}/Tags/Wide.xml`;
     const wide = (value: number) => `<Tag Name="Wide" TagType="Base" DataType="Wide"><Data Format="Decorated"><Structure DataType="Wide">${Array.from({ length: 50 }, (_, index) =>

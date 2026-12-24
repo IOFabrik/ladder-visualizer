@@ -4,10 +4,10 @@ import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceEleme
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../aoi-registration';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
-import { ensureArray, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
+import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
+import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
 import { readRootAttributes } from './v2/shared/read-root-attributes';
 import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
 import { restoreRllNumbers } from './v2/shared/routines/read-routines';
@@ -100,6 +100,23 @@ interface ExpressionFrame {
   references: Set<string>[];
 }
 
+/** Tokens per permitted XML element. A ladder token becomes at least 5 objects over both sides, an ST token none. */
+const tokensPerNode = { RLL: 2, ST: 10 };
+
+/** A rung or line is one XML element at any length, so count its text before anything is built from it. */
+function checkTextSize(routine: L5XRoutine, type: 'RLL' | 'ST', operation: PreviewOperation, path: string): void {
+  const texts = type === 'RLL'
+    ? ensureArray(routine.RLLContent).flatMap(body => ensureArray(body.Rung)).map(rung => extractText(rung.Text))
+    : ensureArray(routine.STContent).flatMap(body => ensureArray(body.Line)).map(line => extractText(line));
+  const limit = tokensPerNode[type] * operation.limits.maxXmlNodes;
+  const token = /[A-Za-z_][A-Za-z_0-9]*|\d+|\S/g;
+  let tokens = 0;
+  for (const text of texts) while (text && token.test(text)) if (++tokens > limit) {
+    throw new PreviewOperationError({ code: 'PREVIEW_TEXT_LIMIT_EXCEEDED', location: { path },
+      message: `The routine has more than ${limit.toLocaleString('en-US')} names, numbers and symbols. Use Raw to inspect the original file.` });
+  }
+}
+
 /** Collect tag references with the same instruction operand rules in ladder and ST. */
 function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: NormalizedRoutine): string[] {
   const names = new Set<string>();
@@ -135,9 +152,9 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
   };
 
   function collectExpressionReferences(source: string, destination: Set<string>): void {
-    const tokens = [...source.matchAll(stToken)];
     const frames: ExpressionFrame[] = [{ argumentStart: 0, operands: [], references: [destination] }];
-    let pendingCall: { position: number; mnemonic: string } | undefined;
+    // The next token tells a call from a reference.
+    let pendingName: string | undefined;
     const finish = (frame: ExpressionFrame) => {
       const included = frame.mnemonic ? referenceOperands(frame.mnemonic, frame.operands) : undefined;
       const parent = frames[frames.length - 1].references;
@@ -147,14 +164,15 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
         for (const reference of references) target.add(reference);
       });
     };
-    for (let position = 0; position < tokens.length; position++) {
-      const token = tokens[position][0];
-      const start = tokens[position].index!;
+    for (const match of source.matchAll(stToken)) {
+      const token = match[0], start = match.index!;
+      if (isComment(token)) continue;
       const frame = frames[frames.length - 1];
+      const mnemonic = token === '(' ? pendingName : undefined;
+      if (pendingName && !mnemonic) addReference(pendingName, frame.references[frame.references.length - 1]);
+      pendingName = undefined;
       if (token === '(' || token === '[') {
-        const mnemonic = pendingCall?.position === position ? pendingCall.mnemonic : undefined;
         frames.push({ closer: token === '(' ? ')' : ']', mnemonic, argumentStart: start + 1, operands: [], references: [new Set()] });
-        pendingCall = undefined;
       } else if (token === frame.closer && frames.length > 1) {
         frame.operands.push(source.slice(frame.argumentStart, start));
         frames.pop();
@@ -164,12 +182,11 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
         frame.argumentStart = start + 1;
         frame.references.push(new Set());
       } else if (!stReserved.has(nameKey(token)) && referencePath.test(token.replace(subscript, ''))) {
-        let next = position + 1;
-        while (next < tokens.length && isComment(tokens[next][0])) next++;
-        if (tokens[next]?.[0] === '(') pendingCall = { position: next, mnemonic: token };
-        else addReference(token, frame.references[frame.references.length - 1]);
+        pendingName = token;
       }
     }
+    const last = frames[frames.length - 1];
+    if (pendingName) addReference(pendingName, last.references[last.references.length - 1]);
     // Preserve references from incomplete source expressions for the Raw fallback.
     while (frames.length > 1) {
       const frame = frames.pop()!;
@@ -421,6 +438,7 @@ export async function loadExplodedPreviewRoutine(
         fail('UNSUPPORTED_FBD_ONLINE_EDIT', sourcePath, 'A preview is unavailable for repeated or online-edit FBD bodies.');
         return { ...paths, diagnostics, references };
       }
+      if (options?.comparisonSource && type !== 'FBD') checkTextSize(grouped, type, operation, paths.structuredTextPath ?? sourcePath);
       const fbdContext = type === 'FBD' ? await selectedFBDContext(source, index, owner, grouped, inventory, operation, diagnostics) : undefined;
       routine = normalizeRoutine(grouped, fbdContext);
       operation.check(sourcePath);
