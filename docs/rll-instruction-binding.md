@@ -121,49 +121,18 @@ the corresponding argument remains unresolved.
 Exported AOI evidence can remain usable when built-in help metadata is unavailable
 for that controller's version. Each parsed controller owns its own context and
 bindings. A previous revision's AOI interface cannot leak into the current
-revision. Global registration is an explicit compatibility operation and does
-not change bindings already returned by parsing.
+revision.
 
-## Public APIs and compatibility
+## Public APIs
 
-Full L5X/JSON parsing finalizes bindings after controller metadata and AOI
-interfaces are available. Continue passing the returned `context` to viewers.
-Low-level callers can supply explicit context:
-
-```ts
-import { parseRungDetailed, resolveRLLInstruction } from 'ladder-visualizer';
-
-const context = {
-  softwareRevision: '34.01',
-  processorType: '1756-L73',
-};
-const rung = parseRungDetailed('XIC(Start)OTE(Run);', context);
-const timer = resolveRLLInstruction(
-  { mnemonic: 'TON', operands: ['CookTimer', '?', '?'] },
-  {
-    ...context,
-    lookupOperandType: operand => operand === 'CookTimer' ? 'TIMER' : undefined,
-  },
-);
-```
-
-The existing registry/context APIs remain callable through adapters to the new
-core. Context-free built-in arrays are deprecated and empty; an empty registry
-does not silently acquire bundled metadata. `createInstructionRegistry(context)`
-provides applicable definitions. Mutable caller registrations remain explicit
-presentation declarations and do not acquire invented semantic types or roles.
-Registration, overwrite, removal, and global opt-in operations continue to apply
-to subsequent binding operations.
+L5X parsing completes the bindings after it has read the controller and its AOI
+interfaces. Pass the returned `context` to the viewers. On-demand preview routines
+return the same information as `instructionContext`.
 
 Regenerate compact runtime data with `npm run rll:generate`; validate committed
 outputs with `npm run rll:check`. CI checks these artifacts separately from the
 help-reference extraction tests (`npm run ab:test`). The full evidence catalogs
 and raw manuals are not bundled into the runtime package.
-
-This preserves callable interfaces while deliberately changing unsupported
-context-free rendering to the generic fallback. Applications that previously
-depended on ambient built-in/global metadata should retain the parsed document's
-bindings and pass its isolated context.
 
 ## Diagnostics and comparison
 
