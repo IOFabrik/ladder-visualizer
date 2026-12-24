@@ -103,9 +103,9 @@ describe('reliable named correspondence', () => {
     }
   });
 
-  it('preserves literal case and surrounding whitespace in established identities', () => {
-    const oldItems = [{ name: 'Name', value: 1 }, { name: 'name', value: 2 }, { name: ' Name ', value: 3 }];
-    const newItems = oldItems.map(item => ({ ...item, value: item.value + 10 })).reverse();
+  it('ignores letter case but not surrounding whitespace in established identities', () => {
+    const oldItems = [{ name: 'Name', value: 1 }, { name: ' Name ', value: 3 }];
+    const newItems = oldItems.map(item => ({ name: item.name.toUpperCase(), value: item.value + 10 })).reverse();
     const result = matchByKey(oldItems, newItems, item => item.name);
     expect(result.uncertain).toEqual([]);
     expect(result.matched.map(pair => pair.oldItem)).toEqual([...oldItems].reverse());

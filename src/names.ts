@@ -1,8 +1,8 @@
 /** Logix names ignore letter case (IEC 61131-3). Two names are the same when their keys are equal. */
-export const nameKey = (name: string): string => name.toUpperCase();
+export const nameKey = <T extends string | undefined>(name: T): T => name?.toUpperCase() as T;
 
 export const sameName = (left: string | undefined, right: string | undefined): boolean =>
-  left === right || typeof left === 'string' && typeof right === 'string' && nameKey(left) === nameKey(right);
+  nameKey(left) === nameKey(right);
 
 // An unfinished comment or string keeps its case up to the end of the text.
 const textOrNames = /\(\*[\s\S]*?(?:\*\)|$)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|'(?:\$[\s\S]|[^'$])*(?:'|$)|[^('/]+|[\s\S]/g;

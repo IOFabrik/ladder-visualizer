@@ -12,7 +12,7 @@ export type ModuleHierarchyNode =
 /** Preserve the production L5X hierarchy. Ambiguous and cyclic parents remain reachable. */
 export function buildModuleHierarchy(modules: readonly NormalizedModule[]): ModuleHierarchyNode[] {
   const unresolved = new Set<number>();
-  const named = groupBy(modules.map((_module, index) => index), index => nameKey(modules[index].name ?? ''));
+  const named = groupBy(modules.map((_module, index) => index), index => nameKey(modules[index].name));
   const parents = modules.map((module, index) => {
     if (!module.parentModuleName) return undefined;
     const matches = named.get(nameKey(module.parentModuleName)) ?? [];
