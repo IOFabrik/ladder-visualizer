@@ -8,9 +8,6 @@ export { AttributeTable } from './AttributeTable';
 export { ConfigurationTable } from './ConfigurationTable';
 export { SourceAttributeInspector } from './SourceAttributeInspector';
 
-// Generic Table (type only)
-export type { ColumnDefinition } from './table/GenericTable';
-
 // Controller Info
 export { ControllerInfo } from './ControllerInfo';
 

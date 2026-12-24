@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { ContinuousTable } from '../../src/components/table/ContinuousTable';
+import { ContinuousTable, MetadataTable } from '../../src/components/table/ContinuousTable';
 import { installTableLayout } from '../table-layout';
 
 let container: HTMLDivElement;
@@ -55,4 +55,17 @@ it('retires pending scroll notifications before the desktop window environment c
   } finally {
     Object.defineProperty(globalThis, 'window', windowDescriptor);
   }
+});
+
+it('does not visit every row again when a table renders with the same rows', async () => {
+  const rows = Array.from({ length: 600 }, (_, index) => `Tag${index}`);
+  const columns = [{ key: 'name', label: 'Name', value: (row: string) => row }];
+  const searchValues = (row: string) => [row];
+  const getKey = vi.fn((row: string) => row);
+  const table = (className: string) => <MetadataTable rows={rows} getKey={getKey} searchValues={searchValues}
+    columns={columns} label="Stable rows" className={className} />;
+  await act(async () => root!.render(table('first')));
+  getKey.mockClear();
+  await act(async () => root!.render(table('second')));
+  expect(getKey.mock.calls.length).toBeLessThan(200);
 });

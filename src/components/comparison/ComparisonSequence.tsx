@@ -35,7 +35,7 @@ export function ComparisonSequence<T>({ label, oldItems, newItems, oldState, new
 
 const styles: Record<string, CSSProperties> = {
   container: { minWidth: 0, overflowX: 'auto' },
-  header: { ...tableStyles.header, cursor: 'default', width: '50%', whiteSpace: 'normal' },
+  header: { ...tableStyles.header, width: '50%', whiteSpace: 'normal' },
   cell: { ...tableStyles.cell, verticalAlign: 'top', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
   list: { margin: 0, paddingInlineStart: '1.5em' },
 };

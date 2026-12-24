@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   NormalizedArrayTagValue,
   NormalizedDataType,
@@ -7,12 +7,7 @@ import type {
   NormalizedStructureTagValue,
   NormalizedTag,
 } from '../types';
-import type { ColumnDefinition } from './table/GenericTable';
-import {
-  combineStyles,
-  getRowStyle as getDefaultRowStyle,
-  tableStyles,
-} from './table/tableStyles';
+import { tableStyles } from './table/tableStyles';
 import { ContinuousTable, MetadataSearch, useMetadataRows, type ContinuousColumn } from './table/ContinuousTable';
 import { DEFAULT_PARSER_RESOURCE_LIMITS } from '../parsers/resource-guards';
 
@@ -25,10 +20,6 @@ export interface TagTableProps {
   className?: string;
   /** Callback when a tag or one of its descendants is selected */
   onTagSelect?: (tag: NormalizedTag) => void;
-  /** Additional columns appended after the Studio 5000-compatible columns */
-  extraColumns?: ColumnDefinition<NormalizedTag>[];
-  /** Optional row style override */
-  getRowStyle?: (tag: NormalizedTag, index: number) => CSSProperties | undefined;
 }
 
 interface TagTableRow {
@@ -51,16 +42,19 @@ interface TagTableRow {
 const COMPOSITE_VALUE = '{...}';
 const EMPTY_VALUE = '-';
 const EMPTY_DATA_TYPES: readonly NormalizedDataType[] = [];
-const payloadFields = new Set(['data', 'value', 'forcedata', 'forcevalue', 'forcemask', 'defaultdata', 'defaultvalue', 'comments', 'members', 'values']);
 const headerFields: readonly (keyof NormalizedTag)[] = ['name', 'tagType', 'dataType', 'radix', 'dimensions', 'constant',
   'canForce', 'externalAccess', 'scope', 'programName', 'description', 'aliasFor'];
-function extraMetadata(tag: NormalizedTag, column: ColumnDefinition<NormalizedTag>) {
-  const field = String(column.sortKey ?? column.key);
-  if (payloadFields.has(field.split('.')[0].toLowerCase())) return undefined;
-  const value = (tag as unknown as Record<string, unknown>)[field];
-  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
-    || field === 'dimensions' && Array.isArray(value) ? value : undefined;
-}
+const tagMetadata = (tag: NormalizedTag) => headerFields.map(field => tag[field]);
+const columns: ContinuousColumn<NormalizedTag>[] = [
+  { key: 'name', label: 'Name', value: tag => tag.name },
+  { key: 'value', label: 'Value' }, { key: 'forceMask', label: 'Force Mask' },
+  { key: 'radix', label: 'Style', value: tag => tag.radix },
+  { key: 'dataType', label: 'Data Type', value: tag => tag.dataType },
+  { key: 'description', label: 'Description', value: tag => tag.description },
+  { key: 'constant', label: 'Constant', value: tag => tag.constant },
+];
+const rowColumns = columns.map(({ key, label, value }): ContinuousColumn<TagTableRow> => ({ key, label,
+  value: value && (row => value(row.tag)) }));
 interface RowSequence { length: number; at(index: number): TagTableRow; keyAt(index: number): string }
 type TagRows = readonly TagTableRow[] | RowSequence;
 const lazyRows = <T,>(items: readonly T[], build: (item: T, index: number) => TagTableRow,
@@ -431,12 +425,6 @@ function visibleChildren(parent: TagTableRow, expanded: ReadonlyMap<string, TagT
     keyAt(index) { const child = locate(index); return child.rows.keyAt(child.index); } };
 }
 
-function extraCell(tag: NormalizedTag, column: ColumnDefinition<NormalizedTag>): ReactNode {
-  if (column.render) return column.render(tag);
-  const value = (tag as unknown as Record<string, unknown>)[column.key];
-  return value == null ? EMPTY_VALUE : String(value);
-}
-
 /**
  * Studio 5000-style tag grid with expandable structure and array rows.
  */
@@ -445,29 +433,10 @@ export function TagTable({
   dataTypes = EMPTY_DATA_TYPES,
   className = '',
   onTagSelect,
-  extraColumns = [],
-  getRowStyle,
 }: TagTableProps) {
   const [expanded, setExpanded] = useState<Map<string, TagTableRow>>(() => new Map());
   const dataTypeMap = useMemo(() => new Map(dataTypes.map(type => [type.name, type])), [dataTypes]);
-  const columns = useMemo<ContinuousColumn<NormalizedTag>[]>(() => [
-    { key: 'name', label: 'Name', value: tag => tag.name },
-    { key: 'value', label: 'Value' }, { key: 'forceMask', label: 'Force Mask' },
-    { key: 'radix', label: 'Style', value: tag => tag.radix },
-    { key: 'dataType', label: 'Data Type', value: tag => tag.dataType },
-    { key: 'description', label: 'Description', value: tag => tag.description },
-    { key: 'constant', label: 'Constant', value: tag => tag.constant },
-    ...extraColumns.map(column => ({ key: `extra:${column.key}`, label: column.header,
-      value: column.sortable === false || payloadFields.has(String(column.sortKey ?? column.key).split('.')[0].toLowerCase())
-        ? undefined : (tag: NormalizedTag) => {
-        const value = extraMetadata(tag, column);
-        return Array.isArray(value) ? value.join(',')
-          : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
-      }, style: column.headerStyle })),
-  ], [extraColumns]);
-  const metadata = useMemo(() => (tag: NormalizedTag) => [...headerFields.map(field => tag[field]),
-    ...extraColumns.map(column => extraMetadata(tag, column))], [extraColumns]);
-  const { filtered, query, setQuery, sort, setSort } = useMetadataRows({ rows: tags, getKey: tagKey, searchValues: metadata, columns });
+  const { filtered, query, setQuery, sort, setSort } = useMetadataRows({ rows: tags, getKey: tagKey, searchValues: tagMetadata, columns });
   const active = [...expanded.values()].find(row => row.topLevel);
   const activeIndex = active ? filtered.indexOf(active.tag) : -1;
   useEffect(() => { if (active && activeIndex < 0) setExpanded(new Map()); }, [active, activeIndex]);
@@ -481,12 +450,12 @@ export function TagTable({
     const rootIndex = activeIndex >= 0 && descendants && index > activeIndex ? index - descendants.length : index;
     return buildTagRow(filtered[rootIndex], dataTypeMap);
   };
-  const indexKey = (index: number) => {
+  const indexKey = useCallback((index: number) => {
     if (activeIndex >= 0 && descendants && index > activeIndex && index <= activeIndex + descendants.length)
       return descendants.keyAt(index - activeIndex - 1);
     const rootIndex = activeIndex >= 0 && descendants && index > activeIndex ? index - descendants.length : index;
     return tagKey(filtered[rootIndex]);
-  };
+  }, [activeIndex, descendants, filtered]);
   const toggleExpanded = (row: TagTableRow) => setExpanded(current => {
     if (row.topLevel) return current.has(row.id) ? new Map() : new Map([[row.id, row]]);
     const next = new Map(current);
@@ -499,19 +468,18 @@ export function TagTable({
     return next;
   });
   return <ContinuousTable<TagTableRow> className={`tag-table-container ${className}`} label="Tags" count={filtered.length + (descendants?.length ?? 0)}
-    rowAt={rowAt} getKey={row => row.id} getIndexKey={indexKey} columns={columns.map(column => ({ key: column.key, label: column.label, style: column.style,
-      value: column.value ? (row: TagTableRow) => column.value!(row.tag) : undefined }))}
+    rowAt={rowAt} getKey={row => row.id} getIndexKey={indexKey} columns={rowColumns}
     sort={sort} onSort={setSort}
     scrollResetKey={`${query}:${sort.key}:${sort.ascending}`}
     toolbar={<><MetadataSearch query={query} onChange={setQuery} label="Filter tags..." count={filtered.length} total={tags.length} />
       {limited && <span role="status">The expanded member list exceeds the display limit. Use Raw to inspect its source.</span>}</>}
-    renderRows={(row, index) => {
+    renderRows={row => {
       const open = expanded.has(row.id);
       const children = typeof row.children === 'function' || row.children.length > 0;
       return <tr data-tag-path={row.name} data-tag-depth={row.depth}
-        style={combineStyles(getDefaultRowStyle(index, !!onTagSelect), getRowStyle?.(row.tag, index))}
+        style={{ cursor: onTagSelect ? 'pointer' : 'default' }}
         onClick={() => onTagSelect?.(row.tag)}>
-        <td style={combineStyles(tableStyles.cell, tableStyles.monoCell)}>
+        <td style={{ ...tableStyles.cell, ...tableStyles.monoCell }}>
           <div style={{ display: 'flex', alignItems: 'center', paddingLeft: row.depth * 20 }}>
             {children ? <button type="button" aria-label={`${open ? 'Collapse' : 'Expand'} ${row.name}`} aria-expanded={open}
               onClick={event => { event.stopPropagation(); toggleExpanded(row); }}
@@ -523,7 +491,6 @@ export function TagTable({
         {[row.value, row.forceMask, row.style, row.dataType, row.description].map((value, position) =>
           <td key={position} style={tableStyles.cell}>{value ?? EMPTY_VALUE}</td>)}
         <td style={tableStyles.cell}>{row.topLevel && <input type="checkbox" aria-label={`Constant ${row.name}`} checked={row.constant === true} readOnly disabled />}</td>
-        {extraColumns.map(column => <td key={column.key} style={combineStyles(tableStyles.cell, column.cellStyle)}>{extraCell(row.tag, column)}</td>)}
       </tr>;
     }} />;
 }
