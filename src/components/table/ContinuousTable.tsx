@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { defaultRangeExtractor, observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
 import { tableStyles } from './tableStyles';
 
@@ -7,7 +7,9 @@ export interface ContinuousColumn<Row> {
   label: string;
   value?: (row: Row) => string | number | boolean | undefined;
   render?: (row: Row) => ReactNode;
+  /** Heading style. Its width sets the column width. */
   style?: CSSProperties;
+  cellStyle?: CSSProperties;
 }
 export interface MetadataSort { key: string; ascending: boolean }
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -25,9 +27,11 @@ const observeElementOffsetUntilCleanup: typeof observeElementOffset = (instance,
 };
 
 /** Search only collection metadata. Never discover search fields by inspecting loaded values. */
-export function useMetadataRows<Row>({ rows, getKey, searchValues, columns }: {
+export function useMetadataRows<Row>({ rows, getKey, searchValues, columns, pinnedKey }: {
   rows: readonly Row[]; getKey: (row: Row) => string;
   searchValues: (row: Row) => readonly unknown[]; columns: readonly ContinuousColumn<Row>[];
+  /** This row stays first in every sort. The search can still hide it. */
+  pinnedKey?: string;
 }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<MetadataSort>({ key: 'name', ascending: true });
@@ -36,10 +40,12 @@ export function useMetadataRows<Row>({ rows, getKey, searchValues, columns }: {
     const column = columns.find(candidate => candidate.key === sort.key);
     return rows.filter(row => !text || searchValues(row).some(value =>
       value !== undefined && String(value).toLocaleLowerCase().includes(text))).sort((left, right) => {
+      const pinned = pinnedKey === undefined ? 0 : Number(getKey(right) === pinnedKey) - Number(getKey(left) === pinnedKey);
+      if (pinned) return pinned;
       const order = compareMetadata(column?.value?.(left), column?.value?.(right));
       return (sort.ascending ? order : -order) || compareMetadata(getKey(left), getKey(right));
     });
-  }, [columns, getKey, query, rows, searchValues, sort]);
+  }, [columns, getKey, pinnedKey, query, rows, searchValues, sort]);
   return { filtered, query, setQuery, sort, setSort };
 }
 
@@ -53,7 +59,9 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [focusedKey, setFocusedKey] = useState<string>();
-  const indexKey = getIndexKey ?? ((index: number) => getKey(rowAt(index)));
+  // The virtualizer measures every row again when this function changes.
+  const rowKey = useCallback((index: number) => getKey(rowAt(index)), [getKey, rowAt]);
+  const indexKey = getIndexKey ?? rowKey;
   let focusedIndex = -1;
   if (focusedKey !== undefined) for (let index = 0; index < count; index += 1) {
     if (indexKey(index) === focusedKey) { focusedIndex = index; break; }
@@ -79,12 +87,12 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
     {title && <h3 style={{ margin: '0 0 8px', flexShrink: 0, fontSize: 12, fontWeight: 600 }}>{title}</h3>}
     {toolbar && <div style={{ ...tableStyles.filterContainer, flexWrap: 'wrap' }}>{toolbar}</div>}
     <div ref={viewport} data-continuous-viewport style={{ ...tableStyles.tableContainer, flex: '1 1 0', minHeight: 0 }}>
-      <table aria-label={label} style={{ ...tableStyles.table, tableLayout: 'fixed', minWidth: Math.max(480,
-        columns.reduce((width, column) => width + (typeof column.style?.width === 'number' ? column.style.width : column.key === 'name' ? 260 : 120), 0)) }}>
+      <table aria-label={label} style={{ ...tableStyles.table, tableLayout: 'fixed', minWidth:
+        columns.reduce((width, column) => width + (typeof column.style?.width === 'number' ? column.style.width : column.key === 'name' ? 260 : 120), 0) }}>
         <thead style={tableStyles.stickyThead}><tr>{columns.map(column => {
           const active = sort?.key === column.key;
           return <th key={column.key} scope="col" aria-sort={active ? sort.ascending ? 'ascending' : 'descending' : undefined}
-            style={{ ...tableStyles.header, ...tableStyles.stickyHeader, cursor: 'default', width: column.key === 'name' ? 260 : 120, ...column.style }}>
+            style={{ ...tableStyles.header, ...tableStyles.stickyHeader, width: column.key === 'name' ? 260 : 120, ...column.style }}>
             {onSort && column.value ? <button type="button" onClick={() => onSort({ key: column.key, ascending: active ? !sort.ascending : true })}
               aria-label={`Sort by ${column.label}`} style={{ font: 'inherit', color: 'inherit', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}>
               {column.label}{active ? sort.ascending ? ' ▲' : ' ▼' : ''}
@@ -96,7 +104,7 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
           const gap = Math.max(0, item.start - (items[position - 1]?.end ?? 0));
           return <TableGroup key={getKey(row)} gap={gap} columns={columns.length} index={item.index} measure={virtual.measureElement}
             onFocus={() => setFocusedKey(indexKey(item.index))} onBlur={() => setFocusedKey(undefined)}>
-            {renderRows ? renderRows(row, item.index) : <tr>{columns.map(column => <td key={column.key} style={{ ...tableStyles.cell, overflowWrap: 'anywhere' }}>
+            {renderRows ? renderRows(row, item.index) : <tr>{columns.map(column => <td key={column.key} style={{ ...tableStyles.cell, overflowWrap: 'anywhere', ...column.cellStyle }}>
               {column.render ? column.render(row) : String(column.value?.(row) ?? '-')}
             </td>)}</tr>}
           </TableGroup>;
@@ -140,7 +148,8 @@ export function MetadataTable<Row>({ rows, getKey, searchValues, columns, label,
   const expandedRow = expanded === undefined ? undefined : filtered.find(row => getKey(row) === expanded);
   useEffect(() => { if (expanded !== undefined && !expandedRow) setExpanded(undefined); }, [expanded, expandedRow]);
   useEffect(() => onExpandedChange?.(expandedRow), [expandedRow, onExpandedChange]);
-  return <ContinuousTable count={filtered.length} rowAt={index => filtered[index]} getKey={getKey} columns={columns}
+  const rowAt = useCallback((index: number) => filtered[index], [filtered]);
+  return <ContinuousTable count={filtered.length} rowAt={rowAt} getKey={getKey} columns={columns}
     label={label} title={label} sort={sort} onSort={setSort} className={className}
     keepMountedIndex={expandedRow ? filtered.indexOf(expandedRow) : undefined}
     scrollResetKey={`${query}:${sort.key}:${sort.ascending}`}
