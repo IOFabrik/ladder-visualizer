@@ -2,7 +2,7 @@ import type { RungDiff } from '../types';
 import type { NormalizedRung, RungElement, BranchGroup, Instruction } from '../../types';
 import { isBranchGroup } from '../../types';
 import { matchRungElements } from './matchRungElements';
-import { classifyInstructionChange, getInstructionRenderMetadata } from './classifyInstructionChange';
+import { classifyInstructionChange } from './classifyInstructionChange';
 import { alignSequence, logicEditCost, logicTokens } from '../sequence-alignment';
 import type {
   InlineDiffBranchLeg,
@@ -28,8 +28,6 @@ function buildInstructionNode(
   id: string,
   state: 'added' | 'removed',
 ): InlineDiffInstructionNode {
-  const renderMetadata = getInstructionRenderMetadata(instruction);
-
   return {
     kind: 'instruction',
     id,
@@ -37,9 +35,6 @@ function buildInstructionNode(
     instruction,
     oldInstruction: state === 'removed' ? instruction : undefined,
     newInstruction: state === 'added' ? instruction : undefined,
-    renderMetadata,
-    oldRenderMetadata: state === 'removed' ? renderMetadata : undefined,
-    newRenderMetadata: state === 'added' ? renderMetadata : undefined,
   };
 }
 
@@ -121,28 +116,13 @@ function buildNodes(
   for (const match of matches) {
     switch (match.kind) {
       case 'instruction': {
-        const result = classifyInstructionChange(
+        const { hasStructuralChange, hasTextOnlyChange, ...change } = classifyInstructionChange(
           match.oldElement as Instruction,
           match.newElement as Instruction,
         );
-
-        nodes.push({
-          kind: 'instruction',
-          id: match.id,
-          state: result.state,
-          instruction: result.instruction,
-          oldInstruction: result.oldInstruction,
-          newInstruction: result.newInstruction,
-          textChange: result.textChange,
-          changedOperandIndex: result.changedOperandIndex,
-          operandTextChanges: result.operandTextChanges,
-          labelChange: result.labelChange,
-          renderMetadata: result.renderMetadata,
-          oldRenderMetadata: result.oldRenderMetadata,
-          newRenderMetadata: result.newRenderMetadata,
-        });
-        hasStructuralChanges ||= result.hasStructuralChange;
-        hasTextOnlyChanges ||= result.hasTextOnlyChange;
+        nodes.push({ kind: 'instruction', id: match.id, ...change });
+        hasStructuralChanges ||= hasStructuralChange;
+        hasTextOnlyChanges ||= hasTextOnlyChange;
         break;
       }
       case 'branch': {

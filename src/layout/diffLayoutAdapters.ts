@@ -6,11 +6,10 @@ import type {
   InlineOperandTextChange,
   InlineDiffRungModel,
   InlineDiffState,
-  InlineInstructionRenderMetadata,
   InlineTextChange,
 } from '../diff/inline';
 import { calculateBoundBoxDimensions } from './boxLayout';
-import { getInstructionPresentation, isContactOrCoil } from './instructionPresentation';
+import { getInstructionPresentation, isContactOrCoil } from '../rll/instructionPresentation';
 import type { Instruction, InstructionContext } from '../types';
 import type { Dimensions, VerticalClearance } from './rungLayoutTypes';
 import {
@@ -55,7 +54,6 @@ export interface InlineDiffInstructionSegmentLayout {
   intrinsicDimensions: Dimensions;
   clearance: VerticalClearance;
   symbolOffset: number;
-  renderMetadata?: InlineInstructionRenderMetadata;
 }
 
 export interface InlineDiffInstructionLayout extends MeasuredNodeBase {
@@ -159,7 +157,6 @@ interface MeasuredInstructionSegment {
   dimensions: Dimensions;
   intrinsicDimensions: Dimensions;
   clearance: VerticalClearance;
-  renderMetadata?: InlineInstructionRenderMetadata;
 }
 
 interface MeasuredInstructionNode extends MeasuredNodeBase {
@@ -270,7 +267,6 @@ function createMeasuredSegment(
   role: 'single' | 'old' | 'new',
   state: InlineDiffState,
   instruction: Instruction,
-  renderMetadata?: InlineInstructionRenderMetadata,
   overrides?: Partial<Pick<MeasuredInstructionSegment, 'dimensions' | 'clearance'>>,
   instructionContext?: InstructionContext,
 ): MeasuredInstructionSegment {
@@ -284,7 +280,6 @@ function createMeasuredSegment(
     dimensions: overrides?.dimensions ?? intrinsicDimensions,
     intrinsicDimensions,
     clearance: overrides?.clearance ?? calculateElementVerticalClearance(instruction, intrinsicDimensions, instructionContext),
-    renderMetadata,
   };
 }
 
@@ -350,7 +345,7 @@ function measureInstructionNode(
     }
 
     segments.push(
-      createMeasuredSegment('single', 'text-modified', representativeInstruction, node.renderMetadata, {
+      createMeasuredSegment('single', 'text-modified', representativeInstruction, {
         dimensions,
         clearance,
       }, instructionContext),
@@ -361,7 +356,6 @@ function measureInstructionNode(
         'old',
         'removed',
         node.oldInstruction,
-        node.oldRenderMetadata,
         undefined,
         instructionContext,
       ));
@@ -371,7 +365,6 @@ function measureInstructionNode(
         'new',
         'added',
         node.newInstruction,
-        node.newRenderMetadata,
         undefined,
         instructionContext,
       ));
@@ -381,7 +374,6 @@ function measureInstructionNode(
       'single',
       node.state,
       representativeInstruction,
-      node.renderMetadata,
       undefined,
       instructionContext,
     ));
@@ -645,7 +637,6 @@ function positionMeasuredInstructionNode(
       intrinsicDimensions: segment.intrinsicDimensions,
       clearance: segment.clearance,
       symbolOffset: segment.symbolType === 'box' ? 0 : (segment.dimensions.width - SYMBOL_WIDTH) / 2,
-      renderMetadata: segment.renderMetadata,
     };
   });
 

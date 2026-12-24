@@ -27,5 +27,5 @@ export {
 
 export type { FBDPortLayout, FBDElementLayout, FBDLayoutDiagnostic, FBDSheetLayout } from './fbdLayoutTypes';
 
-export { getInstructionBinding } from './instructionPresentation';
+export { getInstructionBinding } from '../rll/instructionPresentation';
 export { calculateBoundBoxDimensions, getBoxRows } from './boxLayout';

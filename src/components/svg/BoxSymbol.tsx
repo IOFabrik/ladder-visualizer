@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InstructionContext } from '../../types';
 import type { RLLInstructionBinding } from '../../rll';
-import { getInstructionBinding } from '../../layout/instructionPresentation';
+import { getInstructionBinding } from '../../rll/instructionPresentation';
 import { BOX_LINE_HEIGHT, BOX_CONNECTOR_LENGTH, calculateBoundBoxDimensions, getBoxRows } from '../../layout/boxLayout';
 import type { BoxThemeProps } from '../../types/theme';
 import { DEFAULT_THEME } from '../../types/theme';
