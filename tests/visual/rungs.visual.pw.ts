@@ -19,11 +19,14 @@ test('text and boxes of every fixture rung stay apart in the browser', async ({ 
 test('a rung wider than the diagram scrolls by drag, by click and by keyboard', async ({ page }) => {
   await page.goto('/tests/visual/rungs.html');
   await page.waitForFunction(() => 'showWideRung' in window);
-  const contacts = Array.from({ length: 12 }, (_, index) => `XIC(LongPermissiveName${index})`).join('');
-  await page.evaluate(source => showWideRung(source), `<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01">
+  const project = (count: number) => {
+    const contacts = Array.from({ length: count }, (_, index) => `XIC(LongPermissiveName${index})`).join('');
+    return `<RSLogix5000Content TargetType="Controller" TargetName="C" SoftwareRevision="34.01">
     <Controller Name="C" ProcessorType="1756-L73"><Programs><Program Name="P"><Routines><Routine Name="R" Type="RLL"><RLLContent>
       <Rung Number="0" Type="N"><Text><![CDATA[${contacts}OTE(Run);]]></Text></Rung>
-    </RLLContent></Routine></Routines></Program></Programs></Controller></RSLogix5000Content>`);
+    </RLLContent></Routine></Routines></Program></Programs></Controller></RSLogix5000Content>`;
+  };
+  await page.evaluate(source => showWideRung(source), project(12));
   const scroller = page.locator('.rung-scroll-container');
   const position = () => scroller.evaluate(element => element.scrollLeft);
   const left = page.getByRole('button', { name: 'Scroll rung 0 left' }), right = page.getByRole('button', { name: 'Scroll rung 0 right' });
@@ -42,4 +45,7 @@ test('a rung wider than the diagram scrolls by drag, by click and by keyboard', 
   await expect.poll(position).toBe(100);
   await scroller.evaluate(element => { element.scrollLeft = element.scrollWidth; });
   await expect(right).toBeHidden();
+  // The next routine reuses this row for its own, wider rung.
+  await page.evaluate(source => showWideRung(source), project(20));
+  await expect(right).toBeVisible();
 });
