@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import type { InstructionContext, LadderDiagramTheme, NormalizedRoutine, NormalizedRung } from '../../types';
+import type { LadderDiagramTheme, NormalizedRoutine, NormalizedRung } from '../../types';
 import { mergeTheme } from '../../types';
 import { buildRungModel, measureRung, placeRung, RUNG_NUMBER_WIDTH, type RungLayout } from '../../layout/rungLayout';
 import { RungDrawing } from './RungDrawing';
@@ -98,7 +98,6 @@ export interface VirtualizedLadderDiagramProps {
   /** Colors to override. The other colors come from the variables in styles/variables.css. */
   theme?: LadderDiagramTheme;
   /** Instruction metadata returned by the parser for controller-specific AOIs */
-  instructionContext?: InstructionContext;
   /** Select an original rung from its accessible number cell, including empty rungs. */
   onRungSelect?: (rung: NormalizedRung, rungIndex: number) => void;
 }
@@ -106,7 +105,7 @@ export interface VirtualizedLadderDiagramProps {
 /** A ladder routine. Only the rungs in view are in the page. */
 export function VirtualizedLadderDiagram({
   routine, rungs = routine?.rungs ?? NO_RUNGS, width: widthProp, height: heightProp, className = '', style,
-  overscan = 3, theme: themeProp, instructionContext, onRungSelect,
+  overscan = 3, theme: themeProp, onRungSelect,
 }: VirtualizedLadderDiagramProps) {
   const theme = useMemo(() => mergeTheme(themeProp), [themeProp]);
   const container = useRef<HTMLDivElement>(null);
@@ -125,8 +124,7 @@ export function VirtualizedLadderDiagram({
   const width = widthProp || size.width, height = heightProp || size.height;
   const availableWidth = width - RUNG_NUMBER_WIDTH;
 
-  const measured = useMemo(() => rungs.map(rung => measureRung(buildRungModel(rung), instructionContext)),
-    [rungs, instructionContext]);
+  const measured = useMemo(() => rungs.map(rung => measureRung(buildRungModel(rung))), [rungs]);
   const { rows, totalHeight } = useMemo(() => {
     let totalHeight = 0;
     const rows = measured.map(rung => {

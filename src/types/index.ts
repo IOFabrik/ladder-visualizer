@@ -15,16 +15,6 @@ export type {
 export { isBranchGroup } from './instructions';
 
 // ============================================================================
-// Instruction Registry
-// ============================================================================
-
-export type { InstructionContext } from './instruction-registry';
-export {
-  globalInstructionRegistry, createInstructionRegistry, createEmptyInstructionRegistry, registerAOI,
-  clearAOIs,
-} from './instruction-registry';
-
-// ============================================================================
 // Theme Types
 // ============================================================================
 

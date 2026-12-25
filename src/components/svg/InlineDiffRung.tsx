@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { InlineDiffRungModel } from '../../diff';
 import { measureRung, placeRung, RUNG_NUMBER_WIDTH } from '../../layout/rungLayout';
-import { mergeTheme, type InstructionContext, type LadderDiagramTheme } from '../../types';
+import { mergeTheme, type LadderDiagramTheme } from '../../types';
 import { RungDrawing } from './RungDrawing';
 
 export interface InlineDiffRungProps {
@@ -10,13 +10,12 @@ export interface InlineDiffRungProps {
   /** Available width with the rung number. A rung that needs more room is wider. */
   width?: number;
   theme?: LadderDiagramTheme;
-  instructionContext?: InstructionContext;
 }
 
 /** One rung at its own height, with its number and its changes. */
-export function InlineDiffRung({ model, width = 0, theme: themeOverride, instructionContext }: InlineDiffRungProps) {
+export function InlineDiffRung({ model, width = 0, theme: themeOverride }: InlineDiffRungProps) {
   const theme = useMemo(() => mergeTheme(themeOverride), [themeOverride]);
-  const measured = useMemo(() => measureRung(model, instructionContext), [model, instructionContext]);
+  const measured = useMemo(() => measureRung(model), [model]);
   const layout = useMemo(() => placeRung(measured, width - RUNG_NUMBER_WIDTH), [measured, width]);
   const { height } = layout, totalWidth = layout.width + RUNG_NUMBER_WIDTH;
   return (

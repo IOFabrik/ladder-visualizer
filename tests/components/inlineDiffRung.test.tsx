@@ -4,7 +4,6 @@ import { InlineDiffRung } from '../../src/components';
 import { buildInlineDiffModel } from '../../src/diff';
 import { buildRungModel, layoutRung } from '../../src/layout';
 import type { LadderDiagramTheme, NormalizedRung } from '../../src/types';
-import { createInstructionRegistry, registerAOI } from '../../src/types';
 import { boundRung } from '../bound-rung';
 import { verifiedRLLContext } from '../fixtures/rllContext';
 import { parseController } from '../parse-controller';
@@ -20,18 +19,6 @@ const changedText = (markup: string) => [...markup.matchAll(/data-inline-diff-te
   .map(match => [match[1], match[2].replace(/<[^>]*>/g, '')]);
 
 describe('InlineDiffRung', () => {
-  it('renders AOI labels from an explicit controller context', () => {
-    const instructionRegistry = createInstructionRegistry();
-    registerAOI(instructionRegistry, {
-      name: 'ContextAOI',
-      parameters: [{ name: 'Context-Specific Input', usage: 'Input', required: true, visible: true }],
-    });
-    const instruction = { mnemonic: 'ContextAOI', category: 'aoi' as const, operands: ['AOI_Instance', 'InputTag'] };
-    const model = buildRungModel({ number: 29, raw: '', elements: [instruction], instructions: [instruction] });
-    expect(renderToStaticMarkup(<InlineDiffRung model={model} instructionContext={{ instructionRegistry }} />))
-      .toContain('Context-Specific Input');
-  });
-
   it.each([['added', '#0a0'], ['removed', '#a00']] as const)('washes a whole %s rung in its own color', (state, color) => {
     const theme = { diffRungAddedWash: '#0a0', diffRungRemovedWash: '#a00' };
     const source = rung('XIC(Start)OTE(Run);');
@@ -53,7 +40,7 @@ describe('InlineDiffRung', () => {
     }
   });
 
-  it('retains both parsed AOI bindings in replacement segments despite a conflicting fallback context', () => {
+  it('retains both parsed AOI bindings in replacement segments', () => {
     const source = (parameter: string, usage: 'Input' | 'Output', operand: string) => `
       <RSLogix5000Content TargetName="Fixture" TargetType="Controller" SoftwareRevision="34.01">
         <Controller Name="Fixture" ProcessorType="1756-L73">
@@ -80,7 +67,6 @@ describe('InlineDiffRung', () => {
     const newRung = current.data!.programs[0].routines[0].rungs[0];
     const newInstruction = newRung.instructions[0];
     const newBinding = newInstruction.binding;
-    expect(previous.context?.instructionRegistry).not.toBe(current.context?.instructionRegistry);
     expect(oldInstruction.mnemonic).toBe(newInstruction.mnemonic);
     expect(oldInstruction.operands).toEqual(['Instance', 'OldOperand']);
     expect(newInstruction.operands).toEqual(['Instance', 'NewOperand']);
@@ -100,11 +86,7 @@ describe('InlineDiffRung', () => {
     expect(model.hasStructuralChanges).toBe(true);
     expect(model.hasTextOnlyChanges).toBe(false);
 
-    const wrongRegistry = createInstructionRegistry();
-    registerAOI(wrongRegistry, { name: 'ContextAOI', parameters: [
-      { name: 'WrongFallback', usage: 'InOut', required: true, visible: true },
-    ] });
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} instructionContext={{ instructionRegistry: wrongRegistry }} />);
+    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
     const oldIndex = markup.indexOf('data-mnemonic="ContextAOI" data-state="removed"');
     const newIndex = markup.indexOf('data-mnemonic="ContextAOI" data-state="added"');
     expect(oldIndex).toBeGreaterThanOrEqual(0);
@@ -119,7 +101,6 @@ describe('InlineDiffRung', () => {
     expect(newSegment).toContain('NewOperand');
     expect(newSegment).not.toContain('OldInput');
     expect(newSegment).not.toContain('OldOperand');
-    expect(markup).not.toContain('WrongFallback');
     expect(oldInstruction.binding).toBe(oldBinding);
     expect(newInstruction.binding).toBe(newBinding);
   });

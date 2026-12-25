@@ -1,28 +1,11 @@
 import { resolveRLLInstruction } from './resolve';
-import type { RLLInstructionBinding, RLLPresentation, RLLSourceInstruction } from './types';
-import { getRLLResolutionContext } from '../types/instruction-registry';
-import type { InstructionContext } from '../types';
+import type { RLLInstructionBinding, RLLSourceInstruction } from './types';
 
 export type PresentableInstruction = RLLSourceInstruction & { binding?: RLLInstructionBinding };
 
-/** Parsed instructions carry the controller-scoped result; legacy callers resolve here. */
-export function getInstructionBinding(
-  instruction: PresentableInstruction,
-  instructionContext?: InstructionContext,
-): RLLInstructionBinding {
-  return instruction.binding ?? resolveRLLInstruction(instruction, getRLLResolutionContext(instructionContext));
-}
+/** Parsed instructions carry their binding. Others are shown without version-specific details. */
+export const getInstructionBinding = (instruction: PresentableInstruction): RLLInstructionBinding =>
+  instruction.binding ?? resolveRLLInstruction(instruction);
 
-export function getInstructionPresentation(
-  instruction: PresentableInstruction,
-  instructionContext?: InstructionContext,
-): RLLPresentation {
-  return getInstructionBinding(instruction, instructionContext).presentation;
-}
-
-export function isContactOrCoil(
-  instruction: PresentableInstruction,
-  instructionContext?: InstructionContext,
-): boolean {
-  return getInstructionPresentation(instruction, instructionContext).symbolType !== 'box';
-}
+export const isContactOrCoil = (instruction: PresentableInstruction): boolean =>
+  getInstructionBinding(instruction).presentation.symbolType !== 'box';

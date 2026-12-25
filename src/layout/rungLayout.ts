@@ -2,7 +2,7 @@ import type {
   InlineDiffInstructionNode, InlineDiffNode, InlineDiffRungModel, InlineDiffState, InlineOperandTextChange,
 } from '../diff/inline';
 import type { RLLInstructionBinding } from '../rll';
-import type { Instruction, InstructionContext, NormalizedRung, RungElement } from '../types';
+import type { Instruction, NormalizedRung, RungElement } from '../types';
 import { isBranchGroup } from '../types';
 import { measureBox, type BoxLayout } from './boxLayout';
 import { getInstructionBinding } from '../rll/instructionPresentation';
@@ -95,9 +95,8 @@ function measureInstruction(
   instruction: Instruction,
   state: InlineDiffState,
   changes: readonly InlineOperandTextChange[],
-  context?: InstructionContext,
 ): Unplaced {
-  const binding = getInstructionBinding(instruction, context);
+  const binding = getInstructionBinding(instruction);
   const { presentation } = binding;
   const part = { kind: 'instruction', state, instruction, binding, changes } as const;
   if (presentation.symbolType === 'box') {
@@ -119,11 +118,11 @@ const currentInstruction = (node: InlineDiffInstructionNode) =>
   node.instruction ?? node.newInstruction ?? node.oldInstruction;
 
 /** A replaced instruction becomes two parts: the old one, then the new one. */
-function measureNode(node: InlineDiffNode, context?: InstructionContext): Unplaced[] {
-  if (node.kind === 'branch') return [measureBranch(node.state, node.legs, context)];
+function measureNode(node: InlineDiffNode): Unplaced[] {
+  if (node.kind === 'branch') return [measureBranch(node.state, node.legs)];
   if (node.state === 'replaced') {
     return ([[node.oldInstruction, 'removed'], [node.newInstruction, 'added']] as const)
-      .flatMap(([instruction, state]) => instruction ? [measureInstruction(instruction, state, [], context)] : []);
+      .flatMap(([instruction, state]) => instruction ? [measureInstruction(instruction, state, [])] : []);
   }
   const instruction = currentInstruction(node);
   const changes = node.state !== 'text-modified' ? []
@@ -131,13 +130,13 @@ function measureNode(node: InlineDiffNode, context?: InstructionContext): Unplac
     : node.operandTextChanges?.length ? node.operandTextChanges
     : node.textChange && node.changedOperandIndex !== undefined
       ? [{ operandIndex: node.changedOperandIndex, change: node.textChange }] : [];
-  return instruction ? [measureInstruction(instruction, node.state, changes, context)] : [];
+  return instruction ? [measureInstruction(instruction, node.state, changes)] : [];
 }
 
 /** Put parts next to each other on one wire. */
-function measureRow(nodes: readonly InlineDiffNode[], context?: InstructionContext): RowLayout {
+function measureRow(nodes: readonly InlineDiffNode[]): RowLayout {
   let width = 0, above = 0, below = 0;
-  const parts = nodes.flatMap(node => measureNode(node, context)).map((part): PartLayout => {
+  const parts = nodes.flatMap(node => measureNode(node)).map((part): PartLayout => {
     const x = width;
     width += part.width;
     above = Math.max(above, part.above);
@@ -150,11 +149,10 @@ function measureRow(nodes: readonly InlineDiffNode[], context?: InstructionConte
 function measureBranch(
   state: InlineDiffState,
   legs: readonly { state: InlineDiffState; nodes: readonly InlineDiffNode[] }[],
-  context?: InstructionContext,
 ): Unplaced {
   let wire = 0, below = 0;
   const placed = legs.map((leg, index): BranchLegLayout => {
-    const row = measureRow(leg.nodes, context);
+    const row = measureRow(leg.nodes);
     // An empty leg is only a wire. It gets the room of a contact, so that its neighbours keep their distance.
     if (row.parts.length === 0) {
       row.above = SYMBOL_HEIGHT / 2 + LABEL_HEIGHT;
@@ -174,23 +172,23 @@ function measureBranch(
   };
 }
 
-function isOperation(node: InlineDiffNode, context?: InstructionContext): boolean {
+function isOperation(node: InlineDiffNode): boolean {
   if (node.kind === 'branch') {
-    return node.legs.every(leg => leg.nodes.length > 0 && leg.nodes.every(child => isOperation(child, context)));
+    return node.legs.every(leg => leg.nodes.length > 0 && leg.nodes.every(child => isOperation(child)));
   }
   const instruction = currentInstruction(node);
   if (!instruction) return false;
-  const { category } = getInstructionBinding(instruction, context).presentation;
+  const { category } = getInstructionBinding(instruction).presentation;
   return category !== 'input' && category !== 'compare';
 }
 
 /** Measure a rung once. `placeRung` then fits it to any width. */
-export function measureRung(model: InlineDiffRungModel, context?: InstructionContext): MeasuredRung {
+export function measureRung(model: InlineDiffRungModel): MeasuredRung {
   // Position is execution order: an operation that is followed by a condition stays in place.
   let start = model.nodes.length;
-  while (start > 0 && isOperation(model.nodes[start - 1], context)) start -= 1;
-  const conditions = measureRow(model.nodes.slice(0, start), context);
-  const operations = measureRow(model.nodes.slice(start), context);
+  while (start > 0 && isOperation(model.nodes[start - 1])) start -= 1;
+  const conditions = measureRow(model.nodes.slice(0, start));
+  const operations = measureRow(model.nodes.slice(start));
   return {
     model,
     conditions,
@@ -221,8 +219,8 @@ export function placeRung(measured: MeasuredRung, availableWidth = 0): RungLayou
 }
 
 /** Lay out one rung. `width` and `minWidth` do not include the rung number. */
-export const layoutRung = (model: InlineDiffRungModel, width?: number, context?: InstructionContext): RungLayout =>
-  placeRung(measureRung(model, context), width);
+export const layoutRung = (model: InlineDiffRungModel, width?: number): RungLayout =>
+  placeRung(measureRung(model), width);
 
 /** Where the two rows start. The rest of the wire is drawn around them. */
 export const rowStarts = ({ width, operations }: RungLayout) => ({

@@ -86,7 +86,6 @@ export function LadderPreview({ source }: { source: string }) {
 			{result.status === 'partial' && <p>Some export content could not be interpreted.</p>}
 			<VirtualizedLadderDiagram
 				routine={routine}
-				instructionContext={result.context}
 				style={{ height: 480 }}
 			/>
 		</section>
@@ -94,9 +93,9 @@ export function LadderPreview({ source }: { source: string }) {
 }
 ```
 
-Keep each result's `context` with its routines. It supplies the controller's
-instruction definitions, including its Add-On Instructions (AOIs). When the
-library cannot identify an operand, it keeps the original value and displays
+The parser already attached the controller's instruction definitions, including
+its Add-On Instructions (AOIs), to each routine. When the library cannot identify
+an operand, it keeps the original value and displays
 a positional label. See [RLL instruction binding](docs/rll-instruction-binding.md).
 
 `result.data` also has the [original XML attributes and the declared export

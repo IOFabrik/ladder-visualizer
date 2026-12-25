@@ -1,8 +1,7 @@
 import { createPredefinedDataTypes } from '../../data-types/predefined';
-import { createInstructionRegistry, getRLLResolutionContext, type InstructionContext } from '../../types/instruction-registry';
 import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
-import { bindRoutineInstructions } from '../aoi-registration';
+import { bindRoutineInstructions } from '../bind-instructions';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
@@ -33,7 +32,6 @@ export interface LoadExplodedPreviewRoutineOptions extends PreviewOperationOptio
 
 export interface ExplodedPreviewRoutineResult {
   readonly routine?: NormalizedRoutine;
-  readonly instructionContext?: InstructionContext;
   readonly sourcePath?: string;
   readonly structuredTextPath?: string;
   readonly structuredTextSources?: ExplodedPreviewRoutineEntry['structuredTextSources'];
@@ -401,7 +399,6 @@ export async function loadExplodedPreviewRoutine(
   const reportOperationFailure = (error: PreviewOperationError, path: string) =>
     fail(error.issue.code ?? 'INVALID_PREVIEW_XML', error.issue.location?.path ?? path, error.issue.message);
   let routine: NormalizedRoutine | undefined;
-  let instructionContext: InstructionContext | undefined;
   let structuredText: string | undefined;
   let comparisonDocument: PlcDocument | undefined;
   try {
@@ -477,7 +474,6 @@ export async function loadExplodedPreviewRoutine(
     if (!['INVALID_XML', 'INVALID_PREVIEW_XML_ENCODING', 'INVALID_PREVIEW_XML_DECLARATION',
       'UNSUPPORTED_PREVIEW_XML_ENCODING', 'UNSAFE_XML_ENTITY'].includes(error.issue.code ?? '')) {
       routine = undefined;
-      instructionContext = undefined;
       comparisonDocument = undefined;
     }
     reportOperationFailure(error, sourcePath);
@@ -489,13 +485,12 @@ export async function loadExplodedPreviewRoutine(
   }
   if (routine?.type === 'RLL' || routine?.type === 'FBD') {
     const types = new Map(references.map(reference => [reference.operand, reference.dataType]));
-    const rll: RLLResolutionContext = {
-      softwareRevision: index.softwareRevision, processorType: index.processorType, aois: declaredAOIs(index, routine, diagnostics),
+    const aois = declaredAOIs(index, routine, diagnostics);
+    if (routine.type === 'RLL') bindRoutineInstructions(routine, {
+      softwareRevision: index.softwareRevision, processorType: index.processorType, aois,
       lookupOperandType: operand => types.get(operand) ?? (systemBooleanOperand.test(operand) ? 'BOOL' : undefined),
-    };
-    instructionContext = { instructionRegistry: createInstructionRegistry(rll), rll };
-    if (routine.type === 'RLL') bindRoutineInstructions(routine, getRLLResolutionContext(instructionContext));
+    });
   }
-  return { ...paths, routine, structuredText, instructionContext, diagnostics, references,
+  return { ...paths, routine, structuredText, diagnostics, references,
     ...(comparisonDocument ? { comparisonDocument } : {}) };
 }

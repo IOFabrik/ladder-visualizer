@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import evidence from '../fixtures/rll/sdk-v34.json';
-import { applyInstructionContextToController, finalizeController } from '../../src/parsers/aoi-registration';
+import { bindControllerInstructions } from '../../src/parsers/bind-instructions';
 import { parseRungSyntax } from '../../src/parsers/rung-parser';
 import { diffControllers } from '../../src/diff';
-import { createInstructionRegistry, type NormalizedController } from '../../src/types';
-import type { RLLInstructionDefinition } from '../../src/rll';
+import type { NormalizedController } from '../../src/types';
 import { parseController } from '../parse-controller';
 
 function sdkSource(softwareRevision?: string): string {
@@ -34,7 +33,6 @@ describe('document-scoped RLL bindings', () => {
   it('binds genuine SDK timer placeholders without changing their source', () => {
     const result = parseController(sdkSource('34.01'));
     expect(result.success).toBe(true);
-    expect(result.context?.rll).toMatchObject({ softwareRevision: '34.01', processorType: '1756-L73' });
     const rung = result.data!.programs[0].routines[0].rungs[0];
     const timer = rung.instructions.find(instruction => instruction.mnemonic === 'TON')!;
     expect(timer.operands).toEqual(['TestTimer', '?', '?']);
@@ -63,7 +61,7 @@ describe('document-scoped RLL bindings', () => {
     const rung = controller.programs[0].routines[0].rungs[0];
     // Third-party normalizers may clone the flat representation.
     rung.instructions = rung.instructions.map(instruction => ({ ...instruction }));
-    finalizeController(controller);
+    bindControllerInstructions(controller);
     const branch = rung.elements[0];
     if (!('type' in branch)) throw new Error('Expected branch');
     const first = branch.branches[0][0];
@@ -73,34 +71,26 @@ describe('document-scoped RLL bindings', () => {
   });
 
   it('uses owner-local declared types without borrowing another program or controller tag', () => {
-    const controller = normalized('Scoped(Instance);');
-    controller.tags = [{ name: 'Instance', tagType: 'Base', dataType: 'REAL', scope: 'Controller' }];
-    controller.programs[0].tags = [{ name: 'Instance', tagType: 'Base', dataType: 'DINT', scope: 'Program' }];
-    const provenance = [{ kind: 'caller' as const, reference: 'scope-test' }];
-    const definition: RLLInstructionDefinition = {
-      id: 'scope-test', mnemonic: 'Scoped', displayName: 'Scoped', category: 'other', symbolType: 'box', provenance,
-      signatures: ['DINT', 'REAL'].map(type => ({ kind: 'fixed', minimum: 1, maximum: 1,
-        firstOperandTypes: [type], provenance,
-        operands: [{ id: type, label: type, provenance }],
-      })),
+    const controller = normalized('MOV(Value,Dest);');
+    const sourceTypes = () => {
+      bindControllerInstructions(controller);
+      return controller.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[0].types;
     };
-    const context = { instructionRegistry: createInstructionRegistry({ customDefinitions: [definition] }) };
-    applyInstructionContextToController(controller, context);
-    expect(controller.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[0].label).toBe('DINT');
+    controller.tags = [{ name: 'Value', tagType: 'Base', dataType: 'STRING', scope: 'Controller' }];
+    controller.programs[0].tags = [{ name: 'Value', tagType: 'Base', dataType: 'DINT', scope: 'Program' }];
+    expect(sourceTypes()).toContain('DINT');
     controller.programs[0].tags.push({ ...controller.programs[0].tags[0] });
-    applyInstructionContextToController(controller, context);
-    expect(controller.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[0].label).toBeUndefined();
+    expect(sourceTypes()).toBeUndefined();
     controller.programs[0].tags = [];
-    applyInstructionContextToController(controller, context);
-    expect(controller.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[0].label).toBe('REAL');
+    expect(sourceTypes()).toEqual(['String type']);
   });
 
   it('does not count catalog or category changes as logical changes', () => {
     const older = normalized('XIC(Start)OTE(Run);');
     const newer = normalized('XIC(Start)OTE(Run);');
     newer.vendorMetadata = { softwareRevision: '99.00' };
-    finalizeController(older);
-    finalizeController(newer);
+    bindControllerInstructions(older);
+    bindControllerInstructions(newer);
     expect(older.programs[0].routines[0].rungs[0].instructions[0].binding?.status).toBe('resolved');
     expect(newer.programs[0].routines[0].rungs[0].instructions[0].binding?.status).toBe('unavailable');
     expect(diffControllers(older, newer).programs).toEqual([]);

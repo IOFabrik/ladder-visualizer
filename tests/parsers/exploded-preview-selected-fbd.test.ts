@@ -43,7 +43,7 @@ const fixture = (id: string) => cases.find(test => test.id === id)!.files;
 const oracle = (id: string) => parseController(readFileSync(new URL(`../fixtures/exploded-preview/fbd-context/oracles/${id}.L5X`, import.meta.url), 'utf8')).data!;
 
 describe('selected exploded-preview FBD loading', () => {
-  it.each([17, 33, 34, 35])('preserves existing static FBD semantics and context for software v%i', async major => {
+  it.each([17, 33, 34, 35])('preserves existing static FBD semantics for software v%i', async major => {
     const xml = readFileSync(new URL(`../fixtures/l5x/fbd-v${major === 17 ? 33 : major}.L5X`, import.meta.url), 'utf8');
     const expected = parseController(xml).data!.programs[0];
     const routineXml = xml.match(/<Routine\b[\s\S]*?<\/Routine>/)![0];
@@ -60,7 +60,6 @@ describe('selected exploded-preview FBD loading', () => {
     const result = await loadExplodedPreviewRoutine(source, index, path);
     expect(result.routine?.fbd).toEqual(expected.routines[0].fbd);
     expect(result.routine?.type).toBe('FBD');
-    expect(result.instructionContext?.rll).toMatchObject({ softwareRevision: `${major}.01`, processorType: '1756-L73' });
     expect(reads).toEqual([path]);
     expect(schemas).toEqual([]);
   });
@@ -82,7 +81,6 @@ describe('selected exploded-preview FBD loading', () => {
       expect.objectContaining({ operand: 'SharedBlock', dataType: 'FBD_MATH' }),
       expect.objectContaining({ operand: 'FinalOutput', dataType: 'REAL' }),
     ]));
-    expect(result.instructionContext?.rll).toMatchObject({ softwareRevision: '34.01', processorType: '1756-L85E' });
 
     reads.length = 0;
     schemas.length = 0;
@@ -187,7 +185,6 @@ describe('selected exploded-preview FBD loading', () => {
     expect(result.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({ code: 'FBD_UNKNOWN_AOI' }));
     expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '20')?.kind).toBe('placeholder');
     expect(reads).toEqual([programPath]);
-    expect(result.instructionContext?.rll?.aois).toEqual([]);
   });
 
   it('returns captured routine attributes and identifies the selected source index as partial', async () => {
@@ -284,7 +281,6 @@ describe('selected exploded-preview FBD loading', () => {
     controller.abort();
     const cancelled = await result;
     expect(cancelled.routine).toBeUndefined();
-    expect(cancelled.instructionContext).toBeUndefined();
     expect(cancelled.diagnostics).toContainEqual(expect.objectContaining({ code: 'PARSE_CANCELLED' }));
   });
 });
@@ -419,7 +415,6 @@ describe('selected FBD called AOI interface completeness', () => {
       expect(result.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({code:'FBD_UNKNOWN_AOI'}));
       expect(result.diagnostics).toContainEqual(expect.objectContaining({code:'UNAVAILABLE_PREVIEW_FBD_AOI_INTERFACE',path:ownerPath}));
       expect(result.routine?.fbd?.sheets[0].elements.find(element => element.id === '2')?.kind).toBe('block');
-      expect(result.instructionContext?.rll?.aois).not.toContainEqual(expect.objectContaining({name:'ValveAOI'}));
       expect(reads).toEqual([programPath]);
       expect(schemas.map(request => request.path)).toEqual([`${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`]);
       expect(JSON.stringify(result)).not.toContain('PRIVATE_AOI_DEFAULT');
