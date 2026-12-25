@@ -41,9 +41,9 @@ describe('program parameter comparison', () => {
   });
 
   it('retains every changed field and revision in one parameter record', () => {
-    const before = parameter('Value', { defaultData: { format: 'L5K', text: '7', values: [] } });
+    const before = parameter('Value', { defaultData: [{ format: 'L5K', text: '7', values: [] }] });
     const after = parameter('Value', { dataType: 'REAL', required: false,
-      defaultData: { format: 'L5K', text: '9', values: [] } });
+      defaultData: [{ format: 'L5K', text: '9', values: [] }] });
     const diff = diffControllers(controller([program({ parameters: [before] })]),
       controller([program({ parameters: [after] })]));
     expect(diff.programs[0].parameterDiffs).toEqual([{
@@ -62,7 +62,7 @@ describe('program parameter comparison', () => {
     ['dimensions', [2, 3], [3, 2]], ['radix', 'Decimal', 'Hex'],
     ['required', true, false], ['visible', false, true], ['constant', false, true],
     ['externalAccess', 'ReadWrite', 'None'], ['verified', true, false],
-    ['description', 'Before', 'After'],
+    ['description', 'Before', 'After'], ['defaultValue', 7, 9],
     ['comments', [], [{ text: 'Changed', values: ['Changed'], localizedTexts: [] }]],
   ])('compares parameter %s', (property, oldValue, newValue) => {
     const before = parameter('Value', { [property]: oldValue });
@@ -116,18 +116,18 @@ describe('program parameter comparison', () => {
   });
 
   it('compares structured defaults without treating object-key order as a change', () => {
-    const before = parameter('Value', { defaultData: { format: 'Decorated', values: [{
+    const before = parameter('Value', { defaultData: [{ format: 'Decorated', values: [{
       kind: 'structure', dataType: 'Pair', members: [
         { kind: 'atomic', name: 'A', dataType: 'DINT', value: '7' },
       ],
-    }] } });
-    const after = parameter('Value', { defaultData: { values: [{
+    }] }] });
+    const after = parameter('Value', { defaultData: [{ values: [{
       members: [{ value: '7', dataType: 'DINT', name: 'A', kind: 'atomic' }],
       dataType: 'Pair', kind: 'structure',
-    }], format: 'Decorated' } });
+    }], format: 'Decorated' }] });
     expect(diffControllers(controller([program({ parameters: [before] })]),
       controller([program({ parameters: [after] })])).programs).toEqual([]);
-    after.defaultData!.values[0] = { kind: 'structure', dataType: 'Pair', members: [
+    after.defaultData![0].values[0] = { kind: 'structure', dataType: 'Pair', members: [
       { kind: 'atomic', name: 'A', dataType: 'DINT', value: '8' },
     ] };
     const changed = diffControllers(controller([program({ parameters: [before] })]),
@@ -152,7 +152,7 @@ describe('program parameter comparison', () => {
       { name: value.name, kind: 'removed', oldParameter: value },
     ]);
     const changed = structuredClone(result.data!);
-    changed.programs[0].parameters[0].defaultData = { format: 'L5K', text: '99', values: [] };
+    changed.programs[0].parameters[0].defaultData = [{ format: 'L5K', text: '99', values: [] }];
     const diff = diffControllers(result.data!, changed);
     expect(diff.programs[0].parameterDiffs?.[0]).toMatchObject({ oldParameter: value,
       propertyChanges: [expect.objectContaining({ property: 'defaultData' })] });

@@ -22,10 +22,9 @@ describe('ladder routine files without rung numbers', () => {
       + '<Rung Type="N" Number="99"><Comment><![CDATA[Keep comment]]></Comment><Text><![CDATA[NOP();]]></Text></Rung>'
       + '<Vendor><Rung Number="88"/><RLLContent><Rung Number="66"/></RLLContent></Vendor><Rung Number="42"><Text>XIC(A);</Text></Rung></RLLContent>'
       + '<RLLContent OnlineEditType="Pending"><Rung Number="5"><Text>XIO(A);</Text></Rung></RLLContent></Routine>');
-    expect(diagnostics.filter(issue => issue.code !== 'UNRESOLVED_PREVIEW_REFERENCE')).toEqual([]);
-    expect(routineText(routine!).rungs).toEqual([
-      { number: 0, raw: 'NOP();', comment: 'Keep comment' }, { number: 1, raw: 'XIC(A);', comment: undefined }, { number: 0, raw: 'XIO(A);', comment: undefined },
-    ]);
+    expect(diagnostics.map(issue => issue.code)).toEqual(['HIDDEN_PREVIEW_ONLINE_EDITS', 'UNRESOLVED_PREVIEW_REFERENCE']);
+    expect(routineText(routine!).rungs).toEqual([{ number: 0, raw: 'NOP();', comment: 'Keep comment' }, { number: 1, raw: 'XIC(A);', comment: undefined }]);
+    expect(routine!.editBodies?.map(body => body.rungs.map(({ number, raw }) => [number, raw]))).toEqual([[[0, 'NOP();'], [1, 'XIC(A);']], [[0, 'XIO(A);']]]);
   });
 
   it('distinguishes an omitted body from an empty body', async () => {

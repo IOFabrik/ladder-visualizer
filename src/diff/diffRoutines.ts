@@ -1,6 +1,7 @@
 import { logicKey, sameLogic } from '../names';
-import type { NormalizedRoutine, NormalizedRung, STLine } from '../types';
-import type { CorrespondenceIssue, RoutineDiff, RungDiff } from './types';
+import { groupBy } from '../source-elements';
+import type { NormalizedRoutine, NormalizedRung, PlcVendorFragment, STLine } from '../types';
+import type { CorrespondenceIssue, RoutineDiff, RoutineEditComparison, RungDiff } from './types';
 import { diffFBD, type FBDDirectSources } from './diffFBD';
 import { diffProperties, matchEntities } from './matching';
 import { alignSequence, exactSequenceAnchors, logicEditCost, logicTokens, minimumEditCost } from './sequence-alignment';
@@ -25,7 +26,10 @@ export function diffRoutines(
 }
 
 function diffRoutine(oldRoutine: NormalizedRoutine | undefined, newRoutine: NormalizedRoutine | undefined): RoutineDiff | undefined {
-  return withBody(diffRoutineHeader(oldRoutine, newRoutine), diffRoutineBody(oldRoutine, newRoutine));
+  const header = diffRoutineHeader(oldRoutine, newRoutine);
+  if (!oldRoutine?.editBodies && !newRoutine?.editBodies) return withBody(header, diffRoutineBody(oldRoutine, newRoutine));
+  const compared = compareRoutineBodies(header, { bodies: separateBodies(oldRoutine), available: true }, { bodies: separateBodies(newRoutine), available: true });
+  return compared.available ? compared.diff : { ...header, bodyComparison: 'unavailable', editComparisons: compared.editComparisons };
 }
 
 /** The changes outside the body. The result has no `propertyChanges` when a routine on both sides has the same header. */
@@ -76,6 +80,80 @@ export function diffRoutineBody(
     ...(fbdDiff?.hasChanges ? { fbdDiff } : {}),
   };
   return { ...body, complete, changed: Boolean(body.rungDiffs || body.stDiff || body.fbdDiff) };
+}
+
+/** One body of a routine as a routine of its own. */
+export interface RoutineBody {
+  onlineEditType?: string;
+  /** Absent when the source shows a body that cannot be compared. */
+  routine?: NormalizedRoutine;
+  sourcePath?: string;
+  /** The FBD source of this body, which gives its elements their identity. */
+  fragment?: PlcVendorFragment['value'];
+}
+export interface RoutineBodies {
+  bodies: RoutineBody[];
+  available: boolean;
+  reason?: string;
+}
+
+/** Every body of a routine with the header of that routine. */
+export function separateBodies(routine: NormalizedRoutine | undefined): RoutineBody[] {
+  if (!routine?.editBodies) return routine ? [{ routine }] : [];
+  const { editBodies, ...own } = routine;
+  return editBodies.map(({ onlineEditType, rungs, stContent, fbd }) => ({ onlineEditType, routine: { ...own, rungs, stContent, fbd } }));
+}
+
+export const labelKey = (body: RoutineBody) => body.onlineEditType === undefined ? '\u0000' : `\u0001${body.onlineEditType}`;
+/** Without a document there is no source, and normalized values identify the FBD elements. */
+const fbdSources = (previous?: RoutineBody, current?: RoutineBody): FBDDirectSources | undefined =>
+  previous?.fragment === undefined && current?.fragment === undefined ? undefined : { previous: previous?.fragment, current: current?.fragment };
+const hasRepeatedLabel = (bodies: RoutineBody[]) => new Set(bodies.map(labelKey)).size !== bodies.length;
+/** Whether one revision's bodies identify themselves, so that another revision could be compared with them. */
+function identifiable({ available, bodies }: RoutineBodies): boolean {
+  return available && !hasRepeatedLabel(bodies) && bodies.every(body =>
+    !body.routine?.fbd || diffFBD(body.routine.fbd, body.routine.fbd, fbdSources(body, body)).complete);
+}
+
+export interface RoutineBodyComparison {
+  diff?: RoutineDiff;
+  available: boolean;
+  reason?: string;
+  /** The revisions that are unavailable on their own. Without them, only the pair could not be matched. */
+  failed?: Array<'previous' | 'current'>;
+  unpairedFBD?: boolean;
+  /** Every labelled or unavailable body, including unchanged bodies. */
+  editComparisons?: RoutineEditComparison[];
+}
+
+/** Compare each body with the body of the same edit type. */
+export function compareRoutineBodies(header: RoutineDiff, old: RoutineBodies, next: RoutineBodies): RoutineBodyComparison {
+  const oldBodies = groupBy(old.bodies, labelKey), newBodies = groupBy(next.bodies, labelKey);
+  const repeated = hasRepeatedLabel(old.bodies) || hasRepeatedLabel(next.bodies);
+  // A repeated label pairs nothing. Each of its bodies stays separate.
+  const pairs: Array<{ previous?: RoutineBody; current?: RoutineBody }> = [...new Set([...oldBodies.keys(), ...newBodies.keys()])].flatMap(label => {
+    const before = oldBodies.get(label) ?? [], after = newBodies.get(label) ?? [];
+    return before.length > 1 || after.length > 1 ? [...before.map(body => ({ previous: body })), ...after.map(body => ({ current: body }))]
+      : [{ previous: before[0], current: after[0] }];
+  });
+  const compared = old.available && next.available && !repeated ? pairs.map(pair => diffRoutineBody(
+    pair.previous?.routine, pair.current?.routine, fbdSources(pair.previous, pair.current))) : undefined;
+  const available = compared?.every(body => body.complete) ?? false;
+  const editComparisons = pairs.map<RoutineEditComparison>((pair, position) => {
+    const body = pair.current ?? pair.previous!;
+    // The routine's own header already reports a changed description.
+    const diff = available ? withBody(diffRoutineHeader(pair.previous?.routine, pair.current?.routine, ['type']), compared![position]) : undefined;
+    return { ...(body.onlineEditType === undefined ? {} : { onlineEditType: body.onlineEditType }),
+      ...(pair.previous ? { previousSourcePath: pair.previous.sourcePath, previous: pair.previous.routine } : {}),
+      ...(pair.current ? { currentSourcePath: pair.current.sourcePath, current: pair.current.routine } : {}),
+      state: available ? diff ? 'changed' : 'unchanged' : 'unavailable', diff };
+  });
+  if (!available) return { available, editComparisons, diff: withoutBody(header), unpairedFBD: compared !== undefined,
+    reason: old.reason ?? next.reason ?? (repeated ? 'Edit body labels do not establish unique counterparts.' : 'Routine body comparison is unavailable.'),
+    failed: [...(identifiable(old) ? [] : ['previous' as const]), ...(identifiable(next) ? [] : ['current' as const])] };
+  if (pairs.length === 1 && editComparisons[0].onlineEditType === undefined) return { available, diff: withBody(header, compared![0]) };
+  const changed = editComparisons.some(edit => edit.state === 'changed');
+  return { available, editComparisons, diff: withBody({ ...header, editComparisons }, { changed, complete: true }) };
 }
 
 const linesToString = (lines: STLine[] | undefined) => (lines ?? []).map(line => line.text).join('\n');

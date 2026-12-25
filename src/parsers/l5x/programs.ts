@@ -6,9 +6,7 @@ import type {
 } from '../../types/normalized';
 import { parseIntegerList, parseOptionalBoolean } from './values';
 import { PROGRAM_FIELDS, readFields } from './fields';
-import {
-  extractDefaultValue, normalizeOptionalExternalAccess, normalizeProgramTags, normalizeTagComments, normalizeTagData,
-} from './tags';
+import { normalizeExternalAccess, normalizeProgramTags, normalizeTagComments, readDefaults } from './tags';
 import { normalizeRoutines } from './routines';
 import type { FBDNormalizationContext } from './fbd';
 import { createFBDTagOperandScope } from './fbd';
@@ -69,7 +67,7 @@ export function normalizeProgramLocalTags(
       : {}),
     ...(tag['@_Radix'] !== undefined ? { radix: tag['@_Radix'] } : {}),
     ...(tag['@_ExternalAccess'] !== undefined
-      ? { externalAccess: normalizeOptionalExternalAccess(tag['@_ExternalAccess']) }
+      ? { externalAccess: normalizeExternalAccess(tag['@_ExternalAccess']) }
       : {}),
     ...(tag['@_Verified'] !== undefined
       ? { verified: parseOptionalBoolean(tag['@_Verified']) }
@@ -80,12 +78,7 @@ export function normalizeProgramLocalTags(
     comments: normalizeTagComments(
       ensureArray(tag.Comments).flatMap((container) => ensureArray(container.Comment))
     ),
-    ...(tag.DefaultData !== undefined
-      ? { defaultData: ensureArray(tag.DefaultData).map(normalizeTagData) }
-      : {}),
-    ...(extractDefaultValue(tag.DefaultData) !== undefined
-      ? { defaultValue: extractDefaultValue(tag.DefaultData) }
-      : {}),
+    ...readDefaults(tag.DefaultData),
   }));
 }
 
@@ -121,7 +114,7 @@ export function normalizeProgramParameters(
       ? { constant: parseOptionalBoolean(parameter['@_Constant']) }
       : {}),
     ...(parameter['@_ExternalAccess'] !== undefined
-      ? { externalAccess: normalizeOptionalExternalAccess(parameter['@_ExternalAccess']) }
+      ? { externalAccess: normalizeExternalAccess(parameter['@_ExternalAccess']) }
       : {}),
     ...(parameter['@_Verified'] !== undefined
       ? { verified: parseOptionalBoolean(parameter['@_Verified']) }
@@ -130,8 +123,6 @@ export function normalizeProgramParameters(
       ? { description: extractText(parameter.Description) }
       : {}),
     comments: normalizeTagComments(parameter.Comments?.Comment),
-    ...(parameter.DefaultData !== undefined
-      ? { defaultData: normalizeTagData(ensureArray(parameter.DefaultData)[0]) }
-      : {}),
+    ...readDefaults(parameter.DefaultData),
   }));
 }

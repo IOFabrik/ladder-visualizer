@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import { indexExplodedPreview, loadExplodedPreviewRoutine } from '../src';
+import { routineBodies } from '../src/routine-bodies';
 import type { NormalizedRoutine, VerifiedExplodedPreviewSource } from '../src';
 import type { LoadExplodedPreviewRoutineOptions } from '../src/parsers/exploded-preview/load-exploded-preview-routine';
 
@@ -31,6 +32,7 @@ export async function loadRoutine(files: Record<string, string | Uint8Array>, pa
 
 /** What a routine says, without the instruction details that depend on the rest of the project. */
 export const routineText = (routine: NormalizedRoutine) => ({
-  name: routine.name, type: routine.type, description: routine.description, stContent: routine.stContent,
-  rungs: routine.rungs.map(({ number, raw, comment }) => ({ number, raw, comment })),
+  name: routine.name, type: routine.type, description: routine.description,
+  bodies: routineBodies(routine).map(({ onlineEditType, stContent, rungs }) => ({ onlineEditType, stContent,
+    rungs: rungs.map(({ number, raw, comment }) => ({ number, raw, comment })) })),
 });

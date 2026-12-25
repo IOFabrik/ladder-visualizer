@@ -8,8 +8,6 @@ import { parseController } from '../parse-controller';
 
 const fixtureDirectory = join(__dirname, '../fixtures/l5x');
 const read = (name: string) => readFileSync(join(fixtureDirectory, `${name}.L5X`), 'utf8');
-const routinePath =
-  '/RSLogix5000Content/Controller[1]/Programs[1]/Program[1]/Routines[1]/Routine[1]';
 const schemaUseModes = [
   'Invalid',
   'Context',
@@ -32,26 +30,6 @@ function body(onlineEditType?: string): string {
   return `<FBDContent SheetOrientation="Landscape"${
     onlineEditType === undefined ? '' : ` OnlineEditType="${onlineEditType}"`
   }><Sheet Number="1" /></FBDContent>`;
-}
-
-function expectUnsupported(source: string, path = routinePath, states?: string) {
-  for (const result of [
-    parseController(source),
-    parseDocumentString(source, 'l5x'),
-  ]) {
-    expect(result).toMatchObject({
-      success: false,
-      status: 'failed',
-      errors: [
-        {
-          code: 'UNSUPPORTED_FBD_ONLINE_EDIT',
-          location: { path },
-        },
-      ],
-    });
-    expect(result.data).toBeUndefined();
-    if (states !== undefined) expect(result.errors?.[0]?.message).toContain(states);
-  }
 }
 
 describe('L5X FBD compatibility boundary', () => {
@@ -85,44 +63,17 @@ describe('L5X FBD compatibility boundary', () => {
     );
   });
 
-  it.each(['NoType', 'Original', 'PendingEdits', 'TestEdits', 'OrginalPending', 'LastType'])(
-    'rejects the schema-declared %s edit state before normalization',
+  it.each(['NoType', 'Original', 'PendingEdits', 'TestEdits', 'OrginalPending', 'LastType', 'FutureEditState'])(
+    'shows a single body with the edit type %s',
     (state) => {
-      expectUnsupported(replaceBody(body(state)), routinePath, `Observed states: ${state}`);
+      const result = parseController(replaceBody(body(state)));
+      expect(result.status).toBe('complete');
+      expect(result.data?.programs[0].routines[0]).toMatchObject({
+        fbd: { sheets: [{ number: { value: '1' } }] },
+        editBodies: [{ onlineEditType: state }],
+      });
     }
   );
-
-  it('rejects an unknown edit state before normalization', () => {
-    expectUnsupported(replaceBody(body('FutureEditState')), routinePath, 'FutureEditState');
-  });
-
-  it('rejects repeated untagged bodies as an ambiguous online-edit representation', () => {
-    expectUnsupported(
-      replaceBody(body(), body()),
-      routinePath,
-      'Observed states: untagged, untagged'
-    );
-  });
-
-  it('rejects combined original and pending views without returning a partial model', () => {
-    expectUnsupported(
-      replaceBody(body('Original'), body('PendingEdits')),
-      routinePath,
-      'Observed states: Original, PendingEdits'
-    );
-  });
-
-  it('applies the same pre-normalization check to AOI-owned FBD routines', () => {
-    const source = `<?xml version="1.0" encoding="UTF-8"?>
-<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.01" TargetName="FixtureAOI" TargetType="AddOnInstructionDefinition" ContainsContext="true">
-  <Controller Use="Context" Name="FixtureController"><AddOnInstructionDefinitions><AddOnInstructionDefinition Use="Target" Name="FixtureAOI"><Routines><Routine Name="Logic" Type="FBD">${body('TestEdits')}</Routine></Routines></AddOnInstructionDefinition></AddOnInstructionDefinitions></Controller>
-</RSLogix5000Content>`;
-    expectUnsupported(
-      source,
-      '/RSLogix5000Content/Controller[1]/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[1]/Routines[1]/Routine[1]',
-      'Observed states: TestEdits'
-    );
-  });
 
   it('models repeated raw FBD bodies as the XML reader groups them', () => {
     const parsed = readXml(replaceBody(body(), body())).data!.xml as unknown as L5XContent;

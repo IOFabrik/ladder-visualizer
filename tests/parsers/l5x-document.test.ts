@@ -142,9 +142,10 @@ describe('L5X target-aware document contract', () => {
       expect(routines[1].data).toMatchObject({ name: 'Empty', rungs: [] });
       expect(routines[2].data).toMatchObject({
         name: 'Other',
-        stContent: [
-          { number: 0, text: 'A := 1;' },
-          { number: 1, text: 'B := 2;' },
+        stContent: [{ number: 0, text: 'A := 1;' }],
+        editBodies: [
+          { stContent: [{ number: 0, text: 'A := 1;' }] },
+          { stContent: [{ number: 1, text: 'B := 2;' }] },
         ],
       });
       expect(doc.fragments).toContainEqual(

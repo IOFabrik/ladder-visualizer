@@ -32,8 +32,8 @@ export interface AOIParameter {
   visible?: boolean;
   /** Whether Studio marks this parameter constant; absent when not exported. */
   constant?: boolean;
-  /** External access level */
-  externalAccess: ExternalAccess;
+  /** External access level. Absent when the export has a value that Studio 5000 does not define. */
+  externalAccess?: ExternalAccess;
   /** Parameter description */
   description?: string;
   /** Operand-scoped parameter comments in source order; absent when not exported. */
@@ -54,8 +54,8 @@ export interface AOILocalTag {
   dataType: string;
   /** Display radix */
   radix?: string;
-  /** External access level */
-  externalAccess: ExternalAccess;
+  /** External access level. Absent when the export has a value that Studio 5000 does not define. */
+  externalAccess?: ExternalAccess;
   /** Description */
   description?: string;
   /** Operand-scoped local-tag comments in source order; absent when not exported. */

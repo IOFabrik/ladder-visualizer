@@ -4,7 +4,7 @@ import type {
   AOIClass, AOILocalTag, AOIParameter, AOIParameterUsage, NormalizedAOI, NormalizedAOIProperties,
 } from '../../types/normalized';
 import { parseDate, parseIntegerList, parseOptionalBoolean } from './values';
-import { extractDefaultValue, normalizeExternalAccess, normalizeTagComments, normalizeTagData } from './tags';
+import { normalizeExternalAccess, normalizeTagComments, readDefaults } from './tags';
 import { normalizeRoutines } from './routines';
 import type { FBDNormalizationContext } from './fbd';
 import { createFBDLocalTagOperandScope } from './fbd';
@@ -90,11 +90,10 @@ export function normalizeAOIParameter(param: L5XParameter): AOIParameter {
     ...(param['@_Required'] !== undefined ? { required: parseOptionalBoolean(param['@_Required']) } : {}),
     ...(param['@_Visible'] !== undefined ? { visible: parseOptionalBoolean(param['@_Visible']) } : {}),
     ...(param['@_Constant'] !== undefined ? { constant: parseOptionalBoolean(param['@_Constant']) } : {}),
-    externalAccess: normalizeExternalAccess(param['@_ExternalAccess']),
+    externalAccess: normalizeExternalAccess(param['@_ExternalAccess'] ?? 'Read/Write'),
     description: extractText(param.Description),
     ...(param.Comments !== undefined ? { comments: normalizeTagComments(param.Comments.Comment) } : {}),
-    ...(param.DefaultData !== undefined ? { defaultData: ensureArray(param.DefaultData).map(normalizeTagData) } : {}),
-    defaultValue: extractDefaultValue(param.DefaultData),
+    ...readDefaults(param.DefaultData),
   };
 }
 
@@ -108,11 +107,10 @@ export function normalizeAOILocalTag(tag: L5XLocalTag): AOILocalTag {
     name: tag['@_Name'],
     dataType: tag['@_DataType'],
     radix: tag['@_Radix'],
-    externalAccess: normalizeExternalAccess(tag['@_ExternalAccess']),
+    externalAccess: normalizeExternalAccess(tag['@_ExternalAccess'] ?? 'Read/Write'),
     description: extractText(tag.Description),
     ...(tag.Comments !== undefined ? { comments: normalizeTagComments(ensureArray(tag.Comments).flatMap((comments) => ensureArray(comments.Comment))) } : {}),
-    ...(tag.DefaultData !== undefined ? { defaultData: ensureArray(tag.DefaultData).map(normalizeTagData) } : {}),
-    defaultValue: extractDefaultValue(tag.DefaultData),
+    ...readDefaults(tag.DefaultData),
     ...(tag['@_Dimensions'] !== undefined ? { dimensions: parseIntegerList(tag['@_Dimensions']) } : {}),
   };
 }

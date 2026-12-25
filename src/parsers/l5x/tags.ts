@@ -41,7 +41,7 @@ export function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string)
     dataType: tag['@_DataType'],
     tagType: tagTypeMap[tag['@_TagType']] || 'Unknown',
     dimensions: parseIntegerList(tag['@_Dimensions']),
-    externalAccess: normalizeOptionalExternalAccess(tag['@_ExternalAccess']),
+    externalAccess: normalizeExternalAccess(tag['@_ExternalAccess']),
     scope,
     programName,
     description: extractText(tag.Description),
@@ -52,11 +52,8 @@ export function normalizeTag(tag: L5XTag, scope: TagScope, programName?: string)
   };
 }
 
-export function normalizeOptionalExternalAccess(access: string | undefined): ExternalAccess | undefined {
-  return access === undefined ? undefined : normalizeExternalAccess(access);
-}
-
-export function normalizeExternalAccess(access: string | undefined): ExternalAccess {
+/** An unknown value gives no access. `unknownAccess` reports it. */
+export function normalizeExternalAccess(access: string | undefined): ExternalAccess | undefined {
   switch (access) {
     case 'Read/Write':
       return 'ReadWrite';
@@ -65,9 +62,13 @@ export function normalizeExternalAccess(access: string | undefined): ExternalAcc
     case 'None':
       return 'None';
     default:
-      return 'ReadWrite'; // Default
+      return undefined;
   }
 }
+
+/** A message for a declaration with an access value that Studio 5000 does not define. */
+export const unknownAccess = (name: string, access: string | undefined): string | undefined =>
+  access === undefined || normalizeExternalAccess(access) ? undefined : `${name} has the unknown external access ${JSON.stringify(access)}.`;
 
 function extractTagValue(tag: L5XTag): unknown {
   const data = ensureArray(tag.Data);
@@ -257,7 +258,16 @@ function normalizeForceData(force: L5XForceData): NormalizedTagForceData {
   };
 }
 
-export function extractDefaultValue(defaultData: L5XTagData | string | (L5XTagData | string)[] | undefined): unknown {
+/** The default value of a parameter or local tag: every exported representation, and the scalar shortcut. */
+export function readDefaults(data: L5XTagData | string | (L5XTagData | string)[] | undefined): { defaultData?: NormalizedTagData[]; defaultValue?: unknown } {
+  const defaultValue = extractDefaultValue(data);
+  return {
+    ...(data !== undefined ? { defaultData: ensureArray(data).map(normalizeTagData) } : {}),
+    ...(defaultValue !== undefined ? { defaultValue } : {}),
+  };
+}
+
+function extractDefaultValue(defaultData: L5XTagData | string | (L5XTagData | string)[] | undefined): unknown {
   if (!defaultData) return undefined;
 
   const dataArray = ensureArray(defaultData);
