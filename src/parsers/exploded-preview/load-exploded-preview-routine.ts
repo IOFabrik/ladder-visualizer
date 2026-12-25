@@ -13,7 +13,6 @@ import { numberRungs, restoreStructuredText } from './restore-routine';
 import { createModuleTypeReader } from './module-type-reader';
 import { selectedFBDContext } from './selected-fbd-context';
 import { selectedRoutineComparisonDocument } from './selected-routine-comparison';
-import { nameKey } from '../../names';
 import { calledPreviewAOIs, completeAOIParameters } from './selected-owner-scope';
 
 export interface ExplodedPreviewRoutineReference {
