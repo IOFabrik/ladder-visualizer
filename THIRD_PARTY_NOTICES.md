@@ -11,8 +11,6 @@ licenses.
   <https://github.com/TanStack/virtual>
 - `@xyflow/react` 12.12.0 — MIT License —
   <https://github.com/xyflow/xyflow>
-- `fast-xml-parser` 5.11.1 — MIT License —
-  <https://github.com/NaturalIntelligence/fast-xml-parser>
 - `saxes` 6.0.0 — ISC License —
   <https://github.com/lddubeau/saxes>
 - `xmlchars` 2.2.0 (dependency of `saxes`) — MIT License —

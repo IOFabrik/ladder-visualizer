@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { XMLParser } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import { parseDocumentString } from '../../src/parsers';
+import { readXml } from '../../src/parsers/l5x/read-xml';
 import type { L5XContent, L5XFBDContent } from '../../src/parsers/l5x/l5x-types';
 import { parseController } from '../parse-controller';
 
@@ -124,12 +124,8 @@ describe('L5X FBD compatibility boundary', () => {
     );
   });
 
-  it('models repeated raw FBD bodies exactly as fast-xml-parser emits them', () => {
-    const parsed = new XMLParser({
-      ignoreAttributes: false,
-      parseAttributeValue: false,
-      parseTagValue: false,
-    }).parse(replaceBody(body(), body())) as L5XContent;
+  it('models repeated raw FBD bodies as the XML reader groups them', () => {
+    const parsed = readXml(replaceBody(body(), body())).data!.xml as unknown as L5XContent;
     const programs = parsed.RSLogix5000Content.Controller.Programs?.Program;
     const program = Array.isArray(programs) ? programs[0] : programs;
     const routines = program?.Routines?.Routine;

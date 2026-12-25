@@ -12,7 +12,7 @@ const envelope = (body: string) => `<?xml version="1.0"?><RSLogix5000Content Sch
 const controllerPath = '/RSLogix5000Content/Controller[1]';
 
 // Independent DOM traversal checks every exported element and attribute, including
-// fields the normalized model does not know. No fast-xml-parser helpers are reused.
+// fields the normalized model does not know. The XML reader of the library is not used.
 function domElements(source: string): PlcSourceElement[] {
   const xml = new DOMParser().parseFromString(source, 'application/xml');
   expect(xml.querySelector('parsererror')).toBeNull();
