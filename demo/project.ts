@@ -1,6 +1,6 @@
 import { indexExplodedPreview, parseDocumentString } from '../src';
 import type {
-  ExplodedPreviewIndex, GitPreviewFileChange, InstructionContext, PlcDocument, VerifiedExplodedPreviewSource,
+  ExplodedPreviewIndex, GitPreviewFileChange, PlcDocument, VerifiedExplodedPreviewSource,
 } from '../src';
 
 export interface FileProject {
@@ -8,7 +8,6 @@ export interface FileProject {
   name: string;
   text: string;
   document: PlcDocument;
-  instructionContext?: InstructionContext;
 }
 export interface FolderProject {
   kind: 'folder';
@@ -24,7 +23,7 @@ export function openText(name: string, text: string): FileProject {
   if (!result.data) {
     throw new Error(result.errors?.map(issue => issue.message).join('\n') || `${name} could not be opened.`);
   }
-  return { kind: 'file', name, text, document: result.data, instructionContext: result.context };
+  return { kind: 'file', name, text, document: result.data };
 }
 
 /** Read a browser folder selection once. Browsing and comparison then use the same bytes. */

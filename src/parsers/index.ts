@@ -1,7 +1,6 @@
 export { parseDocumentString } from './parse-document';
 
 // AOI registration utilities
-export { createInstructionContextFromController, registerAOIsFromController } from './aoi-registration';
 
 // Parse results
 export type { ParseResult, ParseStatus } from './parser-interface';

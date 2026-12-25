@@ -13,9 +13,9 @@ for (const theme of ['light', 'dark']) {
     await expect(verified.getByText('DelayTimer.ACC', { exact: true })).toBeVisible();
     await expect(verified.getByText('RawInput', { exact: true })).toBeVisible();
     const fallback = page.locator('[data-rll-preview="fallback"]');
-    await expect(fallback.locator('.box-xic')).toHaveCount(1);
-    await expect(fallback.locator('.contact-xic')).toHaveCount(0);
-    await expect(fallback.locator('[data-rll-diagnostic]')).toHaveCount(2);
+    await expect(fallback.locator('.contact-xic')).toHaveCount(1);
+    await expect(fallback.locator('.box-xic')).toHaveCount(0);
+    await expect(fallback.locator('.box-custom_block [data-rll-diagnostic]')).toHaveCount(1);
     const partial = page.locator('[data-rll-preview="partial"]');
     await expect(partial.getByText('Param 2', { exact: true })).toBeVisible();
     await expect(partial.getByText('Param 3', { exact: true })).toBeVisible();

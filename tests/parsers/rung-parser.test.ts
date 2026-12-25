@@ -374,7 +374,7 @@ describe('rung grammar', () => {
 
 describe('contextual rung binding', () => {
   it('keeps absent metadata generic even for familiar mnemonics', () => {
-    const result = boundRung('XIC(Start)OTE(Run);');
+    const result = boundRung('EQU(Level,Limit)MOV(Source,Dest);');
     expect(result.diagnostics).toEqual([]);
     expect(result.instructions.map(instruction => instruction.category)).toEqual(['other', 'other']);
     for (const instruction of result.instructions) {

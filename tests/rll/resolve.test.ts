@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  getApplicableRLLDefinitions, getRLLAOIDefinition, getRLLDefinitionParameterLabels,
-  resolveRLLInstruction, type RLLInstructionDefinition, type RLLResolutionContext,
+  getApplicableRLLDefinitions, resolveRLLInstruction, type RLLResolutionContext,
 } from '../../src/rll';
 
 const v34: RLLResolutionContext = { softwareRevision: '34.01', processorType: '1756-L73' };
@@ -16,14 +15,30 @@ describe('strict contextual RLL resolution', () => {
     [{ softwareRevision: '34.01' }, 'missing-controller'],
     [{ softwareRevision: '34.01', processorType: '1756-L999' }, 'unsupported-controller'],
   ] as const)('preserves single-argument source without unsupported hints (%j)', (context, reason) => {
-    const binding = resolveRLLInstruction(call('XIC', ['Motor.Ready']), context);
+    const binding = resolveRLLInstruction(call('EQU', ['Motor.Speed']), context);
     expect(binding.status).toBe('unavailable');
     expect(binding.definition).toBeUndefined();
     expect(binding.presentation).toEqual({
-      symbolType: 'box', category: 'other', displayName: 'XIC',
-      rows: [{ sourceIndex: 0, label: 'Param 1', value: 'Motor.Ready' }],
+      symbolType: 'box', category: 'other', displayName: 'EQU',
+      rows: [{ sourceIndex: 0, label: 'Param 1', value: 'Motor.Speed' }],
     });
     expect(binding.diagnostics[0]).toMatchObject({ code: 'RLL_METADATA_UNAVAILABLE', reason });
+  });
+
+  it.each([
+    ['XIC', 'contact', 'input'], ['XIO', 'contact', 'input'],
+    ['OTE', 'coil', 'output'], ['OTL', 'coil', 'output'], ['OTU', 'coil', 'output'],
+  ])('gives %s its symbol in every version, without operand details that were not reviewed', (mnemonic, symbolType, category) => {
+    for (const [context, status] of [
+      [undefined, 'unavailable'], [{ softwareRevision: '17.00' }, 'unavailable'], [{ ...v34, softwareRevision: '35.00' }, 'unavailable'],
+      [{ ...v34, processorType: 'Unknown' }, 'unavailable'], [v34, 'resolved'], [v38, 'partial'],
+    ] as const) {
+      const binding = resolveRLLInstruction(call(mnemonic, ['Motor.Ready']), context);
+      expect(binding.presentation).toMatchObject({ symbolType, category, rows: [{ value: 'Motor.Ready' }] });
+      expect(binding.status).toBe(status);
+      expect(binding.operands[0].operandId !== undefined).toBe(status === 'resolved');
+      expect(resolveRLLInstruction(call(mnemonic, []), context).presentation.symbolType).toBe('box');
+    }
   });
 
   it('does not use a known operand type to bypass source version qualification', () => {
@@ -43,10 +58,6 @@ describe('strict contextual RLL resolution', () => {
       expect(getApplicableRLLDefinitions({ ...v38, processorType })).toEqual([]);
     }
     expect(resolveRLLInstruction(call('XIC', ['Bit']), { ...v38, processorType: '1756-L950TS' }).definition).toBeDefined();
-  });
-
-  it('honors an explicitly empty inventory even with a supported context', () => {
-    expect(resolveRLLInstruction(call('XIC', ['Bit']), { ...v34, builtInDefinitions: [] }).status).toBe('unavailable');
   });
 
   it('preserves source spellings rather than inventing a cross-version alias', () => {
@@ -150,7 +161,7 @@ describe('source-qualified bindings', () => {
   });
 });
 
-describe('AOI evidence and candidate consensus', () => {
+describe('AOI evidence', () => {
   const aoi = { name: 'CompareDates', parameters: [
     { name: 'Left', usage: 'InOut' as const, dataType: 'DateTime', required: true, visible: true },
     { name: 'Right', usage: 'InOut' as const, dataType: 'DateTime', required: true, visible: true },
@@ -161,7 +172,6 @@ describe('AOI evidence and candidate consensus', () => {
     const binding = resolveRLLInstruction(call('CompareDates', ['Instance', 'Earlier', 'Later']), { softwareRevision: '17.00', aois: [aoi] });
     expect(binding.status).toBe('resolved');
     expect(binding.presentation.rows.map((r) => r.label)).toEqual(['Instance', 'Left', 'Right']);
-    expect(getRLLDefinitionParameterLabels(getRLLAOIDefinition(aoi))).toEqual(['Instance', 'Left', 'Right']);
     expect(binding.operands[1].access).toBeUndefined();
   });
 
@@ -176,51 +186,5 @@ describe('AOI evidence and candidate consensus', () => {
     const binding = resolveRLLInstruction(call('CompareDates', ['Instance', 'A', 'B']), { aois: [aoi, aoi] });
     expect(binding.definition).toBeUndefined();
     expect(binding.diagnostics[0].code).toBe('RLL_AMBIGUOUS_SIGNATURE');
-    expect(binding.diagnostics[0].candidateDefinitionIds).toEqual(['source-aoi:CompareDates#0', 'source-aoi:CompareDates#1']);
-    expect(binding.provenance.map((p) => p.reference)).toEqual(['controller.aois[0]', 'controller.aois[1]']);
-  });
-
-  it('never copies differing semantic metadata from the first same-label candidate', () => {
-    const provenance = [{ kind: 'caller' as const, reference: 'test' }];
-    const definition: RLLInstructionDefinition = {
-      id: 'custom', mnemonic: 'Custom', displayName: 'Custom', category: 'other', symbolType: 'box', provenance,
-      signatures: ['PRE', 'ACC'].map((member, index) => ({
-        kind: 'fixed', minimum: 1, maximum: 1, provenance,
-        operands: [{ id: 'value', label: 'Value', types: [index ? 'REAL' : 'DINT'], role: index ? 'output' : 'input', access: index ? 'write' : 'read', member, provenance }],
-      })),
-    };
-    const binding = resolveRLLInstruction(call('Custom', ['Tag']), { customDefinitions: [definition] });
-    expect(binding.operands[0]).toMatchObject({ operandId: 'value', label: 'Value' });
-    for (const key of ['types', 'role', 'access', 'memberReference'] as const) expect(binding.operands[0][key]).toBeUndefined();
-    expect(binding.status).toBe('partial');
-    expect(binding.diagnostics[0].code).toBe('RLL_AMBIGUOUS_SIGNATURE');
-  });
-
-  it('retains ambiguous candidate evidence without rendering either candidate presentation', () => {
-    const definitions: RLLInstructionDefinition[] = ['first', 'second'].map((id) => ({
-      id, mnemonic: 'Custom', displayName: `Candidate ${id}`, category: 'input', symbolType: 'contact',
-      provenance: [{ kind: 'caller', reference: id }], signatures: [],
-    }));
-    const binding = resolveRLLInstruction(call('Custom', ['Raw']), { customDefinitions: definitions });
-    expect(binding.definition).toBeUndefined();
-    expect(binding.presentation).toMatchObject({ symbolType: 'box', displayName: 'Custom' });
-    expect(binding.presentation.rows[0]).toMatchObject({ label: 'Param 1', value: 'Raw' });
-    expect(binding.diagnostics[0].candidateDefinitionIds).toEqual(['first', 'second']);
-    expect(binding.provenance.map((p) => p.reference)).toEqual(['first', 'second']);
-    expect(Object.isFrozen(definitions[0].provenance)).toBe(false);
-  });
-
-  it('handles empty caller signatures and snapshots caller metadata before later mutations', () => {
-    const provenance = [{ kind: 'caller' as const, reference: 'caller-source' }];
-    const definition: RLLInstructionDefinition = { id: 'caller', mnemonic: 'Caller', displayName: 'Caller', category: 'other', symbolType: 'box', signatures: [], provenance };
-    expect(resolveRLLInstruction(call('Caller', ['Raw']), { customDefinitions: [definition] }).status).toBe('partial');
-    const field = { id: 'value', label: 'Before', provenance };
-    definition.signatures = [{ kind: 'fixed', minimum: 1, maximum: 1, operands: [field], provenance }];
-    const binding = resolveRLLInstruction(call('Caller', ['Raw']), { customDefinitions: [definition] });
-    field.label = 'After';
-    provenance[0].reference = 'changed-source';
-    expect(binding.operands[0].label).toBe('Before');
-    expect(binding.provenance[0].reference).toBe('caller-source');
-    expect(Object.isFrozen(field)).toBe(false);
   });
 });

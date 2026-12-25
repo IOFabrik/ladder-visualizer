@@ -35,7 +35,6 @@ describe('captured public document construction behavior', () => {
     expect(result.success).toBe(true);
     expect(result.data?.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[1])
       .toMatchObject({ raw: '?', memberReference: 'ScopedTimer.PRE' });
-    expect(result.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual(['Instance', 'Input']);
     expect(parseController(scoped()).data).toEqual(result.data);
   });
 
@@ -59,7 +58,6 @@ describe('shared L5X document builder', () => {
     expect(comparable(result)).toEqual(comparable(parseDocumentString(source, 'l5x')));
     expect(result.data?.sourceElements).toBe(decoded.data?.sourceElements);
     expect(result.data?.encodedData).toBe(decoded.data?.encodedData);
-    expect(result.context?.rll).toMatchObject({ softwareRevision: '34.01', processorType: '1756-L73' });
   });
 
   it('finalizes scoped operands and AOI interfaces without leaking between controllers', async () => {
@@ -70,14 +68,12 @@ describe('shared L5X document builder', () => {
     const rungs = controller.data.programs[0].routines[0].rungs;
     expect(rungs[0].instructions[0].binding?.operands[1]).toMatchObject({ memberReference: 'ScopedTimer.PRE' });
     expect(rungs[1].instructions[0].category).toBe('aoi');
-    expect(first.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual(['Instance', 'Input']);
+    expect(rungs[1].instructions[0].binding?.operands[1].label).toBe('Input');
     const second = buildDocument(readXml(scoped('OtherAOI', 'OtherInput')).data!);
-    expect(second.success).toBe(true);
-    expect(second.context?.instructionRegistry.getParameterLabels('OtherAOI')).toEqual(['Instance', 'OtherInput']);
-    expect(second.context?.instructionRegistry.has('FixtureAOI')).toBe(false);
-    expect(first.context?.instructionRegistry.has('OtherAOI')).toBe(false);
-    expect(first.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual(['Instance', 'Input']);
-    expect(first.context?.instructionRegistry).not.toBe(second.context?.instructionRegistry);
+    const other = second.data!.resources.find(resource => resource.kind === 'controller')!;
+    if (other.kind !== 'controller') throw new Error('Missing controller');
+    expect(other.data.programs[0].routines[0].rungs[1].instructions[0].binding?.operands[1].label).toBe('OtherInput');
+    expect(rungs[1].instructions[0].binding?.operands[1].label).toBe('Input');
     expect(rungs[0].instructions[0].binding?.operands[1]).toMatchObject({ memberReference: 'ScopedTimer.PRE' });
   });
 

@@ -1,7 +1,7 @@
 import {
   buildInlineDiffModel, ComparisonPropertyGrid, diffDocuments, InlineDiffRung, prepareBoundedPreviewComparison, StructuredTextComparison,
 } from '../src';
-import type { ChangeKind, InstructionContext, PropertyChange, RoutineDiff } from '../src';
+import type { ChangeKind, PropertyChange, RoutineDiff } from '../src';
 import { RoutineView } from './browse';
 import type { Item } from './ItemView';
 import { changedFiles, type FileProject, type FolderProject, type Project } from './project';
@@ -22,7 +22,7 @@ function fileChanges(previous: FileProject, current: FileProject): Item[] {
   }));
   const routines = (owner: string, changes: readonly RoutineDiff[] = []) => changes.map((routine, position): Item => ({
     id: `Routines/${owner}${routine.name}/${position}`, group: 'Routines', name: `${owner}${routine.name}`,
-    load: async () => <ChangeView {...routine} routine={routine} instructionContext={current.instructionContext} />,
+    load: async () => <ChangeView {...routine} routine={routine} />,
   }));
   const header = (change: Change) => change.kind !== 'modified' || change.propertyChanges?.length ? [change] : [];
   return [
@@ -59,7 +59,7 @@ async function folderChanges(previous: FolderProject, current: FolderProject, si
         {detail.entries.map((entry, position) => {
           const value = entry.current ?? entry.previous;
           return <ChangeView key={position} name={value?.item.name ?? subject.file.path} kind={entry.changeKind ?? 'modified'}
-            propertyChanges={entry.changes} routine={entry.routineDiff} instructionContext={value?.routine?.instructionContext} />;
+            propertyChanges={entry.changes} routine={entry.routineDiff} />;
         })}
         {detail.diagnostics.map((issue, position) => <p key={position}>{issue.path}: {issue.message}</p>)}
       </>;
@@ -67,8 +67,8 @@ async function folderChanges(previous: FolderProject, current: FolderProject, si
   }));
 }
 
-function ChangeView({ name, kind, propertyChanges = [], routine, instructionContext }: Change & {
-  routine?: RoutineDiff; instructionContext?: InstructionContext;
+function ChangeView({ name, kind, propertyChanges = [], routine }: Change & {
+  routine?: RoutineDiff;
 }) {
   // Separate online edits have one comparison each. Other routines have a single body.
   const bodies = routine?.editComparisons
@@ -83,10 +83,10 @@ function ChangeView({ name, kind, propertyChanges = [], routine, instructionCont
       return <div key={position}>
         {body.onlineEditType && <h3>{body.onlineEditType}</h3>}
         {type === 'RLL' ? rungs.map((pair, rung) =>
-          <InlineDiffRung key={rung} model={buildInlineDiffModel(pair)} instructionContext={instructionContext} />)
+          <InlineDiffRung key={rung} model={buildInlineDiffModel(pair)} />)
           : type === 'ST' ? <StructuredTextComparison previous={body.previous?.stContent} current={body.current?.stContent} />
             : <div className="demo-sides">{[body.previous, body.current].map((side, revision) =>
-              <div key={revision}>{side && <RoutineView routine={side} instructionContext={instructionContext} />}</div>)}</div>}
+              <div key={revision}>{side && <RoutineView routine={side} />}</div>)}</div>}
       </div>;
     })}
   </section>;

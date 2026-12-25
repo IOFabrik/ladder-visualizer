@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import {
-  clearAOIs,
-  globalInstructionRegistry,
-  registerAOI,
-} from '../../src/types';
 import { parseController } from '../parse-controller';
 
 const l5xPath = join(__dirname, '../../examples/ACDTestsWithAOI.L5X');
@@ -83,68 +78,15 @@ describe('Integration: Sanitized L5X Controller Export', () => {
 });
 
 describe('Integration: AOI definitions stay with their document', () => {
-  it('does not mutate the global AOI registry while parsing', () => {
-    const sentinelMnemonic = '__PARSE_ISOLATION_SENTINEL__';
-    clearAOIs(globalInstructionRegistry);
-    registerAOI(globalInstructionRegistry, {
-      name: sentinelMnemonic,
-      parameters: [],
-    });
-
-    try {
-      const result = parseController(createAOIController('ControllerInput'));
-
-      expect(result.success).toBe(true);
-      expect(globalInstructionRegistry.has(sentinelMnemonic)).toBe(true);
-      expect(globalInstructionRegistry.has('SharedAOI')).toBe(false);
-    } finally {
-      clearAOIs(globalInstructionRegistry);
+  it('binds each call to the AOI of its own document', () => {
+    const calls = ['FirstControllerInput', 'SecondControllerInput'].map(name =>
+      parseController(createAOIController(name)).data!.programs[0].routines[0].rungs[0]);
+    expect(calls.map(rung => rung.instructions[0].binding?.operands.map(operand => operand.label))).toEqual([
+      ['Instance', 'FirstControllerInput'], ['Instance', 'SecondControllerInput'],
+    ]);
+    for (const rung of calls) {
+      expect(rung.instructions[0].category).toBe('aoi');
+      expect(rung.elements[0]).toMatchObject({ mnemonic: 'SharedAOI', category: 'aoi' });
     }
-  });
-
-  it('does not let global instruction definitions influence parsed categories', () => {
-    globalInstructionRegistry.register({
-      mnemonic: 'SharedAOI',
-      category: 'input',
-      displayName: 'Conflicting global definition',
-      parameterLabels: ['GlobalInput'],
-      symbolType: 'contact',
-    }, { overwrite: true });
-
-    try {
-      const result = parseController(createAOIController('ControllerInput'));
-      const rung = result.data?.programs[0]?.routines[0]?.rungs[0];
-
-      expect(result.success).toBe(true);
-      expect(globalInstructionRegistry.getCategory('SharedAOI')).toBe('input');
-      expect(rung?.instructions[0]?.category).toBe('aoi');
-      expect(rung?.elements[0]).toMatchObject({
-        mnemonic: 'SharedAOI',
-        category: 'aoi',
-      });
-    } finally {
-      globalInstructionRegistry.remove('SharedAOI');
-    }
-  });
-
-  it('keeps AOI metadata isolated across interleaved controller results', () => {
-    const first = parseController(createAOIController('FirstControllerInput'));
-    const second = parseController(createAOIController('SecondControllerInput'));
-
-    expect(first.context?.instructionRegistry).not.toBe(second.context?.instructionRegistry);
-    expect(first.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'Instance', 'FirstControllerInput',
-    ]);
-    expect(second.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'Instance', 'SecondControllerInput',
-    ]);
-    expect(first.context?.instructionRegistry.getParameterLabels('SharedAOI')).toEqual([
-      'Instance', 'FirstControllerInput',
-    ]);
-    expect(first.data?.programs[0]?.routines[0]?.rungs[0]?.instructions[0]?.category).toBe('aoi');
-    expect(second.data?.programs[0]?.routines[0]?.rungs[0]?.elements[0]).toMatchObject({
-      mnemonic: 'SharedAOI',
-      category: 'aoi',
-    });
   });
 });
