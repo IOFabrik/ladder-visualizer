@@ -93,7 +93,7 @@ function partition(index: DocumentIndex | undefined, resource: RoutineResource |
         if (matches.length !== 1) return unavailable('A ladder edit body has incomplete rung ownership.');
         rungs.push(matches[0].data);
       }
-      allRungs.push(...rungs);
+      for (const rung of rungs) allRungs.push(rung);
       bodies[position].routine = { ...routine, rungs };
     }
     if (allRungs.length !== routine.rungs.length || allRungs.some((rung, position) => rung !== routine.rungs[position])) {
