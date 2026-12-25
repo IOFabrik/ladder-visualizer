@@ -3,7 +3,7 @@ import type { AOILocalTag, AOIParameter, NormalizedDataType, NormalizedProgramLo
 import { createAOIDataType, normalizeDataType } from '../l5x/data-types';
 import { normalizeAOILocalTag, normalizeAOIParameter } from '../l5x/aois';
 import { normalizeProgramLocalTags, normalizeProgramParameters } from '../l5x/programs';
-import { normalizeTag } from '../l5x/tags';
+import { normalizeTag, unknownAccess } from '../l5x/tags';
 import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, type L5XTag, type L5XTagData } from '../l5x/l5x-types';
 import { readConfigurationData } from '../l5x/l5x-configuration';
 import type { XmlNode } from '../l5x/read-xml';
@@ -211,6 +211,13 @@ export async function loadExplodedPreviewDeclaration(
     else if (declaration.scope === 'program') model = { kind: 'programLocalTag', value: normalizeProgramLocalTags(node as unknown as L5XLocalTag, ownerName!)[0] };
     else if (declaration.kind === 'parameter') model = { kind: 'aoiParameter', value: normalizeAOIParameter(node as unknown as L5XParameter) };
     else model = { kind: 'aoiLocalTag', value: normalizeAOILocalTag(node as unknown as L5XLocalTag) };
+    const accesses: { label: string; item: { '@_ExternalAccess'?: string } }[] = declaration.kind === 'dataType'
+      ? ensureArray((node as unknown as L5XDataType).Members?.Member).map(item => ({ label: `Data type ${declaration.name} member ${item['@_Name']}`, item }))
+      : [{ label: `${elementName === 'LocalTag' ? 'Local tag' : elementName} ${declaration.name}`, item: node as unknown as L5XTag }];
+    for (const { label, item } of accesses) {
+      const message = unknownAccess(label, item['@_ExternalAccess']);
+      if (message) fail('UNSUPPORTED_PREVIEW_EXTERNAL_ACCESS', sourcePath, message);
+    }
     if (content.partial) {
       fail('PARTIAL_PREVIEW_DECLARATION', sourcePath, 'Some value representations are preserved without decoding. Only supported values can be displayed.');
     }

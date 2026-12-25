@@ -223,7 +223,7 @@ describe('L5X parsing', () => {
               values: ['First recipe cell'],
               localizedTexts: [],
             }],
-            defaultData: {
+            defaultData: [{
               format: 'Decorated',
               values: [{
                 kind: 'array',
@@ -235,7 +235,7 @@ describe('L5X parsing', () => {
                   { index: [1, 2], value: '9', structures: [] },
                 ],
               }],
-            },
+            }],
           },
           { name: 'Scratch', usage: 'Local' },
           { name: 'Status', usage: 'Static' },
@@ -274,10 +274,11 @@ describe('L5X parsing', () => {
         maxScanTime: 20,
         synchronizeRedundancyDataAfterExecution: true,
       });
-      expect(result.data?.programs[0].parameters?.[0].defaultData).toEqual({
+      expect(result.data?.programs[0].parameters?.[0].defaultData).toEqual([{
         format: 'Decorated',
         values: [{ kind: 'atomic', dataType: 'REAL', radix: 'Float', value: '12.5' }],
-      });
+      }]);
+      expect(result.data?.programs[0].parameters?.[0].defaultValue).toBe(12.5);
       expect(result.data?.programs[0].parameters?.[0]).toMatchObject({
         description: 'Requested process setpoint',
         required: true,
@@ -381,11 +382,7 @@ describe('L5X parsing', () => {
         'Command',
         'Complete',
       ]);
-      expect(program?.parameters?.[0].defaultData).toEqual({
-        format: 'L5K',
-        text: '42',
-        values: [],
-      });
+      expect(program?.parameters?.[0]).toMatchObject({ defaultData: [{ format: 'L5K', text: '42', values: [] }], defaultValue: 42 });
       expect(program?.parameters?.[1]).toMatchObject({
         usage: 'Output',
         required: false,

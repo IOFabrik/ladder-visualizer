@@ -4,6 +4,7 @@ import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceEleme
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../bind-instructions';
 import { normalizeRoutine } from '../l5x/routines';
+import { routineBodies, routineNotices } from '../../routine-bodies';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { groupXml, type DecodedXml } from '../l5x/read-xml';
 import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
@@ -194,15 +195,16 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
     }
   }
 
+  const bodies = routineBodies(routine);
   if (routine.type === 'RLL') {
-    for (const rung of routine.rungs) for (const instruction of rung.instructions) {
+    for (const body of bodies) for (const rung of body.rungs) for (const instruction of rung.instructions) {
       const included = referenceOperands(instruction.mnemonic, instruction.operands);
       instruction.operands.forEach((operand, position) => {
         if (included[position]) collectExpressionReferences(operand, names);
       });
     }
   } else if (routine.type === 'FBD') {
-    for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
+    for (const body of bodies) for (const sheet of body.fbd?.sheets ?? []) for (const element of sheet.elements) {
       if ('operand' in element && element.operand) collectExpressionReferences(element.operand, names);
       if ('bindings' in element) for (const binding of element.bindings ?? []) {
         if (binding.argument) collectExpressionReferences(binding.argument, names);
@@ -214,14 +216,17 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
         collectExpressionReferences(parameter, names);
       }
     }
-  } else collectExpressionReferences((routine.stContent ?? []).map(line => line.text).join('\n'), names);
+  } else for (const body of bodies) collectExpressionReferences((body.stContent ?? []).map(line => line.text).join('\n'), names);
   return [...names];
 }
 
 function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine, diagnostics: PreviewDiagnostic[]): RLLAOIDefinition[] {
-  const mnemonics = new Set(routine.rungs.flatMap(rung => rung.instructions.map(instruction => nameKey(instruction.mnemonic))));
-  for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
-    if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
+  const mnemonics = new Set<string>();
+  for (const body of routineBodies(routine)) {
+    for (const rung of body.rungs) for (const instruction of rung.instructions) mnemonics.add(nameKey(instruction.mnemonic));
+    for (const sheet of body.fbd?.sheets ?? []) for (const element of sheet.elements) {
+      if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
+    }
   }
   return calledPreviewAOIs(index, mnemonics, diagnostics, 'RLL').flatMap(aoi => {
     const parameters = completeAOIParameters(index, aoi);
@@ -437,16 +442,14 @@ export async function loadExplodedPreviewRoutine(
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
         return { ...paths, diagnostics, references };
       }
-      if (type === 'FBD' && (ensureArray(grouped.FBDContent).length !== 1
-        || Object.prototype.hasOwnProperty.call(ensureArray(grouped.FBDContent)[0], '@_OnlineEditType'))) {
-        fail('UNSUPPORTED_FBD_ONLINE_EDIT', sourcePath, 'A preview is unavailable for repeated or online-edit FBD bodies.');
-        return { ...paths, diagnostics, references };
-      }
       if (options?.comparisonSource && type !== 'FBD') checkTextSize(grouped, type, operation, paths.structuredTextPath ?? sourcePath);
       const fbdContext = type === 'FBD' ? await selectedFBDContext(source, index, owner, grouped, inventory, operation, diagnostics) : undefined;
       routine = normalizeRoutine(grouped, fbdContext);
       operation.check(sourcePath);
-      if (routine.rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0)) {
+      const { hiddenEdits, unreadableRungs } = routineNotices(routine, `Routine ${routine.name}`);
+      for (const { message } of unreadableRungs) fail('UNREADABLE_PREVIEW_RUNG', sourcePath, message);
+      if (hiddenEdits && !options?.comparisonSource) fail('HIDDEN_PREVIEW_ONLINE_EDITS', sourcePath, hiddenEdits);
+      if (routineBodies(routine).some(({ rungs }) => rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0))) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
         return { ...paths, diagnostics, references };
       }

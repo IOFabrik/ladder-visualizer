@@ -1,4 +1,5 @@
-import type { NormalizedController, NormalizedFBDBody, PlcDocument } from '../../types/normalized';
+import type { NormalizedController, NormalizedRoutine, PlcDocument } from '../../types/normalized';
+import { routineBodies, routineNotices } from '../../routine-bodies';
 import {
   type ParseResult,
   createSuccessResult,
@@ -8,14 +9,12 @@ import {
   createParseError,
   createParseWarning,
   ParseErrorCodes,
-  type ParseError,
   type ParseWarning,
 } from '../parse-error';
 import {
   ensureArray,
   parseLocalTagDimensions,
   type L5XContent,
-  type L5XRoutines,
   type L5XLocalTag,
   type L5XParameter,
   type L5XTag,
@@ -24,6 +23,7 @@ import { nameKey, sameName } from '../../names';
 import { l5xToNormalized } from './controller';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import type { DecodedXml } from './read-xml';
+import { unknownAccess } from './tags';
 import { attachSFCSources } from './l5x-sfc-source';
 import { collectDataWarnings, collectExtentWarnings, isIntegerList } from './data-warnings';
 import { collectNumericWarnings, fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
@@ -41,7 +41,7 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
   if (executionError) return createFailureResult([executionError]);
   const { sourceElements, encodedData } = decoded;
   const xml = decoded.xml as unknown as L5XContent;
-  const validationResult = validateDocumentXml(decoded.xml);
+  const validationResult = validateL5XStructure(xml);
   if (!validationResult.success) return createFailureResult(validationResult.errors ?? []);
 
   // Transform to normalized model
@@ -57,11 +57,9 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
       ...collectUnsupportedEquipmentSequenceWarnings(xml),
       ...collectTrendWarnings(xml),
       ...collectPreservedControllerConfigurationWarnings(xml),
-      ...collectFBDNormalizationWarnings(controller),
+      ...collectRoutineWarnings(controller),
     ];
     const partial = coverage.length > 0
-      || [...controller.programs, ...controller.aois].some(owner =>
-        owner.routines.some(routine => routine.rungs.some(rung => rung.diagnostics?.length)))
       || document.fragments.some(({ path, reason }) =>
         reason === 'unmodeled' || reason === 'protected' || isUnnormalizedTagMetadata(path, reason));
     const warnings: ParseWarning[] = [
@@ -86,15 +84,6 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
       }),
     ]);
   }
-}
-
-/** Validate a logical document without normalizing its controller or registering symbols. */
-export function validateDocumentXml(xml: DecodedXml['xml']): ParseResult<void> {
-  const content = xml as unknown as L5XContent;
-  const structure = validateL5XStructure(content);
-  if (!structure.success) return structure;
-  const errors = collectUnsupportedFBDOnlineEditErrors(content);
-  return errors.length ? createFailureResult(errors) : createSuccessResult(undefined);
 }
 
 /**
@@ -157,80 +146,24 @@ function validateL5XStructure(xml: L5XContent): ParseResult<void> {
   return createSuccessResult(undefined);
 }
 
-/**
- * FBD online edits can encode multiple competing views of one routine. Until
- * the parser can model and select those views explicitly, accept only one
- * untagged body and fail before constructing any normalized controller data.
- */
-function collectUnsupportedFBDOnlineEditErrors(xml: L5XContent): ParseError[] {
-  const errors: ParseError[] = [];
-
-  function inspectRoutines(
-    routines: L5XRoutines | undefined,
-    collectionPath: string
-  ): void {
-    ensureArray(routines?.Routine).forEach((routine, routineIndex) => {
-      const bodies = ensureArray(routine.FBDContent);
-      if (!bodies.length) return;
-      const observedStates = bodies.map((body) => body['@_OnlineEditType'] ?? 'untagged');
-      if (bodies.length === 1 && observedStates[0] === 'untagged') return;
-
-      errors.push(
-        createParseError(
-          `Routine ${routine['@_Name'] ?? '(unnamed)'} contains an unsupported FBD online-edit representation. Expected exactly one untagged static body. Observed states: ${observedStates.join(', ')}.`,
-          {
-            code: ParseErrorCodes.UNSUPPORTED_FBD_ONLINE_EDIT,
-            location: { path: `${collectionPath}/Routine[${routineIndex + 1}]` },
-          }
-        )
-      );
-    });
-  }
-
-  const controllerPath = '/RSLogix5000Content/Controller[1]';
-  ensureArray(xml.RSLogix5000Content.Controller.Programs?.Program).forEach(
-    (program, programIndex) => {
-      inspectRoutines(
-        program.Routines,
-        `${controllerPath}/Programs[1]/Program[${programIndex + 1}]/Routines[1]`
-      );
-    }
-  );
-  ensureArray(
-    xml.RSLogix5000Content.Controller.AddOnInstructionDefinitions?.AddOnInstructionDefinition
-  ).forEach((aoi, aoiIndex) => {
-    inspectRoutines(
-      aoi.Routines,
-      `${controllerPath}/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[${aoiIndex + 1}]/Routines[1]`
-    );
-  });
-
-  return errors;
-}
-
-function collectFBDNormalizationWarnings(controller: NormalizedController): ParseWarning[] {
+/** Report the online edits, rungs and function blocks that the normalized routines do not show completely. */
+function collectRoutineWarnings(controller: NormalizedController): ParseWarning[] {
   const warnings: ParseWarning[] = [];
-  const collect = (owner: string, routineName: string, fbd: NormalizedFBDBody | undefined) => {
-    if (!fbd) return;
-    for (const diagnostic of fbd.diagnostics) {
-      if (diagnostic.severity !== 'warning') continue;
-      warnings.push(
-        createParseWarning(`${owner} routine ${routineName}: ${diagnostic.message}`, {
-          code: 'RECOVERED_L5X_FBD_ELEMENT',
-        })
-      );
+  const controllerPath = '/RSLogix5000Content/Controller[1]';
+  const collect = (owner: string, ownerPath: string, routines: NormalizedRoutine[]) => routines.forEach((routine, index) => {
+    const name = `${owner} routine ${routine.name}`, path = `${ownerPath}/Routines[1]/Routine[${index + 1}]`;
+    const { hiddenEdits, unreadableRungs } = routineNotices(routine, name);
+    if (hiddenEdits) warnings.push(createParseWarning(hiddenEdits, { code: 'HIDDEN_L5X_ONLINE_EDITS', location: { path } }));
+    for (const { message, bodyIndex, rungIndex } of unreadableRungs) warnings.push(createParseWarning(message,
+      { code: 'UNREADABLE_L5X_RUNG', location: { path: `${path}/RLLContent[${bodyIndex + 1}]/Rung[${rungIndex + 1}]` } }));
+    for (const { fbd } of routineBodies(routine)) for (const diagnostic of fbd?.diagnostics ?? []) {
+      if (diagnostic.severity === 'warning') warnings.push(createParseWarning(`${name}: ${diagnostic.message}`, { code: 'RECOVERED_L5X_FBD_ELEMENT' }));
     }
-  };
-  for (const program of controller.programs) {
-    for (const routine of program.routines) {
-      collect(`Program ${program.name}`, routine.name, routine.fbd);
-    }
-  }
-  for (const aoi of controller.aois) {
-    for (const routine of aoi.routines) {
-      collect(`AOI ${aoi.name}`, routine.name, routine.fbd);
-    }
-  }
+  });
+  controller.programs.forEach((program, index) =>
+    collect(`Program ${program.name}`, `${controllerPath}/Programs[1]/Program[${index + 1}]`, program.routines));
+  controller.aois.forEach((aoi, index) => collect(`AOI ${aoi.name}`,
+    `${controllerPath}/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[${index + 1}]`, aoi.routines));
   return warnings;
 }
 
@@ -301,7 +234,7 @@ function collectPreservedControllerConfigurationWarnings(xml: L5XContent): Parse
   return warnings;
 }
 
-/** Report declared values and sizes of tags, parameters and local tags that the normalized model does not hold. */
+/** Report declared values, sizes and access of tags, parameters, local tags and members that the normalized model does not hold. */
 function collectDeclarationWarnings(xml: L5XContent): ParseWarning[] {
   const warnings: ParseWarning[] = [];
   const controller = xml.RSLogix5000Content.Controller;
@@ -310,22 +243,31 @@ function collectDeclarationWarnings(xml: L5XContent): ParseWarning[] {
     if (value !== undefined && !valid(value)) warnings.push(createParseWarning(
       `${label} has dimensions that cannot be represented as safe integer extents.`, { code, location: { path: `${path}/@Dimensions` } }));
   };
-  const tags = (items: L5XTag | L5XTag[] | undefined, ownerPath: string) => ensureArray(items).forEach((tag, index) =>
-    warnings.push(...collectDataWarnings(tag.Data, { label: `Tag ${tag['@_Name']}`, code: 'UNSUPPORTED_L5X_TAG_ENCODING',
-      path: `${ownerPath}/Tags[1]/Tag[${index + 1}]/Data` })));
+  const access = (item: { '@_ExternalAccess'?: string }, label: string, path: string) => {
+    const message = unknownAccess(label, item['@_ExternalAccess']);
+    if (message) warnings.push(createParseWarning(message, { code: 'UNSUPPORTED_L5X_EXTERNAL_ACCESS', location: { path: `${path}/@ExternalAccess` } }));
+  };
+  const tags = (items: L5XTag | L5XTag[] | undefined, ownerPath: string) => ensureArray(items).forEach((tag, index) => {
+    const label = `Tag ${tag['@_Name']}`, path = `${ownerPath}/Tags[1]/Tag[${index + 1}]`;
+    access(tag, label, path);
+    warnings.push(...collectDataWarnings(tag.Data, { label, code: 'UNSUPPORTED_L5X_TAG_ENCODING', path: `${path}/Data` }));
+  });
 
   tags(controller.Tags?.Tag, controllerPath);
   ensureArray(controller.Programs?.Program).forEach((program, programIndex) => {
     const programPath = `${controllerPath}/Programs[1]/Program[${programIndex + 1}]`;
     warnings.push(...collectNumericWarnings('Program', PROGRAM_FIELDS, program, programPath));
     tags(program.Tags?.Tag, programPath);
-    ensureArray(program.Parameters?.Parameter).forEach((parameter, index) =>
-      warnings.push(...collectDataWarnings(parameter.DefaultData, { label: `Program parameter ${parameter['@_Name']}`,
-        code: 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA', path: `${programPath}/Parameters[1]/Parameter[${index + 1}]/DefaultData` })));
+    ensureArray(program.Parameters?.Parameter).forEach((parameter, index) => {
+      const label = `Program parameter ${parameter['@_Name']}`, path = `${programPath}/Parameters[1]/Parameter[${index + 1}]`;
+      access(parameter, label, path);
+      warnings.push(...collectDataWarnings(parameter.DefaultData, { label, code: 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA', path: `${path}/DefaultData` }));
+    });
     ensureArray(program.LocalTags?.LocalTag).forEach((tag, index) => {
       const label = `Program local tag ${tag['@_Name']}`, path = `${programPath}/LocalTags[1]/LocalTag[${index + 1}]`;
       dimensions(tag['@_Dimensions'], value => parseLocalTagDimensions(value) !== undefined, label,
         'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DIMENSIONS', path);
+      access(tag, label, path);
       warnings.push(...collectDataWarnings(tag.DefaultData, { label, code: 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA', path: `${path}/DefaultData` }));
     });
   });
@@ -333,6 +275,7 @@ function collectDeclarationWarnings(xml: L5XContent): ParseWarning[] {
     const aoiPath = `${controllerPath}/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[${aoiIndex + 1}]`;
     const declaration = (item: L5XParameter | L5XLocalTag, label: string, code: string, path: string) => {
       dimensions(item['@_Dimensions'], isIntegerList, label, code, path);
+      access(item, label, path);
       const owner = { label, path: `${path}/DefaultData` };
       warnings.push(...collectDataWarnings(item.DefaultData, { ...owner, code: 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA' }),
         ...collectExtentWarnings(item.DefaultData, { ...owner, code: 'UNNORMALIZED_L5X_AOI_DEFAULT_DATA' }));
@@ -342,6 +285,9 @@ function collectDeclarationWarnings(xml: L5XContent): ParseWarning[] {
     ensureArray(aoi.LocalTags?.LocalTag).forEach((tag, index) => declaration(tag, `AOI local tag ${tag['@_Name'] ?? index + 1}`,
       'UNNORMALIZED_L5X_AOI_LOCAL_TAG_DIMENSIONS', `${aoiPath}/LocalTags[1]/LocalTag[${index + 1}]`));
   });
+  ensureArray(controller.DataTypes?.DataType).forEach((type, typeIndex) => ensureArray(type.Members?.Member).forEach((member, index) =>
+    access(member, `Data type ${type['@_Name']} member ${member['@_Name']}`,
+      `${controllerPath}/DataTypes[1]/DataType[${typeIndex + 1}]/Members[1]/Member[${index + 1}]`)));
   return warnings;
 }
 

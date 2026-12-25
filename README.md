@@ -108,9 +108,9 @@ single component has the same form.
   `body` when it is available. Use `sheetIndex` and `onSheetIndexChange` to
   control the selected sheet. Run `npm run preview:fbd` to try the viewer.
 - **Structured Text (ST).** Use `StructuredTextViewer` for one routine or
-  `StructuredTextComparison` for two revisions. The
-  [ST format notes](docs/l5x-compatibility.md#structured-text-boundary)
-  explain how the parser handles separate online edits.
+  `StructuredTextComparison` for two revisions. A routine with
+  [online edits](docs/l5x-compatibility.md#online-edits) shows one body and
+  lists every body in `editBodies`.
 - **Sequential Function Charts (SFC).** Use `RawRoutineViewer` with a routine
   that has `rawSource`. The viewer shows the
   [original routine XML](docs/l5x-compatibility.md#sfc-raw-source-boundary).

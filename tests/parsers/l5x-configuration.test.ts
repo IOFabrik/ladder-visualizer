@@ -48,7 +48,7 @@ describe('exported motion and message configuration', () => {
     const c = result.data!;
     const expected = [{ format: 'Message', values: [{ kind: 'configuration', elementName: 'MessageParameters', attributes: { Future: '00' } }] }];
     expect(c.programs[0].tags[0].data).toEqual(expected);
-    expect(c.programs[0].parameters[0].defaultData).toEqual(expected[0]);
+    expect(c.programs[0].parameters[0].defaultData).toEqual(expected);
     expect(c.programs[0].localTags[0].defaultData).toEqual(expected);
     expect(c.aois[0].parameters[0].defaultData).toEqual(expected);
     expect(c.aois[0].localTags[0].defaultData).toEqual(expected);

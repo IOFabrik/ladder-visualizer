@@ -371,7 +371,7 @@ export interface L5XMember {
   '@_Dimension': string;
   '@_Radix': string;
   '@_Hidden': string;
-  '@_ExternalAccess': 'Read/Write' | 'Read Only' | 'None';
+  '@_ExternalAccess'?: string;
   '@_Target'?: string;
   '@_BitNumber'?: string;
   Description?: L5XDescription;
@@ -402,7 +402,7 @@ export interface L5XTag {
   '@_Constant'?: string;
   '@_CanForce'?: string;
   '@_Dimensions'?: string;
-  '@_ExternalAccess'?: 'Read/Write' | 'Read Only' | 'None';
+  '@_ExternalAccess'?: string;
   '@_Radix'?: string;
   '@_AliasFor'?: string;
   Description?: L5XDescription;
@@ -882,6 +882,7 @@ export type L5XRoutineType = 'RLL' | 'ST' | 'FBD' | 'SFC' | 'Typeless' | 'Extern
  * RLL (Relay Ladder Logic) content
  */
 export interface L5XRLLContent {
+  '@_OnlineEditType'?: L5XOnlineEditType;
   Rung?: L5XRung | L5XRung[];
 }
 
@@ -898,6 +899,7 @@ export type L5XRungType = 'N' | 'E' | 'D' | 'I' | 'ID' | 'R' | 'RD';
  * ST (Structured Text) content
  */
 export interface L5XSTContent {
+  '@_OnlineEditType'?: L5XOnlineEditType;
   Line?: L5XLine | L5XLine[];
 }
 

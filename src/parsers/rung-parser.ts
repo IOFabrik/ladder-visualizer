@@ -94,11 +94,15 @@ export function tokenizeRung(source: string): RungToken[] {
   return tokens;
 }
 
+/** More levels than any rung has. Each level is one more nested call here and in the drawing. */
+const maxBranchDepth = 100;
+
 /** Drop the spare room of a list that is complete. A list that grows by push has room for 16 more items, and a rung has about ten lists. */
 const complete = <T>(items: T[]): T[] => items.slice();
 
 class RungGrammarParser {
   private position = 0;
+  private branchDepth = 0;
   private readonly tokens: RungToken[];
   private readonly diagnostics: RungParseDiagnostic[] = [];
 
@@ -125,7 +129,14 @@ class RungGrammarParser {
         continue;
       }
       if (this.current.kind === 'open-bracket') {
+        if (this.branchDepth === maxBranchDepth) {
+          this.addDiagnostic('RLL_NESTING_LIMIT', `Branches are nested more than ${maxBranchDepth} levels deep.`, this.current.span);
+          this.position = this.tokens.length;
+          break;
+        }
+        this.branchDepth++;
         elements.push(this.parseBranch());
+        this.branchDepth--;
         continue;
       }
       if (this.current.kind === 'identifier') {
@@ -231,7 +242,7 @@ class RungGrammarParser {
       }
 
       if (token.kind === 'comma' && delimiterStack.length === 0) {
-        this.pushOperand(operands, operandSpans, operandStart, token.span.start);
+        this.pushOperand(operands, operandSpans, operandStart, token.span.start, false);
         this.position++;
         operandStart = token.span.end;
         continue;
@@ -289,13 +300,15 @@ class RungGrammarParser {
     operands: string[],
     spans: RungSourceSpan[],
     untrimmedStart: number,
-    untrimmedEnd: number
+    untrimmedEnd: number,
+    last = true
   ): void {
     let start = untrimmedStart;
     let end = untrimmedEnd;
     while (start < end && /\s/.test(this.source[start])) start++;
     while (end > start && /\s/.test(this.source[end - 1])) end--;
-    if (start === end) return;
+    // An empty argument keeps its place. Without any comma, as in "NOP()", there is no argument.
+    if (start === end && last && !operands.length) return;
     operands.push(this.source.slice(start, end));
     spans.push({ start, end });
   }
@@ -321,11 +334,10 @@ class RungGrammarParser {
   }
 }
 
-function flattenElements(elements: RungElement[]): Instruction[] {
-  const instructions: Instruction[] = [];
+function flattenElements(elements: RungElement[], instructions: Instruction[] = []): Instruction[] {
   for (const element of elements) {
     if (isBranchGroup(element)) {
-      for (const branch of element.branches) instructions.push(...flattenElements(branch));
+      for (const branch of element.branches) flattenElements(branch, instructions);
     } else {
       instructions.push(element);
     }

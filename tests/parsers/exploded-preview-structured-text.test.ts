@@ -26,12 +26,13 @@ const byOwner = (left: { owner: string; name: string }, right: { owner: string; 
 
 describe('structured text that is stored beside its routine', () => {
   it.each(cases.filter(row => !namespaced(row)))('matches the native result for $id', async row => {
-    const native = parseDocumentString(readFileSync(new URL(`oracles/${row.id}.L5X`, fixture), 'utf8')).data!;
+    const { data: native, warnings } = parseDocumentString(readFileSync(new URL(`oracles/${row.id}.L5X`, fixture), 'utf8'));
     const files = filesOf(row), index = await indexExplodedPreview(previewSource(files));
     const loaded = await Promise.all([...index.programs, ...index.aois].flatMap(owner => owner.routines.map(async entry =>
       ({ owner: owner.name, result: await loadRoutine(files, entry.id) }))));
-    expect(loaded.flatMap(({ result }) => result.diagnostics).filter(issue => issue.code !== 'UNRESOLVED_PREVIEW_REFERENCE')).toEqual([]);
-    expect(loaded.map(({ owner, result }) => ({ owner, ...routineText(result.routine!) })).sort(byOwner)).toEqual(nativeRoutines(native).sort(byOwner));
+    expect(loaded.flatMap(({ result }) => result.diagnostics.map(issue => issue.code)).filter(code => code !== 'UNRESOLVED_PREVIEW_REFERENCE'))
+      .toEqual((warnings ?? []).filter(warning => warning.code === 'HIDDEN_L5X_ONLINE_EDITS').map(() => 'HIDDEN_PREVIEW_ONLINE_EDITS'));
+    expect(loaded.map(({ owner, result }) => ({ owner, ...routineText(result.routine!) })).sort(byOwner)).toEqual(nativeRoutines(native!).sort(byOwner));
   });
 
   it.each(cases.filter(namespaced))('refuses the routine of $id, whose root is in another XML namespace', async row => {

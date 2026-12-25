@@ -116,7 +116,7 @@ export interface RoutineDiff {
   kind: ChangeKind;
   /** Routine type (RLL, ST, FBD, SFC). */
   routineType?: NormalizedRoutineType;
-  /** Set by document-aware comparison when an exported body cannot be compared. */
+  /** Set when a body cannot be compared. */
   bodyComparison?: 'unavailable';
   /** Separate source edit bodies. An absent label is distinct from an explicit Current label. */
   editComparisons?: RoutineEditComparison[];

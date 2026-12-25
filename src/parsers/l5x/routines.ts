@@ -1,6 +1,7 @@
 import type { L5XLine, L5XRoutine, L5XRoutines, L5XRung, L5XRungType } from './l5x-types';
 import { ensureArray, extractText, parseInt } from './l5x-types';
-import type { NormalizedRoutine, NormalizedRoutineType, NormalizedRung, STLine } from '../../types/normalized';
+import type { NormalizedRoutine, NormalizedRoutineBody, NormalizedRoutineType, NormalizedRung, STLine } from '../../types/normalized';
+import { shownBody } from '../../routine-bodies';
 import { parseRungSyntax } from '../rung-parser';
 import type { FBDNormalizationContext } from './fbd';
 import { normalizeFBDContent } from './fbd';
@@ -17,26 +18,36 @@ export function normalizeRoutine(
   fbdContext?: FBDNormalizationContext
 ): NormalizedRoutine {
   const type = routine['@_Type'] as NormalizedRoutineType;
+  const bodies = normalizeBodies(routine, type, fbdContext);
+  const shown = shownBody(bodies);
 
   return {
     name: routine['@_Name'],
     type,
-    rungs:
-      type === 'RLL'
-        ? normalizeRungs(ensureArray(routine.RLLContent).flatMap((body) => ensureArray(body.Rung)))
-        : [],
-    stContent:
-      type === 'ST'
-        ? normalizeSTContent(
-            ensureArray(routine.STContent).flatMap((body) => ensureArray(body.Line))
-          )
-        : undefined,
-    fbd:
-      type === 'FBD' && routine.FBDContent !== undefined && fbdContext
-        ? normalizeFBDContent(ensureArray(routine.FBDContent)[0], fbdContext)
-        : undefined,
+    rungs: shown?.rungs ?? [],
+    stContent: shown?.stContent ?? (type === 'ST' ? [] : undefined),
+    fbd: shown?.fbd,
+    ...(bodies.length > 1 || shown?.onlineEditType !== undefined ? { editBodies: bodies } : {}),
     description: extractText(routine.Description),
   };
+}
+
+/** An export writes each online edit of a routine to a body of its own. */
+function normalizeBodies(
+  routine: L5XRoutine, type: NormalizedRoutineType, fbdContext: FBDNormalizationContext | undefined
+): NormalizedRoutineBody[] {
+  const bodies = <T extends { '@_OnlineEditType'?: string }>(contents: T | T[] | undefined, normalize: (content: T) => Partial<NormalizedRoutineBody>) =>
+    ensureArray(contents).map((content) => ({
+      ...(content['@_OnlineEditType'] === undefined ? {} : { onlineEditType: content['@_OnlineEditType'] }),
+      rungs: [],
+      ...normalize(content),
+    }));
+  switch (type) {
+    case 'RLL': return bodies(routine.RLLContent, (content) => ({ rungs: ensureArray(content.Rung).map(normalizeRung) }));
+    case 'ST': return bodies(routine.STContent, (content) => ({ stContent: normalizeSTContent(content.Line) }));
+    case 'FBD': return fbdContext ? bodies(routine.FBDContent, (content) => ({ fbd: normalizeFBDContent(content, fbdContext) })) : [];
+    default: return [];
+  }
 }
 
 /**
@@ -50,11 +61,6 @@ function normalizeSTContent(lines: L5XLine | L5XLine[] | undefined): STLine[] {
   }));
 }
 
-function normalizeRungs(rungs: L5XRung | L5XRung[] | undefined): NormalizedRung[] {
-  const rungArray = ensureArray(rungs);
-  return rungArray.map(normalizeRung);
-}
-
 function normalizeRung(rung: L5XRung): NormalizedRung {
   // Extract the raw rung text from the Text element
   // L5X stores rung text in CDATA sections
@@ -63,31 +69,11 @@ function normalizeRung(rung: L5XRung): NormalizedRung {
   const rungNumber = parseInt(rung['@_Number'], 0);
   const rungType = mapRungType(rung['@_Type']);
 
-  // Parse the rung text using the existing parser
-  // The rung text format is identical between JSON and L5X exports
-  let elements: NormalizedRung['elements'] = [];
-  let instructions: NormalizedRung['instructions'] = [];
-  let diagnostics: NonNullable<NormalizedRung['diagnostics']> = [];
-
-  if (rawText && rawText.trim()) {
-    try {
-      const parsed = parseRungSyntax(rawText);
-      elements = parsed.elements;
-      instructions = parsed.instructions;
-      diagnostics = parsed.diagnostics;
-    } catch {
-      // If parsing fails, keep empty arrays
-      // This can happen with malformed rung text
-    }
-  }
-
   return {
     number: rungNumber,
     comment,
     raw: rawText,
-    elements,
-    instructions,
-    diagnostics,
+    ...parseRungSyntax(rawText),
     type: rungType,
   };
 }

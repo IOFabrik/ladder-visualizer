@@ -243,18 +243,35 @@ export interface NormalizedRoutineSource {
   endOffset: number;
 }
 
-/** Normalized routine - vendor-agnostic representation. */
-export interface NormalizedRoutine {
-  /** Routine name */
-  name: string;
-  /** Routine type (Ladder Logic, Function Block, Structured Text, etc.) */
-  type: NormalizedRoutineType;
+/** The logic of a routine, or of one of its online edits. */
+export interface NormalizedRoutineBody {
+  /** The exported edit type, such as `Original` or `PendingEdits`. Absent for a body without one. */
+  onlineEditType?: string;
   /** Parsed rungs (for RLL type) */
   rungs: NormalizedRung[];
   /** Structured Text content (for ST type) */
   stContent?: STLine[];
   /** Canonical Function Block Diagram content (for FBD type). */
   fbd?: NormalizedFBDBody;
+}
+
+/** Normalized routine - vendor-agnostic representation. */
+export interface NormalizedRoutine {
+  /** Routine name */
+  name: string;
+  /** Routine type (Ladder Logic, Function Block, Structured Text, etc.) */
+  type: NormalizedRoutineType;
+  /** Parsed rungs of the shown body (for RLL type) */
+  rungs: NormalizedRung[];
+  /** Structured Text content of the shown body (for ST type) */
+  stContent?: STLine[];
+  /** Canonical Function Block Diagram content of the shown body (for FBD type). */
+  fbd?: NormalizedFBDBody;
+  /**
+   * Every body in export order, when the export has online edits of this routine.
+   * The shown body is the one without an edit type, or else `Original`, or else the first.
+   */
+  editBodies?: NormalizedRoutineBody[];
   /** Original source for raw inspection; currently supplied for L5X SFC routines. */
   rawSource?: NormalizedRoutineSource;
   /** Description/comment for the routine */
