@@ -70,7 +70,7 @@ describe('internal coverage-aware parsed-document comparison', () => {
   it('compares each routine body once', () => {
     const source = (value: string) => envelope(owner('program', routine('RLL', body('RLL').replace('NOP();', `XIC(${value})OTE(B);`))
       + routine('ST', body('ST').replace('Value', value)).replace('Logic', 'Text')) + owner('aoi', routine('RLL', body('RLL'))));
-    const compare = vi.spyOn(routines, 'diffRoutineBody');
+    const compare = vi.spyOn(routines, 'compareRoutineBodies');
     try {
       expect(diffParsedDocuments(parsed(source('A')), parsed(source('B'))).typed?.programs[0].routineDiffs).toHaveLength(2);
       expect(compare).toHaveBeenCalledTimes(3);
