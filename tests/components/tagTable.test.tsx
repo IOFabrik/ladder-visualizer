@@ -493,4 +493,18 @@ describe('TagTable', () => {
 
     expect(cellText(findRow(container, 'Counter')!)[1]).toBe('42');
   });
+
+  it('expands a tag and a member that write their data types in another letter case', () => {
+    const type = (name: string, member: string, dataType: string): NormalizedDataType =>
+      ({ name, family: 'NoFamily', class: 'User', members: [{ name: member, dataType, dimension: 0 }] });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<TagTable tags={[{ name: 'Tank1', tagType: 'Base', dataType: 'tank', scope: 'Controller' }]}
+      dataTypes={[type('Tank', 'Inlet', 'VALVE'), type('Valve', 'Open', 'BOOL')]} />));
+    for (const path of ['Tank1', 'Tank1.Inlet']) act(() => findRow(container, path)!.querySelector('button')!.click());
+    expect(visiblePaths(container)).toEqual(['Tank1', 'Tank1.Inlet', 'Tank1.Inlet.Open']);
+    act(() => root.unmount());
+    container.remove();
+  });
 });
