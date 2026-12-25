@@ -176,7 +176,7 @@ function sourceObjectKeys(key: string, value: unknown): unknown {
     && Array.isArray(record.ports) && Array.isArray(record.connections);
   const source = Object.fromEntries(Object.entries(record).filter(([name]) =>
     !(instruction && (name === 'binding' || name === 'category')) && !(rung && name === 'diagnostics')
-    && !(moduleNode && (name === 'id' || name === 'parentId' || name === 'category'))));
+    && !(moduleNode && (name === 'id' || name === 'category'))));
   return sortObjectKeys(key, source);
 }
 

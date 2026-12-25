@@ -3,7 +3,7 @@ import { nameKey } from '../../names';
 import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../bind-instructions';
-import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { normalizeRoutine } from '../l5x/routines';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
@@ -151,8 +151,8 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
 
   function collectExpressionReferences(source: string, destination: Set<string>): void {
     const frames: ExpressionFrame[] = [{ argumentStart: 0, operands: [], references: [destination] }];
-    // The next token tells a call from a reference.
-    let pendingName: string | undefined;
+    // A name is a call only when "(" comes next. `end` and `adjacent` show whether other text, such as ":=", came between.
+    let pendingName: string | undefined, end = 0, adjacent = true;
     const finish = (frame: ExpressionFrame) => {
       const included = frame.mnemonic ? referenceOperands(frame.mnemonic, frame.operands) : undefined;
       const parent = frames[frames.length - 1].references;
@@ -164,11 +164,14 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
     };
     for (const match of source.matchAll(stToken)) {
       const token = match[0], start = match.index!;
+      adjacent &&= !source.slice(end, start).trim();
+      end = start + token.length;
       if (isComment(token)) continue;
       const frame = frames[frames.length - 1];
-      const mnemonic = token === '(' ? pendingName : undefined;
+      const mnemonic = token === '(' && adjacent ? pendingName : undefined;
       if (pendingName && !mnemonic) addReference(pendingName, frame.references[frame.references.length - 1]);
       pendingName = undefined;
+      adjacent = true;
       if (token === '(' || token === '[') {
         frames.push({ closer: token === '(' ? ')' : ']', mnemonic, argumentStart: start + 1, operands: [], references: [new Set()] });
       } else if (token === frame.closer && frames.length > 1) {
@@ -414,11 +417,17 @@ export async function loadExplodedPreviewRoutine(
         sourceElementPath: root.decoded.sourceElements[0]?.sourcePath, sourceIndexComplete: false };
       if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
       if (type === 'ST') {
+        // The export writes the lines of each body to its own file, also when the body is empty.
+        const bodies = ensureArray(grouped.STContent).filter(content => typeof content === 'string' || content.Line === undefined);
         for (const sidecar of structuredTextSources ?? []) {
           if (!await read(sidecar.path)) return { ...paths, diagnostics, references };
           const text = restoreStructuredTextBody(snapshot, root, sidecar.path, state, sidecar.onlineEditType);
           if (text === undefined) return { ...paths, diagnostics, references };
           if (structuredTextSources?.length === 1) structuredText = text;
+        }
+        if (bodies.length > (structuredTextSources?.length ?? 0)) {
+          fail('MISSING_PREVIEW_ST', sourcePath, 'The Structured Text file of this routine is missing from the preview.');
+          return { ...paths, diagnostics, references };
         }
       }
       const body = type === 'RLL' ? grouped.RLLContent : type === 'ST' ? grouped.STContent : grouped.FBDContent;

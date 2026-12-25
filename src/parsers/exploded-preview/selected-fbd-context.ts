@@ -1,5 +1,5 @@
 import { nameKey } from '../../names';
-import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { normalizeRoutine } from '../l5x/routines';
 import { ensureArray, type L5XAddOnInstruction, type L5XParameter, type L5XRoutine, type L5XTagData } from '../l5x/l5x-types';
 import { readXml, type XmlNode } from '../l5x/read-xml';
 import type { PreviewDiagnostic, PreviewFile } from './inventory';

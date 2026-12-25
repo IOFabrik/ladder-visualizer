@@ -1,6 +1,10 @@
 import type { NormalizedAOIProperties, NormalizedControllerProperties, NormalizedModule, NormalizedProgramProperties, NormalizedTask, PlcSourceElement } from '../../types';
-import { normalizeAOIProperties, normalizeControllerProperties, normalizeModule, normalizeProgramProperties, normalizeTask } from '../l5x/l5x-to-normalized';
-import { collectPropertyNumericWarnings } from '../l5x/l5x-property-warnings';
+import { normalizeAOIProperties } from '../l5x/aois';
+import { normalizeControllerProperties } from '../l5x/controller';
+import { normalizeModule } from '../l5x/modules';
+import { normalizeProgramProperties } from '../l5x/programs';
+import { normalizeTask } from '../l5x/tasks';
+import { collectNumericWarnings, PROGRAM_FIELDS, TASK_FIELDS } from '../l5x/fields';
 import { ensureArray, type L5XAddOnInstruction, type L5XContent, type L5XModule, type L5XProgram, type L5XTask } from '../l5x/l5x-types';
 import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewIndex, ExplodedPreviewPropertyEntry, ExplodedPreviewPropertyKind, VerifiedExplodedPreviewSource } from './index-exploded-preview';
@@ -160,7 +164,9 @@ export async function loadExplodedPreviewProperties(
       case 'task': model = { kind: 'task', value: normalizeTask(node as unknown as L5XTask) }; break;
       case 'module': model = { kind: 'module', value: normalizeModule(node as unknown as L5XModule, (index.propertyEntries ?? []).filter(item => item.kind === 'module').indexOf(entry)) }; break;
     }
-    if (entry.kind === 'program' || entry.kind === 'task') for (const warning of collectPropertyNumericWarnings(entry.kind, node, sourcePath)) {
+    const warnings = entry.kind === 'program' ? collectNumericWarnings('Program', PROGRAM_FIELDS, node, sourcePath)
+      : entry.kind === 'task' ? collectNumericWarnings('Task', TASK_FIELDS, node, sourcePath) : [];
+    for (const warning of warnings) {
       diagnostics.push({ code: warning.code ?? 'PARTIAL_PREVIEW_PROPERTIES', path: sourcePath, message: warning.message });
     }
     const context = entry.kind === 'program' || entry.kind === 'task' ? assignmentContext(index, [...files.keys()]) : undefined;

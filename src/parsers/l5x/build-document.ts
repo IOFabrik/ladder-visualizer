@@ -16,18 +16,17 @@ import {
   parseLocalTagDimensions,
   type L5XContent,
   type L5XRoutines,
+  type L5XLocalTag,
+  type L5XParameter,
   type L5XTag,
-  type L5XTagData,
-  type L5XTagStructure,
-  type L5XArray,
-  type L5XArrayMember,
 } from './l5x-types';
 import { nameKey, sameName } from '../../names';
-import { l5xToNormalized } from './l5x-to-normalized';
+import { l5xToNormalized } from './controller';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import type { DecodedXml } from './read-xml';
 import { parseSFCRoutineSources } from './l5x-sfc-source';
-import { readConfigurationData } from './l5x-configuration';
+import { collectDataWarnings, collectExtentWarnings, isIntegerList } from './data-warnings';
+import { collectNumericWarnings, fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
 import { bindControllerInstructions } from '../bind-instructions';
 import {
   checkParseExecution,
@@ -52,64 +51,31 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
     const document = l5xToDocument(xml, controller, encodedData, sourceElements);
     const sourceError = parseSFCRoutineSources(document, content, options);
     if (sourceError) return createFailureResult([sourceError]);
-    const tagWarnings = collectUnsupportedTagWarnings(xml);
-    const taskWarnings = collectTaskWarnings(xml, controller);
-    const programNumericWarnings = collectUnsupportedProgramNumericWarnings(xml);
-    const programParameterWarnings = collectUnsupportedProgramParameterWarnings(xml);
-    const programLocalTagWarnings = collectUnsupportedProgramLocalTagWarnings(xml);
-    const programHierarchyWarnings = collectProgramHierarchyWarnings(xml, controller);
-    const equipmentSequenceWarnings = collectUnsupportedEquipmentSequenceWarnings(xml);
-    const trendNumericWarnings = collectUnsupportedTrendNumericWarnings(xml);
-    const controllerConfigurationWarnings = collectPreservedControllerConfigurationWarnings(xml);
-    const normalizationCoverageWarnings = collectNormalizationCoverageWarnings(xml);
-    const fbdWarnings = collectFBDNormalizationWarnings(controller);
-    const hasRungDiagnostics = controller.programs.some((program) =>
-      program.routines.some((routine) => routine.rungs.some((rung) => rung.diagnostics?.length))
-    ) || controller.aois.some((aoi) =>
-      aoi.routines.some((routine) => routine.rungs.some((rung) => rung.diagnostics?.length))
-    );
-    const status =
-      hasRungDiagnostics ||
-      tagWarnings.length ||
-      taskWarnings.length ||
-      programNumericWarnings.length ||
-      programParameterWarnings.length ||
-      programLocalTagWarnings.length ||
-      programHierarchyWarnings.length ||
-      equipmentSequenceWarnings.length ||
-      trendNumericWarnings.length ||
-      controllerConfigurationWarnings.length ||
-      normalizationCoverageWarnings.length ||
-      fbdWarnings.length ||
-      document.fragments.some(
-        (fragment) =>
-          fragment.reason === 'unmodeled' ||
-          fragment.reason === 'protected' ||
-          isUnnormalizedTagMetadata(fragment.path, fragment.reason)
-      )
-        ? 'partial'
-        : 'complete';
+    const coverage = [
+      ...collectDeclarationWarnings(xml),
+      ...collectTaskWarnings(xml, controller),
+      ...collectProgramHierarchyWarnings(xml, controller),
+      ...collectUnsupportedEquipmentSequenceWarnings(xml),
+      ...collectTrendWarnings(xml),
+      ...collectPreservedControllerConfigurationWarnings(xml),
+      ...collectFBDNormalizationWarnings(controller),
+    ];
+    const partial = coverage.length > 0
+      || [...controller.programs, ...controller.aois].some(owner =>
+        owner.routines.some(routine => routine.rungs.some(rung => rung.diagnostics?.length)))
+      || document.fragments.some(({ path, reason }) =>
+        reason === 'unmodeled' || reason === 'protected' || isUnnormalizedTagMetadata(path, reason));
     const warnings: ParseWarning[] = [
       ...(document.fragments.length ? [{
         code: 'PRESERVED_L5X_CONTENT',
         message: 'Source representations and vendor-specific content are retained in document fragments.',
       }] : []),
-      ...tagWarnings,
-      ...taskWarnings,
-      ...programNumericWarnings,
-      ...programParameterWarnings,
-      ...programLocalTagWarnings,
-      ...programHierarchyWarnings,
-      ...equipmentSequenceWarnings,
-      ...trendNumericWarnings,
-      ...controllerConfigurationWarnings,
-      ...normalizationCoverageWarnings,
-      ...fbdWarnings,
+      ...coverage,
     ];
     const completionError = checkParseExecution(options);
     if (completionError) return createFailureResult([completionError]);
     return createSuccessResult(document, {
-      status,
+      status: partial ? 'partial' : 'complete',
       warnings: warnings.length ? warnings : undefined,
     });
   } catch (error) {
@@ -336,245 +302,57 @@ function collectPreservedControllerConfigurationWarnings(xml: L5XContent): Parse
   return warnings;
 }
 
-function collectNormalizationCoverageWarnings(xml: L5XContent): ParseWarning[] {
+/** Report declared values and sizes of tags, parameters and local tags that the normalized model does not hold. */
+function collectDeclarationWarnings(xml: L5XContent): ParseWarning[] {
   const warnings: ParseWarning[] = [];
   const controller = xml.RSLogix5000Content.Controller;
   const controllerPath = '/RSLogix5000Content/Controller[1]';
+  const dimensions = (value: string | undefined, valid: (value: string) => boolean, label: string, code: string, path: string) => {
+    if (value !== undefined && !valid(value)) warnings.push(createParseWarning(
+      `${label} has dimensions that cannot be represented as safe integer extents.`, { code, location: { path: `${path}/@Dimensions` } }));
+  };
+  const tags = (items: L5XTag | L5XTag[] | undefined, ownerPath: string) => ensureArray(items).forEach((tag, index) =>
+    warnings.push(...collectDataWarnings(tag.Data, { label: `Tag ${tag['@_Name']}`, code: 'UNSUPPORTED_L5X_TAG_ENCODING',
+      path: `${ownerPath}/Tags[1]/Tag[${index + 1}]/Data` })));
 
-  ensureArray(controller.AddOnInstructionDefinitions?.AddOnInstructionDefinition).forEach(
-    (aoi, aoiIndex) => {
-      const aoiPath = `${controllerPath}/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[${aoiIndex + 1}]`;
-
-      ensureArray(aoi.Parameters?.Parameter).forEach((parameter, parameterIndex) => {
-        const parameterPath = `${aoiPath}/Parameters[1]/Parameter[${parameterIndex + 1}]`;
-        const dimensions = parameter['@_Dimensions'];
-        if (dimensions !== undefined && !isFaithfullyNormalizedIntegerList(dimensions)) {
-          warnings.push(createParseWarning(
-            `AOI parameter ${parameter['@_Name'] ?? parameterIndex + 1} has dimensions that cannot be represented as safe integer extents.`,
-            {
-              code: 'UNNORMALIZED_L5X_AOI_PARAMETER_DIMENSIONS',
-              location: { path: `${parameterPath}/@Dimensions` },
-            }
-          ));
-        }
-        collectUnsupportedAOIDefaultWarnings(
-          parameter.DefaultData,
-          parameter['@_Name'] ?? String(parameterIndex + 1),
-          `${parameterPath}/DefaultData`,
-          warnings
-        );
-      });
-
-      ensureArray(aoi.LocalTags?.LocalTag).forEach((tag, tagIndex) => {
-        const tagPath = `${aoiPath}/LocalTags[1]/LocalTag[${tagIndex + 1}]`;
-        const dimensions = tag['@_Dimensions'];
-        if (dimensions !== undefined && !isFaithfullyNormalizedIntegerList(dimensions)) {
-          warnings.push(
-            createParseWarning(
-              `AOI local tag ${tag['@_Name'] ?? tagIndex + 1} has dimensions that cannot be represented as safe integer extents.`,
-              {
-                code: 'UNNORMALIZED_L5X_AOI_LOCAL_TAG_DIMENSIONS',
-                location: { path: `${tagPath}/@Dimensions` },
-              }
-            )
-          );
-        }
-        collectUnsupportedAOIDefaultWarnings(
-          tag.DefaultData,
-          tag['@_Name'] ?? String(tagIndex + 1),
-          `${tagPath}/DefaultData`,
-          warnings
-        );
-      });
-    }
-  );
-
-  return warnings;
-}
-
-function collectUnsupportedAOIDefaultWarnings(
-  defaultData: L5XTagData | string | (L5XTagData | string)[] | undefined,
-  ownerName: string,
-  path: string,
-  warnings: ParseWarning[]
-): void {
-  ensureArray(defaultData).forEach((data, dataIndex) => {
-    const dataPath = `${path}[${dataIndex + 1}]`;
-    if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA', warnings)) return;
-    const format = typeof data === 'string' ? undefined : data['@_Format'];
-    if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
-      warnings.push(createParseWarning(
-        format === undefined
-          ? `AOI value ${ownerName} has raw default data without a Format attribute. Its source text is retained but not decoded.`
-          : `AOI value ${ownerName} uses unsupported default-data encoding ${format}. Its source is retained.`,
-        {
-          code: 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA',
-          location: { path: format === undefined ? dataPath : `${dataPath}/@Format` },
-        }
-      ));
-      return;
-    }
-    const supportedNodes = format === 'Decorated' || format === 'Alarm'
-      ? SUPPORTED_DECORATED_NODES
-      : new Set<string>();
-    for (const key of Object.keys(data)) {
-      if (key.startsWith('@_') || key.startsWith('#') || supportedNodes.has(key)) continue;
-      warnings.push(createParseWarning(
-        `AOI value ${ownerName} contains unsupported ${format} default-data node ${key}. Its source is retained.`,
-        {
-          code: 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA',
-          location: { path: `${dataPath}/${key}[1]` },
-        }
-      ));
-    }
-    if (format === 'Decorated' || format === 'Alarm') {
-      if (typeof data === 'string') return;
-      ensureArray(data.Array).forEach((array, index) =>
-        collectUnnormalizedAOIArrayWarnings(array, `${dataPath}/Array[${index + 1}]`, ownerName, warnings)
-      );
-      ensureArray(data.Structure).forEach((structure, index) =>
-        collectUnnormalizedAOIStructureWarnings(structure, `${dataPath}/Structure[${index + 1}]`, ownerName, warnings)
-      );
-    }
-  });
-}
-
-function collectUnnormalizedAOIArrayWarnings(
-  array: L5XArray | L5XArrayMember,
-  path: string,
-  ownerName: string,
-  warnings: ParseWarning[]
-): void {
-  const dimensions = array['@_Dimensions'];
-  if (dimensions !== undefined && !isFaithfullyNormalizedIntegerList(dimensions)) {
-    warnings.push(createParseWarning(
-      `AOI value ${ownerName} has array dimensions that cannot be represented as safe integer extents.`,
-      { code: 'UNNORMALIZED_L5X_AOI_DEFAULT_DATA', location: { path: `${path}/@Dimensions` } }
-    ));
-  }
-  ensureArray(array.Element).forEach((element, index) => {
-    const elementPath = `${path}/Element[${index + 1}]`;
-    const sourceIndex = element['@_Index'];
-    if (sourceIndex === undefined || !isFaithfullyNormalizedIntegerList(sourceIndex)) {
-      warnings.push(createParseWarning(
-        `AOI value ${ownerName} has a missing or unrepresentable array element index.`,
-        {
-          code: 'UNNORMALIZED_L5X_AOI_DEFAULT_DATA',
-          location: { path: sourceIndex === undefined ? elementPath : `${elementPath}/@Index` },
-        }
-      ));
-    }
-    ensureArray(element.Structure).forEach((structure, structureIndex) =>
-      collectUnnormalizedAOIStructureWarnings(
-        structure,
-        `${elementPath}/Structure[${structureIndex + 1}]`,
-        ownerName,
-        warnings
-      )
-    );
-  });
-}
-
-function collectUnnormalizedAOIStructureWarnings(
-  structure: L5XTagStructure,
-  path: string,
-  ownerName: string,
-  warnings: ParseWarning[]
-): void {
-  ensureArray(structure.ArrayMember).forEach((array, index) =>
-    collectUnnormalizedAOIArrayWarnings(array, `${path}/ArrayMember[${index + 1}]`, ownerName, warnings)
-  );
-  ensureArray(structure.StructureMember).forEach((member, index) =>
-    collectUnnormalizedAOIStructureWarnings(member, `${path}/StructureMember[${index + 1}]`, ownerName, warnings)
-  );
-}
-
-function isFaithfullyNormalizedIntegerList(value: string): boolean {
-  const trimmed = value.trim();
-  const unwrapped = trimmed.startsWith('[') && trimmed.endsWith(']')
-    ? trimmed.slice(1, -1)
-    : trimmed;
-  if (!/^\d+(?:[\s,]+\d+)*$/.test(unwrapped)) return false;
-  return unwrapped.split(/[\s,]+/).every((part) => Number.isSafeInteger(Number(part)));
-}
-
-const SUPPORTED_TAG_FORMATS = new Set(['L5K', 'String', 'Decorated', 'Alarm']);
-const SUPPORTED_DECORATED_NODES = new Set([
-  'DataValue',
-  'Array',
-  'Structure',
-  'AlarmAnalogParameters',
-  'AlarmDigitalParameters',
-  'AlarmConfig',
-]);
-
-/** Return true for a recognized configuration encoding, including partially modeled data. */
-function collectConfigurationWarnings(
-  data: L5XTagData | string,
-  path: string,
-  code: string,
-  warnings: ParseWarning[]
-): boolean {
-  const configuration = readConfigurationData(data);
-  if (!configuration) return false;
-  for (const suffix of configuration.unsupportedPaths) {
-    warnings.push(createParseWarning(
-      'Configuration data has missing or unsupported content beyond its attribute table. The source representation was preserved.',
-      { code, location: { path: `${path}${suffix}` } }
-    ));
-  }
-  return true;
-}
-
-function collectUnsupportedTagWarnings(xml: L5XContent): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
-  const root = xml.RSLogix5000Content;
-
-  function inspectTag(tag: L5XTag, tagPath: string): void {
-    ensureArray(tag.Data).forEach((data, dataIndex) => {
-      const dataPath = `${tagPath}/Data[${dataIndex + 1}]`;
-      if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_TAG_ENCODING', warnings)) return;
-      const format = typeof data === 'string' ? undefined : data['@_Format'];
-      if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
-        warnings.push(createParseWarning(
-          format === undefined
-            ? `Tag ${tag['@_Name']} has data without a Format attribute. The source representation was preserved.`
-            : `Tag ${tag['@_Name']} uses unsupported data encoding ${format}. The source representation was preserved.`,
-          {
-            code: 'UNSUPPORTED_L5X_TAG_ENCODING',
-            location: { path: format === undefined ? dataPath : `${dataPath}/@Format` },
-          }
-        ));
-        return;
-      }
-      if (format !== 'Decorated' && format !== 'Alarm') return;
-      for (const key of Object.keys(data)) {
-        if (key.startsWith('@_') || key.startsWith('#') || SUPPORTED_DECORATED_NODES.has(key)) {
-          continue;
-        }
-        warnings.push(createParseWarning(
-          `Tag ${tag['@_Name']} contains unsupported decorated data node ${key}. The source representation was preserved.`,
-          {
-            code: 'UNSUPPORTED_L5X_TAG_ENCODING',
-            location: { path: `${dataPath}/${key}[1]` },
-          }
-        ));
-      }
+  tags(controller.Tags?.Tag, controllerPath);
+  ensureArray(controller.Programs?.Program).forEach((program, programIndex) => {
+    const programPath = `${controllerPath}/Programs[1]/Program[${programIndex + 1}]`;
+    warnings.push(...collectNumericWarnings('Program', PROGRAM_FIELDS, program, programPath));
+    tags(program.Tags?.Tag, programPath);
+    ensureArray(program.Parameters?.Parameter).forEach((parameter, index) =>
+      warnings.push(...collectDataWarnings(parameter.DefaultData, { label: `Program parameter ${parameter['@_Name']}`,
+        code: 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA', path: `${programPath}/Parameters[1]/Parameter[${index + 1}]/DefaultData` })));
+    ensureArray(program.LocalTags?.LocalTag).forEach((tag, index) => {
+      const label = `Program local tag ${tag['@_Name']}`, path = `${programPath}/LocalTags[1]/LocalTag[${index + 1}]`;
+      dimensions(tag['@_Dimensions'], value => parseLocalTagDimensions(value) !== undefined, label,
+        'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DIMENSIONS', path);
+      warnings.push(...collectDataWarnings(tag.DefaultData, { label, code: 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA', path: `${path}/DefaultData` }));
     });
-  }
-
-  ensureArray(root.Controller.Tags?.Tag).forEach((tag, tagIndex) =>
-    inspectTag(tag, `/RSLogix5000Content/Controller[1]/Tags[1]/Tag[${tagIndex + 1}]`)
-  );
-  ensureArray(root.Controller.Programs?.Program).forEach((program, programIndex) => {
-    ensureArray(program.Tags?.Tag).forEach((tag, tagIndex) =>
-      inspectTag(
-        tag,
-        `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]/Tags[1]/Tag[${tagIndex + 1}]`
-      )
-    );
+  });
+  ensureArray(controller.AddOnInstructionDefinitions?.AddOnInstructionDefinition).forEach((aoi, aoiIndex) => {
+    const aoiPath = `${controllerPath}/AddOnInstructionDefinitions[1]/AddOnInstructionDefinition[${aoiIndex + 1}]`;
+    const declaration = (item: L5XParameter | L5XLocalTag, label: string, code: string, path: string) => {
+      dimensions(item['@_Dimensions'], isIntegerList, label, code, path);
+      const owner = { label, path: `${path}/DefaultData` };
+      warnings.push(...collectDataWarnings(item.DefaultData, { ...owner, code: 'UNSUPPORTED_L5X_AOI_DEFAULT_DATA' }),
+        ...collectExtentWarnings(item.DefaultData, { ...owner, code: 'UNNORMALIZED_L5X_AOI_DEFAULT_DATA' }));
+    };
+    ensureArray(aoi.Parameters?.Parameter).forEach((parameter, index) => declaration(parameter, `AOI parameter ${parameter['@_Name'] ?? index + 1}`,
+      'UNNORMALIZED_L5X_AOI_PARAMETER_DIMENSIONS', `${aoiPath}/Parameters[1]/Parameter[${index + 1}]`));
+    ensureArray(aoi.LocalTags?.LocalTag).forEach((tag, index) => declaration(tag, `AOI local tag ${tag['@_Name'] ?? index + 1}`,
+      'UNNORMALIZED_L5X_AOI_LOCAL_TAG_DIMENSIONS', `${aoiPath}/LocalTags[1]/LocalTag[${index + 1}]`));
   });
   return warnings;
+}
+
+function collectTrendWarnings(xml: L5XContent): ParseWarning[] {
+  return ensureArray(xml.RSLogix5000Content.Controller.Trends?.Trend).flatMap((trend, trendIndex) => {
+    const path = `/RSLogix5000Content/Controller[1]/Trends[1]/Trend[${trendIndex + 1}]`;
+    return [...collectNumericWarnings('Trend', TREND_FIELDS, trend, path),
+      ...ensureArray(trend.Pens?.Pen).flatMap((pen, penIndex) =>
+        collectNumericWarnings('Trend pen', TREND_PEN_FIELDS, pen, `${path}/Pens[1]/Pen[${penIndex + 1}]`))];
+  });
 }
 
 function collectTaskWarnings(
@@ -593,21 +371,7 @@ function collectTaskWarnings(
   rawTasks.forEach((task, taskIndex) => {
     const taskName = task['@_Name'];
     const taskPath = `/RSLogix5000Content/Controller[1]/Tasks[1]/Task[${taskIndex + 1}]`;
-    const numericAttributes = [
-      ['Rate', task['@_Rate']],
-      ['Watchdog', task['@_Watchdog']],
-    ] as const;
-    numericAttributes.forEach(([attribute, value]) => {
-      if (value !== undefined && !Number.isSafeInteger(Number(value))) {
-        warnings.push(createParseWarning(
-          `Task ${taskName} has ${attribute} outside the normalized safe-integer range. The source representation was preserved.`,
-          {
-            code: 'UNSUPPORTED_L5X_TASK_NUMERIC_VALUE',
-            location: { path: `${taskPath}/@${attribute}` },
-          }
-        ));
-      }
-    });
+    warnings.push(...collectNumericWarnings('Task', TASK_FIELDS, task, taskPath));
     const scheduled = ensureArray(task.ScheduledPrograms?.ScheduledProgram);
     const seen = new Set<string>();
     const scheduledNames = new Set<string>();
@@ -679,42 +443,6 @@ function collectTaskWarnings(
     }
   });
 
-  return warnings;
-}
-
-const SUPPORTED_PROGRAM_PARAMETER_DATA_NODES = new Set([
-  'DataValue',
-  'Array',
-  'Structure',
-  'AlarmAnalogParameters',
-  'AlarmDigitalParameters',
-  'AlarmConfig',
-]);
-
-function collectUnsupportedProgramNumericWarnings(xml: L5XContent): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
-  ensureArray(xml.RSLogix5000Content.Controller.Programs?.Program).forEach(
-    (program, programIndex) => {
-      const programPath = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]`;
-      const numericAttributes = [
-        ['InitialStepIndex', program['@_InitialStepIndex']],
-        ['EquipmentId', program['@_EquipmentId']],
-        ['LastScanTime', program['@_LastScanTime']],
-        ['MaxScanTime', program['@_MaxScanTime']],
-      ] as const;
-      numericAttributes.forEach(([attribute, value]) => {
-        if (value !== undefined && !Number.isSafeInteger(Number(value))) {
-          warnings.push(createParseWarning(
-            `Program ${program['@_Name']} has ${attribute} outside the normalized safe-integer range. The source representation was preserved.`,
-            {
-              code: 'UNSUPPORTED_L5X_PROGRAM_NUMERIC_VALUE',
-              location: { path: `${programPath}/@${attribute}` },
-            }
-          ));
-        }
-      });
-    }
-  );
   return warnings;
 }
 
@@ -859,158 +587,8 @@ function collectUnsupportedEquipmentSequenceWarnings(xml: L5XContent): ParseWarn
   return warnings;
 }
 
-function collectUnsupportedProgramParameterWarnings(xml: L5XContent): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
-  ensureArray(xml.RSLogix5000Content.Controller.Programs?.Program).forEach(
-    (program, programIndex) => {
-      ensureArray(program.Parameters?.Parameter).forEach((parameter, parameterIndex) => {
-        if (!parameter.DefaultData) return;
-        const dataPath = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]/Parameters[1]/Parameter[${parameterIndex + 1}]/DefaultData[1]`;
-        const data = ensureArray(parameter.DefaultData)[0];
-        if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA', warnings)) return;
-        const format = typeof data === 'string' ? undefined : data['@_Format'];
-        if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
-          warnings.push(createParseWarning(
-            format === undefined
-              ? `Program parameter ${parameter['@_Name']} has default data without a Format attribute. The source representation was preserved.`
-              : `Program parameter ${parameter['@_Name']} uses unsupported default-data encoding ${format}. The source representation was preserved.`,
-            {
-              code: 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA',
-              location: { path: format === undefined ? dataPath : `${dataPath}/@Format` },
-            }
-          ));
-          return;
-        }
-        for (const key of Object.keys(data)) {
-          if (key.startsWith('@_') || key.startsWith('#') || SUPPORTED_PROGRAM_PARAMETER_DATA_NODES.has(key)) {
-            continue;
-          }
-          warnings.push(createParseWarning(
-            `Program parameter ${parameter['@_Name']} contains unsupported default-data node ${key}. The source representation was preserved.`,
-            {
-              code: 'UNSUPPORTED_L5X_PROGRAM_PARAMETER_DATA',
-              location: { path: `${dataPath}/${key}[1]` },
-            }
-          ));
-        }
-      });
-    }
-  );
-  return warnings;
-}
-
-function collectUnsupportedProgramLocalTagWarnings(xml: L5XContent): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
-  ensureArray(xml.RSLogix5000Content.Controller.Programs?.Program).forEach(
-    (program, programIndex) => {
-      ensureArray(program.LocalTags?.LocalTag).forEach((tag, tagIndex) => {
-        const tagPath = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]/LocalTags[1]/LocalTag[${tagIndex + 1}]`;
-        const dimensions = tag['@_Dimensions'];
-        if (dimensions !== undefined && parseLocalTagDimensions(dimensions) === undefined) {
-          warnings.push(createParseWarning(
-            `Program local tag ${tag['@_Name']} has dimensions that cannot be represented safely. The source representation was preserved.`,
-            {
-              code: 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DIMENSIONS',
-              location: { path: `${tagPath}/@Dimensions` },
-            }
-          ));
-        }
-        ensureArray(tag.DefaultData).forEach((data, dataIndex) => {
-          const dataPath = `${tagPath}/DefaultData[${dataIndex + 1}]`;
-          if (collectConfigurationWarnings(data, dataPath, 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA', warnings)) return;
-          const format = typeof data === 'string' ? undefined : data['@_Format'];
-          if (format === undefined || !SUPPORTED_TAG_FORMATS.has(format)) {
-            warnings.push(createParseWarning(
-              `Program local tag ${tag['@_Name']} has unsupported default-data encoding. The source representation was preserved.`,
-              {
-                code: 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA',
-                location: { path: format === undefined ? dataPath : `${dataPath}/@Format` },
-              }
-            ));
-            return;
-          }
-          for (const key of Object.keys(data)) {
-            if (key.startsWith('@_') || key.startsWith('#') || SUPPORTED_PROGRAM_PARAMETER_DATA_NODES.has(key)) {
-              continue;
-            }
-            warnings.push(createParseWarning(
-              `Program local tag ${tag['@_Name']} has unsupported default-data node ${key}. The source representation was preserved.`,
-              {
-                code: 'UNSUPPORTED_L5X_PROGRAM_LOCAL_TAG_DATA',
-                location: { path: `${dataPath}/${key}[1]` },
-              }
-            ));
-          }
-        });
-      });
-    }
-  );
-  return warnings;
-}
-
-function collectUnsupportedTrendNumericWarnings(xml: L5XContent): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
-  ensureArray(xml.RSLogix5000Content.Controller.Trends?.Trend).forEach((trend, trendIndex) => {
-    const trendPath = `/RSLogix5000Content/Controller[1]/Trends[1]/Trend[${trendIndex + 1}]`;
-    const trendIntegers = [
-      ['SamplePeriod', trend['@_SamplePeriod']],
-      ['NumberOfCaptures', trend['@_NumberOfCaptures']],
-      ['CaptureSize', trend['@_CaptureSize']],
-      ['StartTriggerOperation1', trend['@_StartTriggerOperation1']],
-      ['StartTriggerOperation2', trend['@_StartTriggerOperation2']],
-      ['PreSamples', trend['@_PreSamples']],
-      ['StopTriggerOperation1', trend['@_StopTriggerOperation1']],
-      ['StopTriggerOperation2', trend['@_StopTriggerOperation2']],
-      ['PostSamples', trend['@_PostSamples']],
-    ] as const;
-    trendIntegers.forEach(([attribute, value]) => {
-      if (value !== undefined && !Number.isSafeInteger(Number(value))) {
-        warnings.push(createParseWarning(
-          `Trend ${trend['@_Name'] ?? trendIndex + 1} has ${attribute} outside the normalized safe-integer range. The source representation was preserved.`,
-          {
-            code: 'UNSUPPORTED_L5X_TREND_NUMERIC_VALUE',
-            location: { path: `${trendPath}/@${attribute}` },
-          }
-        ));
-      }
-    });
-    ensureArray(trend.Pens?.Pen).forEach((pen, penIndex) => {
-      const penPath = `${trendPath}/Pens[1]/Pen[${penIndex + 1}]`;
-      const penIntegers = [
-        ['Width', pen['@_Width']],
-        ['Style', pen['@_Style']],
-        ['Marker', pen['@_Marker']],
-      ] as const;
-      penIntegers.forEach(([attribute, value]) => {
-        if (value !== undefined && !Number.isSafeInteger(Number(value))) {
-          warnings.push(createParseWarning(
-            `Trend pen ${pen['@_Name'] ?? penIndex + 1} has ${attribute} outside the normalized safe-integer range. The source representation was preserved.`,
-            {
-              code: 'UNSUPPORTED_L5X_TREND_NUMERIC_VALUE',
-              location: { path: `${penPath}/@${attribute}` },
-            }
-          ));
-        }
-      });
-    });
-  });
-  return warnings;
-}
-
-const NORMALIZED_TAG_ATTRIBUTES = new Set([
-  'Name',
-  'TagType',
-  'DataType',
-  'Radix',
-  'Dimensions',
-  'Constant',
-  'CanForce',
-  'AliasFor',
-  'ExternalAccess',
-]);
-
 function isUnnormalizedTagMetadata(path: string, reason: string): boolean {
   if (reason !== 'source-representation') return false;
   const attribute = path.match(/\/Tag\[\d+\]\/@([^/]+)$/)?.[1];
-  return attribute !== undefined && !NORMALIZED_TAG_ATTRIBUTES.has(attribute);
+  return attribute !== undefined && fieldOf(TAG_FIELDS, attribute) === undefined;
 }

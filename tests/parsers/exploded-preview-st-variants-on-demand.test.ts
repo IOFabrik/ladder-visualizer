@@ -50,6 +50,17 @@ describe('on-demand ST edit variants', () => {
     expect(reads).toEqual([descriptor, sidecar]);
   });
 
+  it.each([
+    ['the only body', '<STContent/>', {}],
+    ['one of two bodies', '<STContent OnlineEditType="Original"/><STContent OnlineEditType="Pending"/>', { [`${program}/Routines/Logic.Pending.st`]: 'Count := 1;' }],
+  ])('reports a missing text file for %s instead of an empty routine', async (_label, body, files) => {
+    const { source } = preview({ [descriptor]: `<Routine Name="Logic" Type="ST">${body}</Routine>`, ...files });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), descriptor);
+    expect(result.routine).toBeUndefined();
+    expect(result.diagnostics).toEqual([{ code: 'MISSING_PREVIEW_ST', path: descriptor,
+      message: 'The Structured Text file of this routine is missing from the preview.' }]);
+  });
+
   it('restores every semantic sidecar in descriptor body order within the selected owner', async () => {
     const physical = `${program}/Routines/Physical.xml`;
     const original = `${program}/Routines/Logic.Original.st`;

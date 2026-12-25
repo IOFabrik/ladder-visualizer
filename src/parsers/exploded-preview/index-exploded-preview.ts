@@ -1,6 +1,6 @@
 import { SaxesParser, type SaxesTagNS } from 'saxes';
 import type { NormalizedModule, NormalizedRoutineType } from '../../types';
-import { normalizeModule } from '../l5x/l5x-to-normalized';
+import { normalizeModule } from '../l5x/modules';
 import type { L5XModule, L5XPort } from '../l5x/l5x-types';
 import { previewInventory, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
