@@ -11,10 +11,6 @@ licenses.
   <https://github.com/TanStack/virtual>
 - `@xyflow/react` 12.12.0 — MIT License —
   <https://github.com/xyflow/xyflow>
-- `saxes` 6.0.0 — ISC License —
-  <https://github.com/lddubeau/saxes>
-- `xmlchars` 2.2.0 (dependency of `saxes`) — MIT License —
-  <https://github.com/lddubeau/xmlchars>
 - `react` 18.x (peer dependency) — MIT License —
   <https://github.com/facebook/react>
 - `react-dom` 18.x (peer dependency) — MIT License —
