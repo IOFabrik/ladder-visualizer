@@ -100,7 +100,6 @@ function buildIndex(document: PlcDocument) {
     foreignElements: lazy(() => elements.filter(item => foreign(item.sourcePath))),
     resourcesByPath: lazy(() => groupBy(document.resources, item => item.sourcePath)),
     fragmentsByPath: lazy(() => groupBy(document.fragments, item => item.path)),
-    lineMappingsByPath: lazy(() => groupBy(document.mappings.filter(item => /^stContent\.\d+\.text$/.test(item.field)), item => item.sourcePath)),
   };
 }
 export type DocumentIndex = ReturnType<typeof buildIndex>;

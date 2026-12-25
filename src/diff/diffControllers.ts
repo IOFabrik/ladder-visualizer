@@ -48,7 +48,7 @@ const PROPERTIES: { readonly [Kind in keyof Entities]: readonly (keyof Entities[
   tag: ['name', 'tagType', 'dataType', 'radix', 'dimensions', 'constant', 'canForce', 'externalAccess',
     'description', 'aliasFor', 'comments', 'forceData', 'data', 'value'],
   programParameter: ['name', 'dataType', 'usage', 'tagType', 'uid', 'parentUid', 'dataTypeUid', 'dimensions',
-    'radix', 'required', 'visible', 'constant', 'externalAccess', 'verified', 'description', 'comments', 'defaultData'],
+    'radix', 'required', 'visible', 'constant', 'externalAccess', 'verified', 'description', 'comments', 'defaultData', 'defaultValue'],
   programLocalTag: ['name', 'dataType', 'uid', 'parentUid', 'dataTypeUid', 'dimensions', 'radix', 'externalAccess',
     'verified', 'description', 'comments', 'defaultData', 'defaultValue'],
   dataType: ['name', 'family', 'class', 'description'],

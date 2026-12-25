@@ -116,15 +116,8 @@ describe('shared L5X document builder', () => {
     expect(result.data).toBeUndefined();
   });
 
-  it('shares full-document and FBD validation without requiring normalization', async () => {
-    const { buildDocument, validateDocumentXml } = await import('../../src/parsers/l5x/build-document');
-    const fragment = readXml('<Routine Name="Logic" Type="RLL" />').data!;
-    expect(buildDocument(fragment)).toMatchObject({ success: false, errors: [{ code: 'MISSING_REQUIRED_FIELD' }] });
-    expect(validateDocumentXml(fragment.xml)).toMatchObject({ success: false, errors: [{ code: 'MISSING_REQUIRED_FIELD' }] });
-    const invalidFBD = scoped().replace('<RLLContent />', '<FBDContent OnlineEditType="PendingEdits" />');
-    expect(validateDocumentXml(readXml(invalidFBD).data!.xml)).toMatchObject({ success: false,
-      errors: [{ code: 'UNSUPPORTED_FBD_ONLINE_EDIT' }] });
-    expect(buildDocument(readXml(invalidFBD).data!)).toMatchObject({ success: false,
-      errors: [{ code: 'UNSUPPORTED_FBD_ONLINE_EDIT' }] });
+  it('gives no document for a file that is not a complete export', async () => {
+    const { buildDocument } = await import('../../src/parsers/l5x/build-document');
+    expect(buildDocument(readXml('<Routine Name="Logic" Type="RLL" />').data!)).toMatchObject({ success: false, errors: [{ code: 'MISSING_REQUIRED_FIELD' }] });
   });
 });

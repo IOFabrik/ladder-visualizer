@@ -60,7 +60,7 @@ function normalizeMember(m: L5XMember): NormalizedDataTypeMember {
     hidden: parseBoolean(m['@_Hidden']),
     storageTarget: m['@_Target'],
     bitNumber: parseOptionalInteger(m['@_BitNumber']),
-    externalAccess: normalizeExternalAccess(m['@_ExternalAccess']),
+    externalAccess: normalizeExternalAccess(m['@_ExternalAccess'] ?? 'Read/Write'),
     description: extractText(m.Description),
   };
 }

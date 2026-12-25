@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
+import { routineBodies } from '../../src/routine-bodies';
 import type { NormalizedController } from '../../src/types/normalized';
 import {
   L5X_COMPATIBILITY_MATRIX_VERSION,
@@ -67,6 +68,7 @@ function countNormalizedEntities(controller: NormalizedController): L5XNormalize
   const programRoutines = controller.programs.flatMap((program) => program.routines);
   const aoiRoutines = controller.aois.flatMap((aoi) => aoi.routines);
   const routines = [...programRoutines, ...aoiRoutines];
+  const bodies = routines.flatMap(routineBodies);
 
   return {
     dataTypes: controller.dataTypes.length,
@@ -79,10 +81,10 @@ function countNormalizedEntities(controller: NormalizedController): L5XNormalize
       0
     ),
     routines: routines.length,
-    rungs: routines.reduce((count, routine) => count + routine.rungs.length, 0),
+    rungs: bodies.reduce((count, body) => count + body.rungs.length, 0),
     aois: controller.aois.length,
     modules: controller.modules.length,
-    stLines: routines.reduce((count, routine) => count + (routine.stContent?.length ?? 0), 0),
+    stLines: bodies.reduce((count, body) => count + (body.stContent?.length ?? 0), 0),
     aoiParameters: controller.aois.reduce((count, aoi) => count + aoi.parameters.length, 0),
     aoiLocalTags: controller.aois.reduce((count, aoi) => count + aoi.localTags.length, 0),
     modulePorts: controller.modules.reduce((count, module) => count + module.ports.length, 0),
@@ -99,37 +101,37 @@ function countNormalizedEntities(controller: NormalizedController): L5XNormalize
     pens: controller.trends.reduce((count, trend) => count + trend.pens.length, 0),
     quickWatchLists: controller.quickWatchLists.length,
     watchTags: controller.quickWatchLists.reduce((count, list) => count + list.watchTags.length, 0),
-    fbdBodies: routines.filter((routine) => routine.fbd !== undefined).length,
-    fbdSheets: routines.reduce((count, routine) => count + (routine.fbd?.sheets.length ?? 0), 0),
-    fbdElements: routines.reduce(
-      (count, routine) =>
+    fbdBodies: bodies.filter((body) => body.fbd !== undefined).length,
+    fbdSheets: bodies.reduce((count, body) => count + (body.fbd?.sheets.length ?? 0), 0),
+    fbdElements: bodies.reduce(
+      (count, body) =>
         count +
-        (routine.fbd?.sheets.reduce((sheetCount, sheet) => sheetCount + sheet.elements.length, 0) ??
+        (body.fbd?.sheets.reduce((sheetCount, sheet) => sheetCount + sheet.elements.length, 0) ??
           0),
       0
     ),
-    fbdConnections: routines.reduce(
-      (count, routine) =>
+    fbdConnections: bodies.reduce(
+      (count, body) =>
         count +
-        (routine.fbd?.sheets.reduce(
+        (body.fbd?.sheets.reduce(
           (sheetCount, sheet) => sheetCount + sheet.connections.length,
           0
         ) ?? 0),
       0
     ),
-    fbdAttachments: routines.reduce(
-      (count, routine) =>
+    fbdAttachments: bodies.reduce(
+      (count, body) =>
         count +
-        (routine.fbd?.sheets.reduce(
+        (body.fbd?.sheets.reduce(
           (sheetCount, sheet) => sheetCount + sheet.attachments.length,
           0
         ) ?? 0),
       0
     ),
-    fbdPlaceholders: routines.reduce(
-      (count, routine) =>
+    fbdPlaceholders: bodies.reduce(
+      (count, body) =>
         count +
-        (routine.fbd?.sheets.reduce(
+        (body.fbd?.sheets.reduce(
           (sheetCount, sheet) =>
             sheetCount + sheet.elements.filter((element) => element.kind === 'placeholder').length,
           0

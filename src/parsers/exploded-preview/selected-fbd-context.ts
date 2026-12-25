@@ -11,12 +11,12 @@ type FBDContext = NonNullable<Parameters<typeof normalizeRoutine>[1]>;
 const maxSchemaBytes = 256 * 1024;
 const object = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Build just the context used by blocks and AOIs in one selected FBD body. */
+/** Build just the context used by blocks and AOIs in the FBD bodies of one selected routine. */
 export async function selectedFBDContext(
   source: VerifiedExplodedPreviewSource, index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: L5XRoutine,
   inventory: ReadonlyMap<string, PreviewFile>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
 ): Promise<FBDContext> {
-  const sheets = ensureArray(ensureArray(routine.FBDContent)[0]?.Sheet);
+  const sheets = ensureArray(routine.FBDContent).flatMap(body => ensureArray(body.Sheet));
   const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => nameKey(aoi['@_Name'])))
     .filter(name => name !== undefined));
   const aoiDefinitions = new Map<string, L5XAddOnInstruction>();

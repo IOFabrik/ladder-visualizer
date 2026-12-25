@@ -3,6 +3,7 @@ import type {
   NormalizedController, NormalizedAOI, NormalizedDataType, NormalizedProgram, NormalizedRoutine,
 } from '../types/normalized';
 import { indexByName, nameKey, sameName } from '../names';
+import { routineBodies } from '../routine-bodies';
 import { resolveRLLInstruction, type RLLResolutionContext } from '../rll';
 
 /** Source software version is distinct from the controller firmware revision. */
@@ -63,7 +64,7 @@ function operandTypeLookup(
 /** Bind each instruction with the selected owner's resolution context. The elements of a rung hold the same instructions. */
 export function bindRoutineInstructions(routine: NormalizedRoutine, resolution: RLLResolutionContext): void {
   if (routine.type !== 'RLL') return;
-  for (const rung of routine.rungs) for (const instruction of rung.instructions) {
+  for (const body of routineBodies(routine)) for (const rung of body.rungs) for (const instruction of rung.instructions) {
     instruction.binding = resolveRLLInstruction(instruction, resolution);
     instruction.category = instruction.binding.presentation.category;
   }

@@ -22,7 +22,7 @@ export type { NormalizedTrend, NormalizedTrendPen, NormalizedQuickWatchList } fr
 
 // Routine
 export type {
-  NormalizedRoutine, NormalizedRoutineType, STLine, NormalizedFBDPosition, NormalizedFBDPlaceholderReason,
+  NormalizedRoutine, NormalizedRoutineBody, NormalizedRoutineType, STLine, NormalizedFBDPosition, NormalizedFBDPlaceholderReason,
   NormalizedFBDDiagnostic, NormalizedFBDConnector, NormalizedFBDPort, NormalizedFBDBlock,
   NormalizedFBDPlaceholder, NormalizedFBDElement, NormalizedFBDConnection, NormalizedFBDAttachment,
   NormalizedFBDSheet, NormalizedFBDBody,

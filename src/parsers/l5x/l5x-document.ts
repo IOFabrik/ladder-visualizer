@@ -14,6 +14,7 @@ import type { L5XContent } from './l5x-types';
 import { fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_EVENT_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
 import { createParseError, type ParseError } from '../parse-error';
 import { childPath } from './read-xml';
+import { routineBodies } from '../../routine-bodies';
 
 type Node = Record<string, unknown>;
 /** The path of an attribute or text. Its key is the one of the grouped XML, such as `@_Name` or `#cdata`. */
@@ -160,11 +161,10 @@ export function l5xToDocument(
       collection('Routines', 'Routine', 'routine', (data as PlcResourceData['aoi']).routines);
     } else if (kind === 'routine') {
       const routine = data as PlcResourceData['routine'];
-      let rungIndex = 0;
       array(source.RLLContent).forEach((body, bodyIndex) => {
         const bodyPath = childPath(path, 'RLLContent', bodyIndex + 1);
         array(node(body).Rung).forEach((rung, index) => {
-          const normalized = routine.rungs[rungIndex++];
+          const normalized = routineBodies(routine)[bodyIndex]?.rungs[index];
           if (normalized)
             add(
               'rung',
@@ -400,7 +400,6 @@ function accountSource(doc: PlcDocument, root: Node): void {
     }
     visitText(value, path);
   }
-  const lineIndices = new Map<string, number>();
   /** The field of a controller that holds a task, trend, pen or watch list attribute or description. */
   function controllerField(path: string, name: string): string | undefined {
     for (const [pattern, prefix, fields] of controllerFields) {
@@ -479,9 +478,8 @@ function accountSource(doc: PlcDocument, root: Node): void {
             key === 'Line' &&
             currentOwner?.kind === 'routine'
           ) {
-            const lineIndex = lineIndices.get(currentOwner.id) ?? 0;
-            lineIndices.set(currentOwner.id, lineIndex + 1);
-            const prefix = `stContent.${lineIndex}`;
+            const body = currentOwner.data.editBodies ? `editBodies.${Number(/(\d+)\]$/.exec(path)![1]) - 1}.` : '';
+            const prefix = `${body}stContent.${index}`;
             for (const [lineKey, lineValue] of Object.entries(node(item))) {
               const linePath = leafPath(itemPath, lineKey);
               const field =
