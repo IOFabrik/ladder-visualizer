@@ -1,7 +1,7 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { XMLParser } from 'fast-xml-parser';
 import { parseDocumentString } from '../../src/parsers';
 import type { PlcDocument, PlcResource } from '../../src/types';
 import { L5X_FIXTURES } from '../fixtures/l5x/manifest';
@@ -41,6 +41,22 @@ function leaves(value: unknown, path: string): [string, unknown][] {
       leaves(item, `${path}/${key}[${index + 1}]`)
     );
   });
+}
+
+/** Every attribute and text of the source by path, read without the XML reader of the library. */
+function sourceLeaves(element: Element, path: string): [string, string][] {
+  const attributes = [...element.attributes].map(({ name, value }) => [`${path}/@${name}`, value.trim()] as [string, string]);
+  const counts = new Map<string, number>();
+  const children = [...element.children].flatMap(child => {
+    const count = (counts.get(child.tagName) ?? 0) + 1;
+    counts.set(child.tagName, count);
+    return sourceLeaves(child, `${path}/${child.tagName}[${count}]`);
+  });
+  const content = (type: number) => [...element.childNodes].filter(node => node.nodeType === type).map(node => node.nodeValue);
+  const text = content(Node.TEXT_NODE).join('').trim(), cdata = content(Node.CDATA_SECTION_NODE);
+  if (!attributes.length && !counts.size && !cdata.length) return [[path, text]];
+  return [...attributes, ...children, ...(text ? [[`${path}/#text`, text] as [string, string]] : []),
+    ...(cdata.length ? [[`${path}/#cdata`, cdata.join('')] as [string, string]] : [])];
 }
 
 const validFixtures = L5X_FIXTURES.filter(
@@ -269,14 +285,9 @@ describe('L5X target-aware document contract', () => {
     (fixture) => {
       const source = read(fixture.id);
       const doc = document(source);
-      const root = new XMLParser({
-        ignoreAttributes: false,
-        parseTagValue: false,
-        parseAttributeValue: false,
-        cdataPropName: '#cdata',
-      }).parse(source).RSLogix5000Content;
+      const root = new DOMParser().parseFromString(source, 'application/xml').documentElement;
       const mapped = new Set(doc.mappings.map((m) => m.sourcePath));
-      for (const [path, value] of leaves(root, '/RSLogix5000Content')) {
+      for (const [path, value] of sourceLeaves(root, '/RSLogix5000Content')) {
         const fragment = doc.fragments.find(
           (f) => path === f.path || path.startsWith(`${f.path}/`)
         );

@@ -26,15 +26,14 @@ describe('existing single-file behavior captured before XML decoder extraction',
 });
 
 describe('guarded XML fragment decoder', () => {
-  it('exposes grouped and ordered XML, physical source attributes and untouched BOM/CRLF text', async () => {
+  it('exposes the grouped XML and the tree, physical source attributes and untouched BOM/CRLF text', async () => {
     const { readXml } = await import('../../src/parsers/l5x/read-xml');
     const result = readXml(routine);
     expect(result.success).toBe(true);
     expect(result.data?.content).toBe(routine);
     expect(result.data?.xml.Routine).toMatchObject({ '@_Type': 'RLL', '@_Name': 'Logic',
       RLLContent: { Rung: { Text: { '#cdata': 'XIC(Ready);' } } } });
-    expect(result.data?.ordered[0][':@']).toEqual({ '@_Type': 'RLL', '@_Name': 'Logic' });
-    expect(Object.keys(result.data!.ordered[0][':@'] as Record<string, string>)).toEqual(['@_Type', '@_Name']);
+    expect(Object.keys(result.data!.root.attributes)).toEqual(['Type', 'Name']);
     expect(result.data?.sourceElements[0]).toEqual({ sourcePath: '/Routine', name: 'Routine',
       attributes: { Type: 'RLL', Name: 'Logic' } });
     expect(result.data?.sourceElements.map(element => element.sourcePath)).toContain('/Routine/RLLContent[1]/Rung[1]/Text[1]');

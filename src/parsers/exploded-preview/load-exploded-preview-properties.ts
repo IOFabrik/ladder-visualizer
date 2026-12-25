@@ -12,7 +12,7 @@ import { assignmentAgrees, nameKey, sameName } from '../../names';
 import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { classifyPath } from './v2/layout';
-import { projectSelectedHeader } from './selected-header';
+import { matchesHeader } from './selected-owner-scope';
 
 export type ExplodedPreviewPropertyModel =
   | { readonly kind: 'controller'; readonly value: NormalizedControllerProperties }
@@ -40,7 +40,7 @@ export type LoadExplodedPreviewPropertiesOptions = PreviewOperationOptions;
 
 const maxPropertyBytes = 8 * 1024 * 1024;
 const object = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
-const children = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#') && !name.startsWith('?'));
+const children = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#'));
 const roots: Record<ExplodedPreviewPropertyKind, string> = { controller: 'RSLogix5000Content', program: 'Program', aoi: 'AddOnInstructionDefinition', task: 'Task', module: 'Module' };
 const propertyPaths: Record<ExplodedPreviewPropertyKind, readonly string[]> = {
   controller: ['Controller', 'Controller/Description'], program: ['Description'], aoi: ['Description', 'RevisionNote', 'AdditionalHelpText'],
@@ -145,7 +145,7 @@ export async function loadExplodedPreviewProperties(
     const bytes = await operation.wait(() => source.readXmlProperties!(file.supplierPath, entry.kind, maxPropertyBytes), sourcePath);
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxPropertyBytes) throw new Error('Invalid property projection length');
     operation.chargeBytes(bytes.length, sourcePath);
-    const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal: true }).decode(bytes), sourcePath);
+    const parsed = operation.decodeXml(bytes, sourcePath);
     if (!parsed.success || !parsed.data) { operation.check(sourcePath); throw new Error('Invalid property XML'); }
     if (parsed.data.sourceElements.some(element => element.name.includes(':') || Object.keys(element.attributes).some(name => name === 'xmlns' || name.startsWith('xmlns:')))) throw new Error('Namespaced property XML');
     const names = children(parsed.data.xml);
@@ -155,7 +155,7 @@ export async function loadExplodedPreviewProperties(
     const node = entry.kind === 'controller' ? root.Controller : root;
     const elementName = entry.kind === 'controller' ? 'Controller' : roots[entry.kind];
     const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName)?.sourcePath;
-    if (!object(node) || !projectSelectedHeader(parsed.data,node,sourceElementPath,{...entry.attributes,Name:entry.name},operation,sourcePath)) throw new Error('Property identity mismatch');
+    if (!object(node) || !matchesHeader(node, { ...entry.attributes, Name: entry.name })) throw new Error('Property identity mismatch');
     let model: ExplodedPreviewPropertyModel;
     switch (entry.kind) {
       case 'controller': model = { kind: 'controller', value: normalizeControllerProperties(root as unknown as L5XContent['RSLogix5000Content']) }; break;

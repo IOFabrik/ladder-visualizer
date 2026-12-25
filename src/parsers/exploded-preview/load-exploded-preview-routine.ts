@@ -5,13 +5,11 @@ import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, typ
 import { bindRoutineInstructions } from '../bind-instructions';
 import { normalizeRoutine } from '../l5x/routines';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
+import { groupXml, type DecodedXml } from '../l5x/read-xml';
 import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
-import { readRootAttributes } from './v2/shared/read-root-attributes';
-import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
-import { restoreRllNumbers } from './v2/shared/routines/read-routines';
-import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
+import { numberRungs, restoreStructuredText } from './restore-routine';
 import { createModuleTypeReader } from './module-type-reader';
 import { selectedFBDContext } from './selected-fbd-context';
 import { selectedRoutineComparisonDocument } from './selected-routine-comparison';
@@ -375,28 +373,32 @@ export async function loadExplodedPreviewRoutine(
     return { ...paths, diagnostics, references };
   }
   const operation = createPreviewOperation(options);
-  const bytesByPath = new Map<string, Uint8Array>();
   let inventory: ReadonlyMap<string, PreviewFile> = new Map();
-  const state: XmlAssemblyState = { diagnostics, files: new Map(), origins: new Map() };
-  const snapshot = { operation, readRaw: (path: string) => bytesByPath.get(path) };
-  const read = async (path: string) => {
+  const read = async (path: string): Promise<Uint8Array | undefined> => {
     const entry = inventory.get(path);
     if (!entry || !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
       fail('UNREADABLE_PREVIEW_ENTRY', path, 'The entry is absent or ambiguous in the verified inventory.');
-      return false;
+      return undefined;
     }
     const { supplierPath, sizeBytes } = entry;
     operation.chargeBytes(sizeBytes, path);
     try {
       const bytes = await operation.wait(() => source.readBytes(supplierPath, { offset: 0, length: sizeBytes }), path);
       if (!(bytes instanceof Uint8Array) || bytes.length !== sizeBytes) throw new TypeError('Unexpected preview read length');
-      bytesByPath.set(path, bytes);
-      return true;
+      return bytes;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
       fail('UNREADABLE_PREVIEW_ENTRY', path, 'The entry could not supply its verified bytes.');
-      return false;
+      return undefined;
     }
+  };
+  const readXmlFile = async (path: string): Promise<DecodedXml | undefined> => {
+    const bytes = await read(path);
+    if (!bytes) return undefined;
+    const { data, errors } = operation.decodeXml(bytes, path);
+    operation.check(path);
+    for (const issue of errors ?? []) fail(issue.code ?? 'INVALID_PREVIEW_XML', path, issue.message);
+    return data;
   };
   const reportOperationFailure = (error: PreviewOperationError, path: string) =>
     fail(error.issue.code ?? 'INVALID_PREVIEW_XML', error.issue.location?.path ?? path, error.issue.message);
@@ -405,23 +407,21 @@ export async function loadExplodedPreviewRoutine(
   let comparisonDocument: PlcDocument | undefined;
   try {
     inventory = previewInventory(source.entries, operation).files;
-    if (await read(sourcePath)) {
-      const root = readXmlFile(snapshot, sourcePath, state);
-      const grouped = root?.grouped as L5XRoutine | undefined;
-      const attributes = root && readRootAttributes(root, snapshot, ['Name', 'Type']);
-      if (!root || root.name !== 'Routine' || !grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type || !attributes) {
+    const file = await readXmlFile(sourcePath);
+    if (file) {
+      let grouped = file.xml.Routine as L5XRoutine | undefined;
+      if (!grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type) {
         fail('INVALID_PREVIEW_ROUTINE', sourcePath, 'The routine descriptor does not match the selected routine.');
         return { ...paths, diagnostics, references };
       }
-      paths = { ...paths, sourceElements: root.decoded.sourceElements,
-        sourceElementPath: root.decoded.sourceElements[0]?.sourcePath, sourceIndexComplete: false };
-      if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
+      paths = { ...paths, sourceElements: file.sourceElements, sourceElementPath: file.sourceElements[0].sourcePath, sourceIndexComplete: false };
+      if (type === 'RLL') numberRungs(file.root);
       if (type === 'ST') {
         // The export writes the lines of each body to its own file, also when the body is empty.
         const bodies = ensureArray(grouped.STContent).filter(content => typeof content === 'string' || content.Line === undefined);
         for (const sidecar of structuredTextSources ?? []) {
-          if (!await read(sidecar.path)) return { ...paths, diagnostics, references };
-          const text = restoreStructuredTextBody(snapshot, root, sidecar.path, state, sidecar.onlineEditType);
+          const bytes = await read(sidecar.path);
+          const text = bytes && restoreStructuredText(file.root, bytes, sidecar.onlineEditType, sidecar.path, operation, fail);
           if (text === undefined) return { ...paths, diagnostics, references };
           if (structuredTextSources?.length === 1) structuredText = text;
         }
@@ -430,6 +430,8 @@ export async function loadExplodedPreviewRoutine(
           return { ...paths, diagnostics, references };
         }
       }
+      const complete = type === 'FBD' ? file : { ...file, ...groupXml(file.root, file.content) };
+      grouped = complete.xml.Routine as L5XRoutine;
       const body = type === 'RLL' ? grouped.RLLContent : type === 'ST' ? grouped.STContent : grouped.FBDContent;
       if (body === undefined) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
@@ -448,24 +450,12 @@ export async function loadExplodedPreviewRoutine(
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
         return { ...paths, diagnostics, references };
       }
-      if (options?.comparisonSource) comparisonDocument = selectedRoutineComparisonDocument(routine, root.decoded, state, operation);
-      // Selected XML and ST bytes are no longer needed after normalization.
-      bytesByPath.clear();
-      state.files.clear();
-      state.origins.clear();
-      state.textOrigins?.clear();
+      if (options?.comparisonSource) comparisonDocument = selectedRoutineComparisonDocument(routine, complete);
       const readDataType = async (declaration: ExplodedPreviewDeclaration): Promise<L5XDataType | undefined> => {
         const path = declaration.sourcePath;
-        if (declaration.inline || !await read(path)) return undefined;
-        try {
-          const detail = readXmlFile(snapshot, path, state);
-          const grouped = detail?.grouped as L5XDataType | undefined;
-          return detail?.name === 'DataType' && grouped?.['@_Name'] === declaration.name ? grouped : undefined;
-        } finally {
-          bytesByPath.delete(path);
-          state.files.delete(path);
-          state.origins.clear();
-        }
+        const detail = declaration.inline ? undefined : await readXmlFile(path);
+        const dataType = detail?.xml.DataType as L5XDataType | undefined;
+        return dataType?.['@_Name'] === declaration.name ? dataType : undefined;
       };
       const operands = routineOperands(index, owner, routine);
       const readModuleTypes = createModuleTypeReader(source, inventory, operation, diagnostics, index.declarations);
@@ -476,8 +466,7 @@ export async function loadExplodedPreviewRoutine(
     if (!(error instanceof PreviewOperationError)) throw error;
     // Invalid context XML does not invalidate an already normalized body.
     // Cancellation, resource limits and other operation failures still do.
-    if (!['INVALID_XML', 'INVALID_PREVIEW_XML_ENCODING', 'INVALID_PREVIEW_XML_DECLARATION',
-      'UNSUPPORTED_PREVIEW_XML_ENCODING', 'UNSAFE_XML_ENTITY'].includes(error.issue.code ?? '')) {
+    if (error.issue.code !== 'UNSAFE_XML_ENTITY') {
       routine = undefined;
       comparisonDocument = undefined;
     }

@@ -5,8 +5,8 @@ import type { L5XModule, L5XPort } from '../l5x/l5x-types';
 import { previewInventory, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
 import { classifyPath, optionsPath, readPreviewV2Options, type PreviewLayoutEntry } from './v2/layout';
-import { groupedAttribute } from './v2/shared/read-root-attributes';
-import { compareProducerNames } from './v2/shared/read-xml-collection';
+import { trimSpaces } from '../l5x/read-xml';
+import { compareProducerNames } from './producer-names';
 
 /** A byte range relative to the beginning of an original preview file. */
 export interface ExplodedPreviewByteRange {
@@ -153,7 +153,7 @@ const routineTypes = new Set<string>(['RLL', 'ST', 'FBD', 'SFC', 'Typeless', 'Ex
 const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
 const rootReadComplete = Symbol('root read complete');
 const attributesOf = (tag: SaxesTagNS): Attributes => Object.freeze(Object.fromEntries(Object.values(tag.attributes)
-  .filter(attribute => !attribute.uri).map(attribute => [attribute.local, groupedAttribute(attribute.value)])));
+  .filter(attribute => !attribute.uri).map(attribute => [attribute.local, trimSpaces(attribute.value)])));
 class ProtectedDefinitionError extends Error {
   constructor(root: string, readonly attributes: Attributes) { super(`Expected an unqualified ${root} XML element.`); }
 }

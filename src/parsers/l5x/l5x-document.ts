@@ -11,7 +11,6 @@ import type {
   PlcSourceElement,
 } from '../../types/normalized';
 import type { L5XContent } from './l5x-types';
-import { encodedDataAttributeLookup } from './l5x-encoded-data';
 import { fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_EVENT_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
 import { createParseError, type ParseError } from '../parse-error';
 
@@ -166,13 +165,9 @@ export function l5xToDocument(
       name: resourceNodes.get(resource.id)?.['@_Name'],
       explicit: explicitRoles.get(resource.id),
     }));
-  const encodedAttributes = encodedDataAttributeLookup(sourceElements);
   const encodedCandidates = doc.encodedData
-    .filter((item) => encodedAttributes(item).EncodedType === doc.source.targetType)
-    .map((item) => {
-      const attributes = encodedAttributes(item);
-      return { id: item.sourcePath, name: attributes.Name, explicit: role(attributes.Use) };
-    });
+    .filter(({ attributes }) => attributes.EncodedType === doc.source.targetType)
+    .map(({ sourcePath, attributes }) => ({ id: sourcePath, name: attributes.Name, explicit: role(attributes.Use) }));
   const eligible = [...resourceCandidates, ...encodedCandidates]
     .filter((candidate) => !candidate.explicit || candidate.explicit === 'target');
   let selected = eligible.filter((candidate) => candidate.explicit === 'target');

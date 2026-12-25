@@ -13,12 +13,6 @@ export interface PreviewDiagnostic {
   readonly message: string;
 }
 
-/** Files that one operation has already read, by canonical path. */
-export interface PreviewSnapshot {
-  readonly operation: PreviewOperation;
-  readRaw(path: string): Uint8Array | undefined;
-}
-
 /**
  * Windows-produced profile: reject reserved names/characters and trailing dots or
  * spaces in every component. Normalize separators without resolving traversal.

@@ -2,7 +2,7 @@ import { closeSync, openSync, readFileSync, readdirSync, readSync, statSync } fr
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as api from '../../src';
-import { compareProducerNames } from '../../src/parsers/exploded-preview/v2/shared/read-xml-collection';
+import { compareProducerNames } from '../../src/parsers/exploded-preview/producer-names';
 
 const root = 'RSLogix5000Content';
 const options = `${root}/export-options.yaml`;

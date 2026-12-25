@@ -5,8 +5,8 @@ import { loadExplodedPreviewDeclaration, type ExplodedPreviewDeclarationResult }
 import { loadExplodedPreviewRoutine, type ExplodedPreviewRoutineResult } from '../parsers/exploded-preview/load-exploded-preview-routine';
 import { loadExplodedPreviewProperties, type ExplodedPreviewPropertyResult } from '../parsers/exploded-preview/load-exploded-preview-properties';
 import { completeAOIParameters } from '../parsers/exploded-preview/selected-owner-scope';
-import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources, type ParserResourceLimits } from '../parsers/resource-guards';
-import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits } from '../parsers/exploded-preview/operation';
+import { DEFAULT_PARSER_RESOURCE_LIMITS, type ParserResourceLimits } from '../parsers/resource-guards';
+import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits, type PreviewUsage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { nameKey, sameName } from '../names';
 import { documentIndex, groupBy } from '../source-elements';
@@ -134,13 +134,10 @@ async function waitForSource<T>(action: () => Promise<T>, path: string, signal?:
 const projections = ['readXmlHeader', 'readXmlMetadata', 'readXmlSchema', 'readXmlDeclaration', 'readXmlDeclarationSchema', 'readXmlProperties'] as const;
 
 /** The same files with another entry list. Every result passes through `inspect` first. */
-function adaptSource(source: VerifiedExplodedPreviewSource, entries: readonly PreviewSourceEntry[],
-  inspect: (bytes: Uint8Array, path: string, xml: boolean) => Uint8Array = bytes => bytes): VerifiedExplodedPreviewSource {
-  const adapt = <Arguments extends unknown[]>(read: (path: string, ...args: Arguments) => Promise<Uint8Array>, projected: boolean) =>
-    async (path: string, ...args: Arguments) => inspect(await read.call(source, path, ...args), canonical(path), projected || /\.xml$/i.test(path));
-  return { entries, readBytes: adapt(source.readBytes, false), ...Object.fromEntries(projections.flatMap(name => {
-    const read = source[name] as ((path: string, ...args: unknown[]) => Promise<Uint8Array>) | undefined;
-    return read ? [[name, adapt(read, true)]] : [];
+function adaptSource(source: VerifiedExplodedPreviewSource, entries: readonly PreviewSourceEntry[]): VerifiedExplodedPreviewSource {
+  return { entries, readBytes: source.readBytes.bind(source), ...Object.fromEntries(projections.flatMap(name => {
+    const read = source[name];
+    return read ? [[name, read.bind(source)]] : [];
   })) };
 }
 
@@ -227,25 +224,6 @@ async function sourceStatus(previous: Revision, current: Revision, oldPath: stri
     }
     return 'identical';
   } catch { check(false, signal); return 'unavailable'; }
-}
-
-/** One detail job shares its source/node allowance across both sides and dependency projections. */
-function boundedSource(source: VerifiedExplodedPreviewSource, entries: readonly PreviewSourceEntry[], budget: { bytes: number; nodes: number }, limits: Limits, signal: AbortSignal): VerifiedExplodedPreviewSource {
-  const sourceLimit = 2 * limits.maxSourceBytes, nodeLimit = limits.maxXmlNodes;
-  return adaptSource(source.withSignal?.(signal) ?? source, entries, (bytes, path, xml) => {
-    check(false, signal);
-    budget.bytes += bytes.length;
-    if (budget.bytes > sourceLimit) throw new PreviewOperationError({ ...createSourceSizeError(sourceLimit), location: { path } });
-    if (xml) {
-      const failure = inspectXmlResources(new TextDecoder('utf-8', { fatal: true }).decode(bytes), {
-        ...limits, maxXmlNodes: nodeLimit - budget.nodes,
-      }, { signal }, nodes => { budget.nodes += nodes; });
-      if (failure) throw new PreviewOperationError({ ...failure,
-        ...(failure.code === 'XML_NODE_LIMIT_EXCEEDED' ? { message: previewNodeLimitMessage(nodeLimit, nodeLimit - budget.nodes), cause: failure } : {}),
-        location: { ...failure.location, path } });
-    }
-    return bytes;
-  });
 }
 
 function valueModel(value: BoundedPreviewValue | undefined): object | undefined {
@@ -353,12 +331,12 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   let selectedJob: AbortController | undefined;
   const subjects = new Map<string, { file: GitPreviewFileChange; source: BoundedPreviewSubject['source']; before: BoundedPreviewItem[]; after: BoundedPreviewItem[]; valid: boolean }>();
 
-  async function load(item: BoundedPreviewItem, context: Revision, budget: { bytes: number; nodes: number }, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
+  async function load(item: BoundedPreviewItem, context: Revision, usage: PreviewUsage, activeSignal: AbortSignal): Promise<BoundedPreviewValue> {
     const selection = item.selection;
     if (!context.source || !context.index || selection.type === 'file' || selection.type === 'protected') return { item };
-    const source = boundedSource(context.source, context.entries, budget, limits, activeSignal);
-    // The bounded source above enforces what both sides share.
-    const options = { signal: activeSignal, readConcurrency: 1, resourceLimits: limits };
+    const source = adaptSource(context.source.withSignal?.(activeSignal) ?? context.source, context.entries);
+    // Both sides share the limits. Each side can supply the full number of bytes.
+    const options = { signal: activeSignal, readConcurrency: 1, usage, resourceLimits: { ...limits, maxSourceBytes: 2 * limits.maxSourceBytes } };
     const loaded: BoundedPreviewValue = selection.type === 'declaration'
       ? { item, declaration: await loadExplodedPreviewDeclaration(source, context.index, selection.entry, options) }
       : selection.type === 'properties'
@@ -398,7 +376,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       revision: position === 0 ? 'previous' as const : 'current' as const })));
     const entries: BoundedPreviewDetailEntry[] = [];
     const correspondences: BoundedPreviewDetailEntry[] = [];
-    const budget = { bytes: 0, nodes: 0 }, job = new AbortController();
+    const usage: PreviewUsage = { files: 0, bytes: 0, xmlNodes: 0 }, job = new AbortController();
     selectedJob = job;
     const activeSignal = AbortSignal.any([selectionSignal, job.signal]);
     let activeRevision: BoundedPreviewDiagnostic['revision'] = 'shared';
@@ -428,9 +406,9 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
             ...(newItem ? { current: { item: newItem } } : {}), changes: [] });
         }
         activeRevision = 'previous';
-        const beforeValue = oldItem ? await load(oldItem, previous, budget, activeSignal) : undefined;
+        const beforeValue = oldItem ? await load(oldItem, previous, usage, activeSignal) : undefined;
         activeRevision = 'current';
-        const afterValue = newItem ? await load(newItem, current, budget, activeSignal) : undefined;
+        const afterValue = newItem ? await load(newItem, current, usage, activeSignal) : undefined;
         if (beforeValue) diagnostics.unshift(...valueDiagnostics(beforeValue).map(issue => ({ ...issue, revision: 'previous' as const })));
         if (afterValue) diagnostics.unshift(...valueDiagnostics(afterValue).map(issue => ({ ...issue, revision: 'current' as const })));
         activeRevision = 'shared';

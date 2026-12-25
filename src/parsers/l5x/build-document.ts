@@ -24,7 +24,7 @@ import { nameKey, sameName } from '../../names';
 import { l5xToNormalized } from './controller';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import type { DecodedXml } from './read-xml';
-import { parseSFCRoutineSources } from './l5x-sfc-source';
+import { attachSFCSources } from './l5x-sfc-source';
 import { collectDataWarnings, collectExtentWarnings, isIntegerList } from './data-warnings';
 import { collectNumericWarnings, fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
 import { bindControllerInstructions } from '../bind-instructions';
@@ -39,7 +39,7 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
   options = withParseDeadline(options);
   const executionError = checkParseExecution(options);
   if (executionError) return createFailureResult([executionError]);
-  const { content, sourceElements, encodedData } = decoded;
+  const { sourceElements, encodedData } = decoded;
   const xml = decoded.xml as unknown as L5XContent;
   const validationResult = validateDocumentXml(decoded.xml);
   if (!validationResult.success) return createFailureResult(validationResult.errors ?? []);
@@ -49,8 +49,7 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
     const controller = l5xToNormalized(xml);
     bindControllerInstructions(controller);
     const document = l5xToDocument(xml, controller, encodedData, sourceElements);
-    const sourceError = parseSFCRoutineSources(document, content, options);
-    if (sourceError) return createFailureResult([sourceError]);
+    attachSFCSources(document, decoded);
     const coverage = [
       ...collectDeclarationWarnings(xml),
       ...collectTaskWarnings(xml, controller),

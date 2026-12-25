@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createPreviewOperation } from '../../src/parsers/exploded-preview/operation';
 import { readXml } from '../../src/parsers/l5x/read-xml';
-import { readXmlFile, type XmlAssemblyState } from '../../src/parsers/exploded-preview/v2/shared/read-xml-collection';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 function read(input: string | Uint8Array) {
   const operation = createPreviewOperation();
-  const state: XmlAssemblyState = { files: new Map(), origins: new Map(), diagnostics: [] };
-  const root = readXmlFile({ operation, readRaw: () => typeof input === 'string' ? encode(input) : input }, 'file.xml', state);
+  const { data, errors } = operation.decodeXml(typeof input === 'string' ? encode(input) : input, 'file.xml');
   const { failure } = operation;
   operation.dispose();
   // One bad file must not stop the other files of the same operation.
   expect(failure).toBeUndefined();
-  return { root, codes: state.diagnostics.map(issue => issue.code), state };
+  return { data, codes: (errors ?? []).map(issue => issue.code) };
 }
 
 describe('one preview XML file', () => {
@@ -22,10 +20,7 @@ describe('one preview XML file', () => {
     ['attribute unknown entity', '<Vendor Keep="&unknown;"/>'], ['boolean attribute', '<Vendor Keep/>'],
     ['text control', '<Vendor>\u0001</Vendor>'], ['text noncharacter', '<Vendor>\uFFFF</Vendor>'], ['text zero reference', '<Vendor>&#0;</Vendor>'],
   ])('rejects the XML error: %s', (_label, xml) => {
-    const { root, codes, state } = read(xml);
-    expect(root).toBeUndefined();
-    expect(codes).toEqual(['INVALID_XML']);
-    expect(state.files.size).toBe(0);
+    expect(read(xml)).toEqual({ data: undefined, codes: ['INVALID_XML'] });
   });
 
   it.each([
@@ -45,9 +40,7 @@ describe('one preview XML file', () => {
     '<Vendor><![CDATA[<?XML version="1.1" encoding="UTF-16"?>]]></Vendor>',
     '<?xml version="1.0"?><!-- <?XML?> --><Vendor><![CDATA[<?xMl?>]]></Vendor>',
   ])('accepts the valid file %j and keeps its text', xml => {
-    const { root, codes } = read(xml);
-    expect(codes).toEqual([]);
-    expect(root).toMatchObject({ name: 'Vendor', decoded: { content: xml } });
+    expect(read(xml)).toMatchObject({ data: { root: { name: 'Vendor' }, content: xml }, codes: [] });
   });
 
   it.each([
@@ -57,7 +50,7 @@ describe('one preview XML file', () => {
     [encode('<?xml version="1.0" encoding="ISO-8859-1"?><Tag Name="é"/>'), 'UNSUPPORTED_PREVIEW_XML_ENCODING'],
     [new Uint8Array([...encode('<?xml version="1.0" encoding="ISO-8859-1"?><Tag Name="'), 0xe9, ...encode('"/>')]), 'INVALID_PREVIEW_XML_ENCODING'],
   ])('rejects an invalid or unsupported encoding', (bytes, code) => {
-    expect(read(bytes)).toMatchObject({ root: undefined, codes: [code] });
+    expect(read(bytes)).toEqual({ data: undefined, codes: [code] });
   });
 
   it.each([
@@ -81,29 +74,20 @@ describe('one preview XML file', () => {
     '<?xml version="1.0"?><Tag><?XML version="1.0"?></Tag>',
     '<?other?><Tag><?xMl version="1.0"?></Tag>',
   ])('rejects the invalid or misplaced declaration %s', xml => {
-    expect(read(xml)).toMatchObject({ root: undefined, codes: ['INVALID_PREVIEW_XML_DECLARATION'] });
+    expect(read(xml)).toEqual({ data: undefined, codes: ['INVALID_XML'] });
   });
 
   it.each(['', '<!-- no element -->', '<First/><Second/>'])('rejects a file without exactly one root element: %j', xml => {
-    const { root, codes } = read(xml);
-    expect(root).toBeUndefined();
-    expect(codes).toEqual([xml.startsWith('<First') ? 'INVALID_PREVIEW_XML_ROOT' : 'INVALID_XML']);
+    expect(read(xml)).toEqual({ data: undefined, codes: ['INVALID_XML'] });
   });
 
-  it('keeps a text of character references that is only a space where xml:space asks for it', () => {
-    const { root } = read('<Tag><Kept xml:space="preserve" Id="1">&#32;</Kept><Dropped Id="2">&#32;</Dropped>'
-      + '<Outer xml:space="preserve"><Inherited Id="3">&#32;</Inherited><Reset xml:space="default" Id="4">&#32;</Reset></Outer></Tag>');
-    const { Kept, Dropped, Outer } = (root!.grouped as Record<string, Record<string, Record<string, string>>>);
-    expect([Kept, Dropped, Outer.Inherited, Outer.Reset].map(node => '#text' in node)).toEqual([true, false, true, false]);
-  });
-
-  it('gives the values that XML defines and keeps the physical spelling of the attributes', () => {
-    const { root } = read('<Tag Name="&#84;est" Marker="A\tB"><Description>&#55;</Description><Text>a<!-- note -->&#98;<![CDATA[ &#99; ]]></Text></Tag>');
-    expect(root!.grouped).toMatchObject({ '@_Name': 'Test', '@_Marker': 'A B', Description: '7' });
-    expect(root!.decoded.sourceElements[0].attributes).toEqual({ Name: '&#84;est', Marker: 'A\tB' });
-    // A single L5X file keeps the spelling of the export in both places.
-    const file = readXml('<Tag Name="&#84;est" Marker="A\tB"><Description>&#55;</Description></Tag>').data!;
-    expect(file.sourceElements[0].attributes).toEqual({ Name: '&#84;est', Marker: 'A\tB' });
-    expect(file.xml.Tag).toMatchObject({ '@_Name': '&#84;est', Description: '&#55;' });
+  it('gives the values that XML defines, for a preview file and for a single L5X file', () => {
+    const xml = '<Tag Name="&#84;est" Marker="A\tB" Note="1&#10;2&amp;#65;"><Description>&#55;</Description><Text>a<!-- note -->&#98;<![CDATA[ &#99; ]]></Text></Tag>';
+    for (const file of [read(xml).data!, readXml(xml).data!]) {
+      expect(file.xml.Tag).toEqual({ '@_Name': 'Test', '@_Marker': 'A B', '@_Note': '1\n2&#65;', Description: '7',
+        Text: { '#text': 'ab', '#cdata': ' &#99; ' } });
+      expect(file.sourceElements[0].attributes).toEqual({ Name: 'Test', Marker: 'A B', Note: '1\n2&#65;' });
+      expect(file.content).toBe(xml);
+    }
   });
 });

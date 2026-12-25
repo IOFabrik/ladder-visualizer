@@ -1,14 +1,8 @@
 import type { NormalizedRoutine, PlcDocument, PlcResource, PlcVendorFragment } from '../../types';
 import type { DecodedXml, XmlNode } from '../l5x/read-xml';
-import type { PreviewOperation } from './operation';
-import { rebasePreviewSource } from './rebase-source';
-import type { XmlAssemblyState } from './v2/shared/read-xml-collection';
 
 /** Source evidence for exactly one routine. It contains no invented controller context. */
-export function selectedRoutineComparisonDocument(routine: NormalizedRoutine, decoded: DecodedXml,
-  state: XmlAssemblyState, operation: PreviewOperation): PlcDocument {
-  const logical = rebasePreviewSource({ operation }, { decoded, files: state.files, origins: state.origins,
-    textOrigins: state.textOrigins ?? new Map() });
+export function selectedRoutineComparisonDocument(routine: NormalizedRoutine, logical: DecodedXml): PlcDocument {
   const sourcePath = logical.sourceElements.find(element => element.name === 'Routine')!.sourcePath;
   const resources: PlcResource[] = [{ kind: 'routine', id: sourcePath, sourcePath, role: 'target', data: routine }];
   const rungHeaders = logical.sourceElements.filter(element => element.name === 'Rung' && /\/RLLContent\[\d+\]$/.test(element.parentPath ?? ''));

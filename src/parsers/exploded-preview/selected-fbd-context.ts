@@ -1,7 +1,7 @@
 import { nameKey } from '../../names';
 import { normalizeRoutine } from '../l5x/routines';
 import { ensureArray, type L5XAddOnInstruction, type L5XParameter, type L5XRoutine, type L5XTagData } from '../l5x/l5x-types';
-import { readXml, type XmlNode } from '../l5x/read-xml';
+import type { XmlNode } from '../l5x/read-xml';
 import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { PreviewOperationError, type PreviewOperation } from './operation';
@@ -40,23 +40,11 @@ export async function selectedFBDContext(
       const bytes = await operation.wait(() => source.readXmlDeclarationSchema!(entry.supplierPath, kind, name, maxSchemaBytes), path);
       if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxSchemaBytes) throw new Error('Invalid schema projection length');
       operation.chargeBytes(bytes.length, path);
-      const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      const parsed = readXml(content, { ...operation.options, resourceLimits: {
-        ...operation.limits, maxXmlNodes: operation.limits.maxXmlNodes - operation.usage.xmlNodes,
-      } });
+      const parsed = operation.decodeXml(bytes, path);
       operation.check(path);
-      if (!parsed.success || !parsed.data) {
-        const issue = parsed.errors?.[0];
-        if (issue && /(?:LIMIT_EXCEEDED|PARSE_CANCELLED|PARSE_TIMEOUT)$/.test(issue.code ?? '')) {
-          operation.stop(issue, path);
-          operation.check(path);
-        }
-        throw new Error('Invalid schema projection XML');
-      }
-      operation.chargeNodes(parsed.data.sourceElements.length, path);
-      const roots = Object.entries(parsed.data.xml).filter(([key]) => !key.startsWith('?') && !key.startsWith('#'));
-      if (roots.length !== 1 || !object(roots[0][1])) throw new Error('Invalid schema projection root');
-      const rootName = roots[0][0], root = roots[0][1];
+      if (!parsed.data) throw new Error('Invalid schema projection XML');
+      const rootName = parsed.data.root.name, root = parsed.data.xml[rootName];
+      if (!object(root)) throw new Error('Invalid schema projection root');
       const elementName = kind === 'tag' ? 'Tag' : kind === 'localTag' ? 'LocalTag' : 'Parameter';
       let candidates: unknown[];
       if (declaration.inline) {

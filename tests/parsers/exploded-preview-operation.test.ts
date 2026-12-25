@@ -5,6 +5,7 @@ import { readXml } from '../../src/parsers/l5x/read-xml';
 import { DEFAULT_PARSER_RESOURCE_LIMITS } from '../../src/parsers/resource-guards';
 import { previewFiles, previewOptions, previewOptionsPath, previewRoot, previewSource } from '../preview-source';
 
+const encode = (text: string) => new TextEncoder().encode(text);
 const cleanup: Array<{ dispose(): void }> = [];
 function operation(options?: PreviewOperationOptions) {
   const result = createPreviewOperation(options);
@@ -24,7 +25,7 @@ describe('one preview operation budget', () => {
   it('reports the configured shared node ceiling separately from the remaining file allowance', () => {
     const limited = operation();
     limited.chargeNodes(67_293, 'previous.xml');
-    const result = limited.decodeXml('<Tag>' + '<X/>'.repeat(67_692) + '</Tag>', 'next.xml');
+    const result = limited.decodeXml(encode('<Tag>' + '<X/>'.repeat(67_692) + '</Tag>'), 'next.xml');
     expect(result).toMatchObject({ success: false, errors: [{ code: 'XML_NODE_LIMIT_EXCEEDED', location: { path: 'next.xml' } }] });
     expect(result.errors?.[0].message).toContain('shared limit of 100,000');
     expect(result.errors?.[0].message).toContain('remaining allowance for this file was 32,707');
@@ -48,26 +49,26 @@ describe('one preview operation budget', () => {
     expect(op.usage.bytes).toBe(8);
     expect(() => op.chargeBytes(1, 'b.xml')).toThrow();
     expect(op.failure).toMatchObject({ code: 'SOURCE_BYTE_LIMIT_EXCEEDED', location: { path: 'b.xml' } });
-    expect(op.decodeXml('<C/>', 'c.xml')).toMatchObject({ success: false, errors: [{ code: 'SOURCE_BYTE_LIMIT_EXCEEDED' }] });
+    expect(op.decodeXml(encode('<C/>'), 'c.xml')).toMatchObject({ success: false, errors: [{ code: 'SOURCE_BYTE_LIMIT_EXCEEDED' }] });
   });
 
   it('shares one XML element allowance across files', () => {
     const exact = operation({ resourceLimits: { maxXmlNodes: 4 } });
-    expect(exact.decodeXml('<A><B/></A>', 'first.xml').success).toBe(true);
-    expect(exact.decodeXml('<C><D/></C>', 'second.xml').success).toBe(true);
+    expect(exact.decodeXml(encode('<A><B/></A>'), 'first.xml').success).toBe(true);
+    expect(exact.decodeXml(encode('<C><D/></C>'), 'second.xml').success).toBe(true);
     expect(exact.usage.xmlNodes).toBe(4);
     const limited = operation({ resourceLimits: { maxXmlNodes: 3 } });
-    expect(limited.decodeXml('<A><B/></A>', 'first.xml').success).toBe(true);
-    expect(limited.decodeXml('<C><D/></C>', 'second.xml')).toMatchObject({ success: false,
+    expect(limited.decodeXml(encode('<A><B/></A>'), 'first.xml').success).toBe(true);
+    expect(limited.decodeXml(encode('<C><D/></C>'), 'second.xml')).toMatchObject({ success: false,
       errors: [{ code: 'XML_NODE_LIMIT_EXCEEDED', location: { path: 'second.xml' } }] });
-    expect(limited.decodeXml('<E/>', 'later.xml').success).toBe(false);
+    expect(limited.decodeXml(encode('<E/>'), 'later.xml').success).toBe(false);
   });
 
   it('applies the depth to each file and charges generated structured-text lines as elements', () => {
-    expect(operation({ resourceLimits: { maxXmlDepth: 1 } }).decodeXml('<A><B/></A>', 'deep.xml')).toMatchObject({ success: false,
+    expect(operation({ resourceLimits: { maxXmlDepth: 1 } }).decodeXml(encode('<A><B/></A>'), 'deep.xml')).toMatchObject({ success: false,
       errors: [{ code: 'XML_DEPTH_LIMIT_EXCEEDED', location: { path: 'deep.xml' } }] });
     const lines = operation({ resourceLimits: { maxXmlNodes: 3 } });
-    expect(lines.decodeXml('<STContent/>', 'Logic.xml').success).toBe(true);
+    expect(lines.decodeXml(encode('<STContent/>'), 'Logic.xml').success).toBe(true);
     lines.chargeGeneratedLines(2, 'Logic.st');
     expect(lines.usage.xmlNodes).toBe(3);
     expect(() => lines.chargeGeneratedLines(1, 'Logic.st')).toThrow();
@@ -76,12 +77,12 @@ describe('one preview operation budget', () => {
 
   it('continues after a malformed file and still charges the elements that it scanned', () => {
     const op = operation({ resourceLimits: { maxXmlNodes: 4 } });
-    expect(op.decodeXml('<A><Broken></A>', 'bad.xml')).toMatchObject({ success: false, errors: [{ code: 'INVALID_XML' }] });
+    expect(op.decodeXml(encode('<A><Broken></A>'), 'bad.xml')).toMatchObject({ success: false, errors: [{ code: 'INVALID_XML' }] });
     expect(op.failure).toBeUndefined();
     expect(op.usage.xmlNodes).toBe(2);
-    expect(op.decodeXml('<Good><Child/></Good>', 'healthy.xml').success).toBe(true);
+    expect(op.decodeXml(encode('<Good><Child/></Good>'), 'healthy.xml').success).toBe(true);
     expect(op.usage.xmlNodes).toBe(4);
-    expect(op.decodeXml('<Later/>', 'later.xml')).toMatchObject({ success: false,
+    expect(op.decodeXml(encode('<Later/>'), 'later.xml')).toMatchObject({ success: false,
       errors: [{ code: 'XML_NODE_LIMIT_EXCEEDED', location: { path: 'later.xml' } }] });
   });
 
@@ -91,7 +92,7 @@ describe('one preview operation budget', () => {
     const read = () => { vi.advanceTimersByTime(6); return 'bytes'; };
     await expect(op.wait(read, 'a')).resolves.toBe('bytes');
     await expect(op.wait(read, 'b')).rejects.toMatchObject({ issue: { code: 'PARSE_TIMEOUT' } });
-    expect(op.decodeXml('<A/>', 'a.xml')).toMatchObject({ success: false, errors: [{ code: 'PARSE_TIMEOUT' }] });
+    expect(op.decodeXml(encode('<A/>'), 'a.xml')).toMatchObject({ success: false, errors: [{ code: 'PARSE_TIMEOUT' }] });
   });
 
   it('stops work that passes the deadline before the timer can run', () => {

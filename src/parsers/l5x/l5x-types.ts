@@ -1,7 +1,7 @@
 /**
  * L5X (Rockwell Logix5000 XML) file format types
  * 
- * These types represent the structure of L5X XML files as parsed by fast-xml-parser.
+ * These types represent the structure of L5X XML files as read-xml.ts groups them.
  * L5X is the native export format for Studio 5000/Logix Designer software.
  */
 
@@ -468,7 +468,7 @@ export interface L5XTagStructure {
 
 /**
  * Non-enumerable parser metadata used to retain the interleaving of unlike
- * structure member elements. fast-xml-parser otherwise groups them by name.
+ * structure member elements. The grouped node only keeps them by name.
  */
 export const L5X_STRUCTURE_MEMBER_ORDER = Symbol('l5xStructureMemberOrder');
 
@@ -1071,7 +1071,7 @@ export interface L5XSFCContent {
 // ============================================
 
 /**
- * Description/Comment element as emitted by fast-xml-parser.
+ * Description/Comment element as read-xml.ts groups it.
  * DescriptionType also permits direct and localized Value children.
  */
 export type L5XTextValue = string | { '#text'?: string; '#cdata'?: string };
@@ -1120,7 +1120,7 @@ export function parseLocalTagDimensions(value: string | undefined): number[] | u
 
 /**
  * Extract text from Description element
- * Handles various formats that fast-xml-parser may produce
+ * Handles various forms of a grouped text element
  */
 export function extractText(desc: L5XDescription | L5XDescription[] | undefined): string | undefined {
   if (desc === undefined) return undefined;
