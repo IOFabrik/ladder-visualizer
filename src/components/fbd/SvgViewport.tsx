@@ -72,7 +72,8 @@ export function SvgViewport({ content, bounds, label, children }: {
         : { ...current, x: current.x + action.x, y: current.y + action.y });
     };
     const down = (event: PointerEvent) => {
-      if (event.button > 1 || pointers.size === 2) return;
+      // Ctrl and click opens the context menu on macOS, and the release of the button never arrives.
+      if (event.button > 1 || event.ctrlKey || pointers.size === 2) return;
       element.setPointerCapture(event.pointerId);
       pointers.set(event.pointerId, local(event));
       setDragging(true);
@@ -105,10 +106,9 @@ export function SvgViewport({ content, bounds, label, children }: {
     const gesture = (event: Event) => {
       const { type, scale } = event as GestureEvent;
       event.preventDefault();
-      if (pointers.size) return;
       const factor = scale / (pinchScale ?? 1), point = local(event as GestureEvent);
       pinchScale = type === 'gestureend' ? undefined : scale;
-      if (type === 'gesturechange') change(current => zoomView(current, factor, point));
+      if (type === 'gesturechange' && !pointers.size) change(current => zoomView(current, factor, point));
     };
 
     // React would register wheel as passive, and the page would scroll as well.

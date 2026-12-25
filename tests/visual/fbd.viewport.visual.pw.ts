@@ -83,6 +83,32 @@ test('the pinch events of Safari zoom about the pointer', async ({ page }) => {
   expect((await under(page, point.x, point.y)).x).toBeCloseTo(target.x, 1);
 });
 
+test('the wheel still works after a Safari pinch that ends while a button is down', async ({ page }) => {
+  const point = await open(page);
+  await page.mouse.move(point.x, point.y);
+  const gesture = (type: string) => page.locator('.fbd-sheet').evaluate((sheet, [name, x, y]) => {
+    sheet.dispatchEvent(Object.assign(new Event(String(name), { cancelable: true }), { scale: 1, clientX: x, clientY: y }));
+  }, [type, point.x, point.y]);
+  await gesture('gesturestart');
+  await page.mouse.down();
+  await gesture('gestureend');
+  await page.mouse.up();
+  const before = await view(page);
+  await page.mouse.wheel(0, 60);
+  await expect.poll(async () => (await view(page)).y - before.y).toBeCloseTo(-30, 1);
+});
+
+test('Ctrl and click does not start a drag', async ({ page }) => {
+  const point = await open(page);
+  const before = await view(page);
+  await dispatch(page, [
+    { type: 'pointerdown', init: { pointerType: 'mouse', pointerId: 1, ctrlKey: true, clientX: point.x, clientY: point.y } },
+    { type: 'pointermove', init: { pointerType: 'mouse', pointerId: 1, clientX: point.x + 50, clientY: point.y } },
+  ]);
+  await expect(page.locator('.fbd-sheet.dragging')).toHaveCount(0);
+  expect(await view(page)).toEqual(before);
+});
+
 test('one finger moves and two fingers zoom', async ({ page }) => {
   const { x, y } = await open(page);
   const start = await view(page);
