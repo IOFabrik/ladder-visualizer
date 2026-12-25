@@ -7,6 +7,7 @@ import type {
   NormalizedStructureTagValue,
   NormalizedTag,
 } from '../types';
+import { nameKey } from '../names';
 import { tableStyles } from './table/tableStyles';
 import { ContinuousTable, MetadataSearch, useMetadataRows, type ContinuousColumn } from './table/ContinuousTable';
 import { DEFAULT_PARSER_RESOURCE_LIMITS } from '../parsers/resource-guards';
@@ -287,10 +288,11 @@ function declaredValueRow(
 ): TagTableRow {
   const path = name ? memberPath(parentPath, name) : parentPath;
   const arrayDimensions = dimensions.filter((dimension) => dimension > 0);
-  const dataType = dataTypeMap.get(declaredDataType);
+  const typeKey = nameKey(declaredDataType);
+  const dataType = dataTypeMap.get(typeKey);
   const isStructure = !!dataType?.members.length;
-  const canExpandStructure = isStructure && !ancestors.has(declaredDataType);
-  const nextAncestors = new Set(ancestors).add(declaredDataType);
+  const canExpandStructure = isStructure && !ancestors.has(typeKey);
+  const nextAncestors = new Set(ancestors).add(typeKey);
 
   if (arrayDimensions.length) {
     return {
@@ -348,7 +350,7 @@ function buildTagRow(
   let forceMask = tag.forceData?.[0]?.value;
   let style = tag.radix;
   let dataType = formatDataType(tag.dataType, tag.dimensions);
-  const definition = tag.dataType ? dataTypeMap.get(tag.dataType) : undefined;
+  const definition = tag.dataType ? dataTypeMap.get(nameKey(tag.dataType)) : undefined;
   const hasStringValue = value !== undefined && !tag.dimensions?.length
     && (definition?.family === 'StringFamily' || definition?.category === 'String');
 
@@ -435,7 +437,7 @@ export function TagTable({
   onTagSelect,
 }: TagTableProps) {
   const [expanded, setExpanded] = useState<Map<string, TagTableRow>>(() => new Map());
-  const dataTypeMap = useMemo(() => new Map(dataTypes.map(type => [type.name, type])), [dataTypes]);
+  const dataTypeMap = useMemo(() => new Map(dataTypes.map(type => [nameKey(type.name), type])), [dataTypes]);
   const { filtered, query, setQuery, sort, setSort } = useMetadataRows({ rows: tags, getKey: tagKey, searchValues: tagMetadata, columns });
   const active = [...expanded.values()].find(row => row.topLevel);
   const activeIndex = active ? filtered.indexOf(active.tag) : -1;
