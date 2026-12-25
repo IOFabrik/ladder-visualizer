@@ -2,6 +2,7 @@
  * Transform L5X parsed content to normalized controller model
  */
 
+import { indexByName, nameKey } from '../../names';
 import type {
   L5XContent,
   L5XController,
@@ -127,12 +128,14 @@ interface FBDBlockOperandDefinition {
   data: L5XTagData[];
 }
 
+/** By `nameKey`. */
 type FBDBlockOperandScope = Map<string, FBDBlockOperandDefinition[]>;
 
 interface FBDNormalizationContext {
   softwareRevision?: string;
   processorType?: string;
-  aoiDefinitions: Map<string, L5XAddOnInstruction>;
+  /** By `nameKey`. A name with several definitions has none. */
+  aoiDefinitions: ReadonlyMap<string, L5XAddOnInstruction | undefined>;
   blockOperandScopes: FBDBlockOperandScope[];
 }
 
@@ -148,7 +151,7 @@ export function l5xToNormalized(content: L5XContent): NormalizedController {
   const fbdContext: FBDNormalizationContext = {
     softwareRevision: root['@_SoftwareRevision'],
     processorType: controller['@_ProcessorType'],
-    aoiDefinitions: new Map(aoiSources.map((aoi) => [aoi['@_Name'], aoi])),
+    aoiDefinitions: indexByName(aoiSources, (aoi) => aoi['@_Name']),
     blockOperandScopes: [createFBDTagOperandScope(controller.Tags?.Tag)],
   };
   const tags = normalizeControllerTags(controller.Tags?.Tag);
@@ -352,11 +355,17 @@ function buildDataTypeCatalog(
 ): NormalizedDataType[] {
   const catalog = new Map<string, NormalizedDataType>();
   const order: string[] = [];
+  const spellings = new Map<string, string>();
 
-  const addType = (incoming: NormalizedDataType): void => {
-    if (!incoming.name) return;
+  const addType = (type: NormalizedDataType): void => {
+    if (!type.name) return;
+    // A tag can write the name of its type in another letter case. Two declared types stay separate.
+    const key = nameKey(type.name);
+    const name = type.resolution === 'Declared' ? type.name : spellings.get(key) ?? type.name;
+    const incoming = name === type.name ? type : { ...type, name };
     const existing = catalog.get(incoming.name);
     if (!existing) {
+      if (!spellings.has(key)) spellings.set(key, name);
       catalog.set(incoming.name, incoming);
       order.push(incoming.name);
       return;
@@ -548,9 +557,10 @@ function createFBDBlockOperandScope(
 ): FBDBlockOperandScope {
   const scope: FBDBlockOperandScope = new Map();
   for (const definition of definitions) {
-    const existing = scope.get(definition.name) ?? [];
+    const key = nameKey(definition.name);
+    const existing = scope.get(key) ?? [];
     existing.push(definition);
-    scope.set(definition.name, existing);
+    scope.set(key, existing);
   }
   return scope;
 }
@@ -1543,7 +1553,7 @@ function normalizeFBDBlock(
 
   let definition: FBDBlockOperandDefinition | undefined;
   for (const scope of context.blockOperandScopes) {
-    const candidates = scope.get(operand);
+    const candidates = scope.get(nameKey(operand));
     if (!candidates?.length) continue;
     if (candidates.length > 1) {
       appendFBDBlockDiagnostic(
@@ -1730,7 +1740,7 @@ function normalizeFBDAOI(
     ...(binding['@_Argument'] !== undefined ? { argument: binding['@_Argument'] } : {}),
   }));
   const name = node['@_Name'] ?? '';
-  const definition = context.aoiDefinitions.get(name);
+  const definition = context.aoiDefinitions.get(nameKey(name));
   if (!definition) {
     diagnostics.push({
       code: 'FBD_UNKNOWN_AOI',

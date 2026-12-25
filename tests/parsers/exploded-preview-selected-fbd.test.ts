@@ -109,6 +109,25 @@ describe('selected exploded-preview FBD loading', () => {
     expect(schemas).toEqual([{ path: ownerPath, kind: 'localTag', name: 'SharedBlock', maxBytes: schemaLimit }]);
   });
 
+  it('finds the tag of a Block and a called AOI that are written in another letter case', async () => {
+    const files = { ...fixture('aoi-context') };
+    files[programPath] = files[programPath].replace('Operand="SharedBlock"', 'Operand="SHAREDBLOCK"').replace('Name="ValveAOI"', 'Name="valveaoi"');
+    const load = async (extra: Record<string, string> = {}) => {
+      const { source, schemas } = preview({ ...files, ...extra });
+      return { ...await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), programPath), schemas };
+    };
+    const kinds = oracle('aoi-context').programs.find(item => item.name === 'ProcessSimulation')!.routines[0].fbd!.sheets[0].elements.map(item => item.kind);
+    const { routine, schemas } = await load();
+    expect(routine?.fbd?.diagnostics).toEqual([]);
+    expect(routine?.fbd?.sheets[0].elements.map(item => item.kind)).toEqual(kinds);
+    expect(schemas).toEqual([{ path: `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`, kind: 'tag', name: 'SharedBlock', maxBytes: schemaLimit }]);
+
+    const tagPath = `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`;
+    const twice = await load({ [`${root}/Programs/ProcessSimulation/Tags/Second.xml`]: files[tagPath].replace('Name="SharedBlock"', 'Name="sharedblock"') });
+    expect(twice.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({ code: 'FBD_AMBIGUOUS_BLOCK_OPERAND' }));
+    expect(twice.schemas).toEqual([]);
+  });
+
   it('keeps unavailable Block schemas partial without reading tag values or borrowing controller scope', async () => {
     const { source, reads } = preview(fixture('level-context'), false);
     const index = await indexExplodedPreview(source);
