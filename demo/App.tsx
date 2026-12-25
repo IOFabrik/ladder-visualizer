@@ -25,7 +25,7 @@ export default function App() {
     if (job === reads.current[side]) update(side, slot);
   };
   const { previous, current } = slots;
-  return <div className="demo ladder-visualizer">
+  return <div className="demo">
     <header>
       <h1>Ladder visualizer</h1>
       {(['current', 'previous'] as const).map(side => <fieldset key={side}>

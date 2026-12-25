@@ -1,3 +1,4 @@
+import { nameKey } from '../../names';
 import { getApplicableRLLDefinitions } from '../../rll';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner } from './index-exploded-preview';
 import type { PreviewDiagnostic } from './inventory';
@@ -18,23 +19,22 @@ export function hasUnavailableOwnerDeclarations(
   });
 }
 
-/** A physical fallback can locate a diagnostic, but it cannot establish a callable AOI. */
+/** Find the AOIs that `names` calls, given by `nameKey`. A physical fallback can locate a diagnostic, but it cannot establish a callable AOI. */
 export function calledPreviewAOIs(
   index: ExplodedPreviewIndex, names: ReadonlySet<string>, diagnostics: PreviewDiagnostic[],
   language: 'RLL' | 'FBD',
 ): ExplodedPreviewOwner[] {
-  const key = (name: string) => language === 'RLL' ? name.toUpperCase() : name;
-  const candidates = index.aois.filter(owner => names.has(key(owner.name)));
+  const candidates = index.aois.filter(owner => names.has(nameKey(owner.name)));
   if (!candidates.length) return [];
   const declared = new Map<string, ExplodedPreviewOwner | undefined>();
   for (const owner of candidates) if (owner.nameAvailable !== false) {
-    const name = key(owner.name);
+    const name = nameKey(owner.name);
     declared.set(name, declared.has(name) ? undefined : owner);
   }
   const { softwareRevision, processorType } = index;
   const nativeNames = language === 'RLL'
     ? new Set(getApplicableRLLDefinitions({ softwareRevision, processorType }).map(definition => definition.mnemonic)) : undefined;
-  for (const owner of candidates) if (!declared.get(key(owner.name)) && !nativeNames?.has(key(owner.name))) {
+  for (const owner of candidates) if (!declared.get(nameKey(owner.name)) && !nativeNames?.has(nameKey(owner.name))) {
     diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_AOI_CONTEXT', path: owner.sourcePath,
       message: `The called AOI ${owner.name} requires an unambiguous declared name. Inspect its original file.` });
   }
@@ -45,7 +45,7 @@ export function calledPreviewAOIs(
 export function completeAOIParameters(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner): readonly ExplodedPreviewDeclaration[] | undefined {
   if (owner.kind !== 'aoi' || owner.nameAvailable === false || hasUnavailableOwnerDeclarations(index, owner, 'parameter')) return undefined;
   const parameters = index.declarations.filter(item => item.ownerPath === owner.sourcePath && item.kind === 'parameter');
-  const names = new Set(parameters.map(parameter => parameter.name.toUpperCase()));
+  const names = new Set(parameters.map(parameter => nameKey(parameter.name)));
   if (names.size !== parameters.length || parameters.some(parameter => parameter.scope !== 'aoi'
     || parameter.sourcePath !== owner.sourcePath || parameter.attributes.Name !== parameter.name || !parameter.dataType
     || !['Input', 'Output', 'InOut'].includes(parameter.attributes.Usage))) return undefined;

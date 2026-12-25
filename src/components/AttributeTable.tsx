@@ -1,6 +1,5 @@
 import { useCallback, useMemo, type CSSProperties } from 'react';
 import { diffAttributes, type AttributeDiffRow } from '../diff/diffAttributes';
-import { ladderDefaults } from '../styles/cssDefaults';
 import { ComparisonValue } from './comparison/ComparisonPropertyGrid';
 import { ContinuousTable, MetadataSearch, useMetadataRows, type ContinuousColumn } from './table/ContinuousTable';
 
@@ -24,8 +23,8 @@ function valueColumn(side: 'oldValue' | 'newValue', label: string, compare: bool
     render: row => <span style={compare && row.kind !== 'unchanged' ? {
       display: 'block',
       backgroundColor: side === 'oldValue'
-        ? `var(--ladder-diff-removed-fill-color, ${ladderDefaults.diffRemovedFillColor})`
-        : `var(--ladder-diff-added-fill-color, ${ladderDefaults.diffAddedFillColor})`,
+        ? 'var(--ladder-diff-removed-fill-color)'
+        : 'var(--ladder-diff-added-fill-color)',
     } : undefined}><ComparisonValue value={row[side]} state={row[side] === undefined ? 'not-present' : undefined} /></span>,
   };
 }

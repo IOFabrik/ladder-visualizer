@@ -1,8 +1,9 @@
+import { sameName } from '../names';
 import { RLL_BUILT_IN_DEFINITIONS } from './catalog.generated';
 import { getRLLControllerFamily as controllerFamily } from './controllers';
 import type {
   RLLAOIDefinition, RLLBoundOperand, RLLDiagnostic, RLLInstructionBinding,
-  RLLInstructionDefinition, RLLOperandDefinition, RLLProvenance,
+  RLLInstructionDefinition, RLLOperandDefinition, RLLPresentation,
   RLLResolutionContext, RLLSignature, RLLSourceInstruction,
 } from './types';
 
@@ -14,16 +15,7 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-function snapshot<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(snapshot) as T;
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshot(item)])) as T;
-  }
-  return value;
-}
-
 freeze(RLL_BUILT_IN_DEFINITIONS);
-const builtInDefinitionSet = new Set(RLL_BUILT_IN_DEFINITIONS);
 
 function softwareMajor(revision?: string): number | undefined {
   const match = revision?.match(/^(\d+)(?:\.\d+)*$/);
@@ -31,63 +23,32 @@ function softwareMajor(revision?: string): number | undefined {
 }
 
 function matchesType(type: string, documented: string): boolean {
-  return type === documented || (type === 'STRING' && documented === 'String type');
-}
-
-export function getRLLBuiltInDefinitions(): readonly RLLInstructionDefinition[] {
-  return RLL_BUILT_IN_DEFINITIONS;
+  return sameName(type, documented) || (sameName(type, 'STRING') && documented === 'String type');
 }
 
 export function getApplicableRLLDefinitions(context?: RLLResolutionContext): readonly RLLInstructionDefinition[] {
   const major = softwareMajor(context?.softwareRevision);
   const family = controllerFamily(context?.processorType);
   if (major === undefined || !family) return [];
-  return (context?.builtInDefinitions ?? RLL_BUILT_IN_DEFINITIONS).filter((definition) => (
+  return RLL_BUILT_IN_DEFINITIONS.filter((definition) => (
     definition.softwareMajor === major && definition.controllerFamilies?.includes(family)
   ));
 }
 
-function staticOperand(signature: RLLSignature, index: number): RLLOperandDefinition | undefined {
-  if (signature.kind === 'unresolved') return undefined;
-  if (signature.boundPositions && !signature.boundPositions.includes(index)) return undefined;
-  if (signature.kind === 'jsr' && index > 1) return undefined;
-  return signature.operands[index];
-}
-
-/** Lossy legacy projection: blank positions never acquire an unverified label. */
-export function getRLLDefinitionParameterLabels(
-  definition: RLLInstructionDefinition | readonly RLLInstructionDefinition[],
-): string[] {
-  const definitions = Array.isArray(definition) ? definition : [definition as RLLInstructionDefinition];
-  const signatures = definitions.flatMap((d) => d.signatures);
-  if (!signatures.length) return [];
-  const length = Math.max(...signatures.map((s) => s.operands.length));
-  return Array.from({ length }, (_, index) => {
-    const operands = signatures.map((s) => staticOperand(s, index));
-    const first = operands[0];
-    return first && operands.every((o) => o?.id === first.id && o.label === first.label) ? first.label : '';
-  });
-}
-
-export function getRLLAOIDefinition(aoi: RLLAOIDefinition): RLLInstructionDefinition {
-  const provenance: RLLProvenance[] = [{ kind: 'exported-aoi', reference: `controller.aois/${aoi.name}` }];
-  const instance: RLLOperandDefinition = {
-    id: 'instance', label: 'Instance', types: [aoi.name], provenance,
-  };
+function aoiDefinition(aoi: RLLAOIDefinition): RLLInstructionDefinition {
+  const instance: RLLOperandDefinition = { id: 'instance', label: 'Instance', types: [aoi.name] };
   const knownFlags = aoi.parameters.every((p) => typeof p.required === 'boolean');
   const parameters: RLLOperandDefinition[] = aoi.parameters.filter((p) => p.required === true).map((p) => ({
     id: `parameter:${p.name}`, label: p.name, required: p.required ?? null, ...(p.dataType ? { types: [p.dataType] } : {}),
     role: p.usage === 'InOut' ? 'inout' : p.usage === 'Input' ? 'input' : 'output',
-    // Usage is an interface direction; it does not establish complete execution access.
-    provenance: [{ ...provenance[0], field: p.name }],
   }));
   return freeze({
     id: `source-aoi:${aoi.name}`, mnemonic: aoi.name, displayName: aoi.name, ...(aoi.description ? { summary: aoi.description } : {}),
-    category: 'aoi', symbolType: 'box', provenance,
+    category: 'aoi', symbolType: 'box',
     signatures: [{ kind: knownFlags ? 'fixed' : 'unresolved', operands: [instance, ...parameters],
       minimum: knownFlags ? parameters.length + 1 : 1,
       maximum: knownFlags ? parameters.length + 1 : Number.MAX_SAFE_INTEGER,
-      ...(knownFlags ? {} : { boundPositions: [0] }), provenance }],
+      ...(knownFlags ? {} : { boundPositions: [0] }) }],
   });
 }
 
@@ -95,27 +56,33 @@ function rawOperands(instruction: RLLSourceInstruction): RLLBoundOperand[] {
   return instruction.operands.map((raw, sourceIndex) => ({
     sourceIndex, raw,
     ...(instruction.operandSpans?.[sourceIndex] ? { span: { ...instruction.operandSpans[sourceIndex] } } : {}),
-    provenance: [],
   }));
 }
+
+/** Relay instructions have the same symbol in every version and on every controller. */
+const RELAY_SYMBOLS: Partial<Record<string, Pick<RLLPresentation, 'symbolType' | 'category'>>> = {
+  XIC: { symbolType: 'contact', category: 'input' },
+  XIO: { symbolType: 'contact', category: 'input' },
+  OTE: { symbolType: 'coil', category: 'output' },
+  OTL: { symbolType: 'coil', category: 'output' },
+  OTU: { symbolType: 'coil', category: 'output' },
+};
 
 function finish(
   instruction: RLLSourceInstruction,
   operands: RLLBoundOperand[],
   diagnostics: RLLDiagnostic[],
   definition?: RLLInstructionDefinition,
-  candidateProvenance?: readonly RLLProvenance[],
 ): RLLInstructionBinding {
   const partial = !!definition && (diagnostics.some((d) => d.severity === 'warning') || operands.some((o) => !o.operandId));
   // Contacts/coils have one display slot. Preserve every raw argument for malformed calls.
-  const compact = !!definition && definition.symbolType !== 'box' && operands.length === 1;
+  const relay = operands.length === 1 ? RELAY_SYMBOLS[instruction.mnemonic] : undefined;
   return freeze({
     status: definition ? partial ? 'partial' : 'resolved' : 'unavailable',
     ...(definition ? { definition } : {}), operands, diagnostics,
-    provenance: definition?.provenance ?? candidateProvenance ?? [],
     presentation: {
-      symbolType: compact ? definition!.symbolType : 'box',
-      category: compact || definition?.symbolType === 'box' ? definition!.category : 'other',
+      symbolType: relay?.symbolType ?? 'box',
+      category: relay?.category ?? (definition?.symbolType === 'box' ? definition.category : 'other'),
       displayName: definition?.displayName ?? instruction.mnemonic,
       rows: operands.map((operand) => ({
         sourceIndex: operand.sourceIndex, label: operand.label ?? `Param ${operand.sourceIndex + 1}`,
@@ -131,7 +98,7 @@ function unavailableReason(instruction: RLLSourceInstruction, context?: RLLResol
   else if (!softwareMajor(context.softwareRevision) || ![34, 38].includes(softwareMajor(context.softwareRevision)!)) reason = 'unsupported-version';
   else if (!context.processorType) reason = 'missing-controller';
   else if (!controllerFamily(context.processorType)) reason = 'unsupported-controller';
-  else reason = (context.builtInDefinitions ?? RLL_BUILT_IN_DEFINITIONS).some((d) => d.mnemonic === instruction.mnemonic) ? 'unsupported-context' : 'unknown-instruction';
+  else reason = RLL_BUILT_IN_DEFINITIONS.some((d) => d.mnemonic === instruction.mnemonic) ? 'unsupported-context' : 'unknown-instruction';
   const detail = {
     'missing-version': 'the source software version is absent',
     'unsupported-version': 'the source software version has no reviewed runtime coverage',
@@ -148,7 +115,6 @@ function unavailableReason(instruction: RLLSourceInstruction, context?: RLLResol
 function bindOperand(
   raw: RLLBoundOperand,
   field: RLLOperandDefinition,
-  signature: RLLSignature,
   family?: string,
 ): RLLBoundOperand {
   const qualified = field.typeAlternatives?.filter((t) => family && t.controllerFamilies.includes(family));
@@ -157,7 +123,6 @@ function bindOperand(
     ...raw, operandId: field.id, label: field.label,
     ...(types?.length ? { types } : {}), ...(field.role ? { role: field.role } : {}),
     ...(field.access ? { access: field.access } : {}),
-    provenance: [...field.provenance, ...signature.provenance],
   };
 }
 
@@ -168,34 +133,20 @@ export function resolveRLLInstruction(
 ): RLLInstructionBinding {
   let operands = rawOperands(instruction);
   const diagnostics: RLLDiagnostic[] = [];
-  const custom = context?.customDefinitions?.filter((d) => d.mnemonic === instruction.mnemonic) ?? [];
-  const aois = context?.aois?.filter((aoi) => aoi.name === instruction.mnemonic) ?? [];
-  let definitions: readonly RLLInstructionDefinition[] = custom;
-  const sourceAOI = !custom.length && aois.length === 1;
-  if (!definitions.length && sourceAOI) definitions = [getRLLAOIDefinition(aois[0])];
-  if (!definitions.length && !aois.length) definitions = getApplicableRLLDefinitions(context).filter((d) => d.mnemonic === instruction.mnemonic);
-  if (aois.length > 1 && !custom.length) {
-    const matches = (context?.aois ?? []).map((aoi, index) => ({ aoi, index })).filter(({ aoi }) => aoi.name === instruction.mnemonic);
-    const provenance: RLLProvenance[] = matches.map(({ index }) => ({ kind: 'exported-aoi', reference: `controller.aois[${index}]` }));
-    return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning',
-      candidateDefinitionIds: matches.map(({ aoi, index }) => `source-aoi:${aoi.name}#${index}`), provenance,
-      message: `Several source AOI definitions match ${instruction.mnemonic}; raw arguments are preserved.` }], undefined, provenance);
-  }
-  if (!definitions.length) return finish(instruction, operands, [unavailableReason(instruction, context)]);
-  if (definitions.length !== 1) {
-    const provenance = snapshot(definitions.flatMap((d) => d.provenance));
-    return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning',
-      candidateDefinitionIds: definitions.map((d) => d.id), provenance,
-      message: `Several source definitions match ${instruction.mnemonic}; raw arguments are preserved.` }], undefined, provenance);
-  }
-  const definition = builtInDefinitionSet.has(definitions[0]) ? definitions[0] : freeze(snapshot(definitions[0]));
+  const aois = context?.aois?.filter((aoi) => sameName(aoi.name, instruction.mnemonic)) ?? [];
+  if (aois.length > 1) return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning',
+    message: `Several source AOI definitions match ${instruction.mnemonic}; raw arguments are preserved.` }]);
+  const sourceAOI = aois.length === 1;
+  const definition = sourceAOI ? aoiDefinition(aois[0])
+    : getApplicableRLLDefinitions(context).find((d) => d.mnemonic === instruction.mnemonic);
+  if (!definition) return finish(instruction, operands, [unavailableReason(instruction, context)]);
   const knownFirstType = instruction.operands.length ? context?.lookupOperandType?.(instruction.operands[0], 0) : undefined;
   let signatures = definition.signatures.filter((s) => !s.firstOperandTypes || !knownFirstType || s.firstOperandTypes.some((type) => matchesType(knownFirstType, type)));
   if (!signatures.length) signatures = definition.signatures.filter((s) => !s.firstOperandTypes);
   if (!signatures.length) {
     return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning', message: `No applicable reviewed ${instruction.mnemonic} signature is established by the available metadata and exported operand type.` }], definition);
   }
-  if (sourceAOI && knownFirstType && knownFirstType !== aois[0].name) {
+  if (sourceAOI && knownFirstType && !sameName(knownFirstType, aois[0].name)) {
     return finish(instruction, operands, [{ code: 'RLL_AOI_SIGNATURE_UNRESOLVED', severity: 'warning', sourceIndex: 0,
       message: `The exported instance type does not match AOI ${aois[0].name}.` }], definition);
   }
@@ -241,8 +192,8 @@ export function resolveRLLInstruction(
     const field = fields[0];
     if (!field || !fields.every((f) => f?.id === field.id && f.label === field.label)) return raw;
     const family = controllerFamily(context?.processorType);
-    const alternatives = fields.map((f, candidateIndex) => bindOperand(raw, f!, signatures[candidateIndex], family));
-    const bound = { ...alternatives[0], provenance: alternatives.flatMap((a) => a.provenance) };
+    const alternatives = fields.map(f => bindOperand(raw, f!, family));
+    const bound = { ...alternatives[0] };
     const sameTypes = alternatives.every((a) => JSON.stringify([...(a.types ?? [])].sort()) === JSON.stringify([...(bound.types ?? [])].sort()));
     const sameRole = alternatives.every((a) => a.role === bound.role);
     const sameAccess = alternatives.every((a) => a.access === bound.access);

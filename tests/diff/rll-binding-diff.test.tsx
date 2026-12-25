@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildInlineDiffModel, classifyInstructionChange } from '../../src/diff';
 import { boundRung } from '../bound-rung';
-import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
+import { InlineDiffRung } from '../../src/components/svg/InlineDiffRung';
 import type { RLLResolutionContext } from '../../src/rll';
 import type { NormalizedRung } from '../../src/types';
 
@@ -18,8 +18,8 @@ describe('source edits that change RLL argument mapping', () => {
     const model = buildInlineDiffModel({ oldRung: older, newRung: newer });
     expect(model.nodes[0]).toMatchObject({ kind: 'instruction', state: 'replaced' });
     const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-    expect(markup).toContain('data-inline-diff-segment="old"');
-    expect(markup).toContain('data-inline-diff-segment="new"');
+    expect(markup).toContain('data-mnemonic="JSR" data-state="removed"');
+    expect(markup).toContain('data-mnemonic="JSR" data-state="added"');
     expect(markup).toContain('Input Par 1');
     expect(markup.match(/>Return Par 1<\/text>/g)).toHaveLength(2);
     expect(markup).toContain('Return Par 2');
