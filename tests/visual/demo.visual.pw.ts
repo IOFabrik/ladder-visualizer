@@ -28,8 +28,8 @@ test('opens a preview folder and compares it with the previous one', async ({ pa
   await select(page, 'RSLogix5000Content/Programs/MainProgram/Routines/Test_DOW.xml');
   const rung = (number: number) => page.locator(`[data-inline-diff-rung="${number}"]`);
   await expect(rung(1)).toHaveAttribute('data-state', 'modified');
-  await expect(rung(1).locator('[data-inline-diff-segment="old"][data-state="removed"] .contact-xic')).toHaveCount(1);
-  await expect(rung(1).locator('[data-inline-diff-segment="new"][data-state="added"] .contact-xio')).toHaveCount(1);
+  await expect(rung(1).locator('[data-state="removed"] .contact-xic')).toHaveCount(1);
+  await expect(rung(1).locator('[data-state="added"] .contact-xio')).toHaveCount(1);
   for (const number of [0, 2, 3]) await expect(rung(number)).toHaveAttribute('data-state', 'unchanged');
 });
 

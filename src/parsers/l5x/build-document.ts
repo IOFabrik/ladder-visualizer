@@ -27,7 +27,7 @@ import type { DecodedXml } from './read-xml';
 import { attachSFCSources } from './l5x-sfc-source';
 import { collectDataWarnings, collectExtentWarnings, isIntegerList } from './data-warnings';
 import { collectNumericWarnings, fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
-import { finalizeController } from '../aoi-registration';
+import { bindControllerInstructions } from '../bind-instructions';
 import {
   checkParseExecution,
   withParseDeadline,
@@ -46,7 +46,8 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
 
   // Transform to normalized model
   try {
-    const { controller, context } = finalizeController(l5xToNormalized(xml));
+    const controller = l5xToNormalized(xml);
+    bindControllerInstructions(controller);
     const document = l5xToDocument(xml, controller, encodedData, sourceElements);
     attachSFCSources(document, decoded);
     const coverage = [
@@ -73,7 +74,6 @@ export function buildDocument(decoded: DecodedXml, options?: ParseOptions): Pars
     const completionError = checkParseExecution(options);
     if (completionError) return createFailureResult([completionError]);
     return createSuccessResult(document, {
-      context,
       status: partial ? 'partial' : 'complete',
       warnings: warnings.length ? warnings : undefined,
     });

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildFBDFlowModel, FBDDiagram } from '../../src/components/fbd/FBDDiagram';
 import { buildFBDSheetLayout } from '../../src/layout';
-import { DARK_THEME, DEFAULT_THEME, type NormalizedFBDBody } from '../../src/types';
+import { DEFAULT_THEME, type NormalizedFBDBody } from '../../src/types';
 import { withFunctionElement } from '../fixtures/fbdRenderElements';
 import { parseController } from '../parse-controller';
 
@@ -48,20 +48,6 @@ function flowModel(body: NormalizedFBDBody, sheetIndex = 0) {
   return buildFBDFlowModel(buildFBDSheetLayout(body.sheets[sheetIndex]), DEFAULT_THEME);
 }
 
-function relativeLuminance(hex: string): number {
-  const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
-  const [red, green, blue] = channels.map((channel) => (
-    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-  ));
-  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
-}
-
-function contrastRatio(foreground: string, background: string): number {
-  const lighter = Math.max(relativeLuminance(foreground), relativeLuminance(background));
-  const darker = Math.min(relativeLuminance(foreground), relativeLuminance(background));
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
 describe('FBDDiagram', () => {
   it('renders sheet topology through the real parser result with wires below elements', () => {
     const body = levelControlBody();
@@ -78,22 +64,22 @@ describe('FBDDiagram', () => {
     expect(markup).toContain('DEDT_01array');
     const rendered = document.createElement('div');
     rendered.innerHTML = markup;
-    expect(rendered.querySelector('.fbd-port-label')?.getAttribute('fill')).toBe('#666666');
+    expect(rendered.querySelector('.fbd-port-label')?.getAttribute('fill')).toBe('var(--ladder-address-color)');
     expect(rendered.querySelector('.fbd-binding-value')?.getAttribute('aria-label')).toBe('DEDT_01array');
-    expect(rendered.querySelector('.fbd-binding-value')?.getAttribute('fill')).toBe('#000000');
+    expect(rendered.querySelector('.fbd-binding-value')?.getAttribute('fill')).toBe('var(--ladder-box-text-color)');
     expect(rendered.querySelector('.fbd-instruction-title[aria-label="DEDT"]')?.getAttribute('aria-label')).toBe('DEDT');
     expect(rendered.querySelector('.fbd-instruction-subtitle[aria-label="DEDT_01"]')?.getAttribute('aria-label')).toBe('DEDT_01');
-    expect(markup).toContain('fill="color-mix(in srgb, #f0f0f0 50%, #ffffff)"');
+    expect(markup).toContain('fill="color-mix(in srgb, var(--ladder-rung-number-bg) 50%, var(--ladder-box-bg-color))"');
     expect(markup).toContain('data-connector-relationship-count="1"');
     expect(markup).toContain('class="react-flow');
   });
 
-  it('renders the second sheet and accepts the dark theme', () => {
+  it('renders the second sheet and accepts a theme color', () => {
     const body = levelControlBody();
     const markup = renderToStaticMarkup(createElement(FBDDiagram, {
       body,
       sheetIndex: 1,
-      theme: DARK_THEME,
+      theme: { bgPrimary: '#1e1e1e' },
       width: 900,
       height: 600,
     }));
@@ -102,7 +88,6 @@ describe('FBDDiagram', () => {
     expect(markup.match(/class="fbd-element fbd-element-block"/g)).toHaveLength(2);
     expect(model.edges.filter((edge) => edge.className === 'fbd-connection fbd-connection-wire')).toHaveLength(3);
     expect(markup).toContain('background:#1e1e1e');
-    expect(markup).toContain('class="react-flow dark"');
     expect(markup).toContain('width:900px');
     expect(markup).toContain('height:600px');
   });
@@ -337,16 +322,6 @@ describe('FBDDiagram', () => {
     expect(styles).toContain('.react-flow__controls-button:focus-visible');
     expect(styles).toContain('@media (prefers-reduced-motion: reduce)');
     expect(styles).toContain('animation-duration: 0.01ms !important');
-  });
-
-  it.each([
-    ['light', DEFAULT_THEME],
-    ['dark', DARK_THEME],
-  ])('keeps %s FBD text, diagnostics, and focus tokens contrast-safe', (_name, theme) => {
-    expect(contrastRatio(theme.boxTextColor, theme.bgPrimary)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(theme.addressColor, theme.bgPrimary)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(theme.contactNCColor, theme.bgPrimary)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(theme.powerRailColor, theme.bgPrimary)).toBeGreaterThanOrEqual(3);
   });
 
   it('renders both IRef and ORef implicit terminal directions', () => {

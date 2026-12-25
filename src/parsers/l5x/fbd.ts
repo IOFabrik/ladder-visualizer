@@ -1,3 +1,4 @@
+import { nameKey } from '../../names';
 import type {
   L5XAddOnInstruction, L5XFBDAOI, L5XFBDAttachment, L5XFBDBlock, L5XFBDConnector, L5XFBDContent, L5XFBDPositioned,
   L5XFBDReference, L5XFBDRoutineControl, L5XFBDTextBox, L5XFBDWire, L5XLocalTag, L5XSheet, L5XTag, L5XTagData,
@@ -19,12 +20,14 @@ interface FBDBlockOperandDefinition {
   data: L5XTagData[];
 }
 
+/** By `nameKey`. */
 type FBDBlockOperandScope = Map<string, FBDBlockOperandDefinition[]>;
 
 export interface FBDNormalizationContext {
   softwareRevision?: string;
   processorType?: string;
-  aoiDefinitions: Map<string, L5XAddOnInstruction>;
+  /** By `nameKey`. A name with several definitions has none. */
+  aoiDefinitions: ReadonlyMap<string, L5XAddOnInstruction | undefined>;
   blockOperandScopes: FBDBlockOperandScope[];
 }
 
@@ -33,9 +36,10 @@ function createFBDBlockOperandScope(
 ): FBDBlockOperandScope {
   const scope: FBDBlockOperandScope = new Map();
   for (const definition of definitions) {
-    const existing = scope.get(definition.name) ?? [];
+    const key = nameKey(definition.name);
+    const existing = scope.get(key) ?? [];
     existing.push(definition);
-    scope.set(definition.name, existing);
+    scope.set(key, existing);
   }
   return scope;
 }
@@ -391,7 +395,7 @@ function normalizeFBDBlock(
 
   let definition: FBDBlockOperandDefinition | undefined;
   for (const scope of context.blockOperandScopes) {
-    const candidates = scope.get(operand);
+    const candidates = scope.get(nameKey(operand));
     if (!candidates?.length) continue;
     if (candidates.length > 1) {
       appendFBDBlockDiagnostic(
@@ -578,7 +582,7 @@ function normalizeFBDAOI(
     ...(binding['@_Argument'] !== undefined ? { argument: binding['@_Argument'] } : {}),
   }));
   const name = node['@_Name'] ?? '';
-  const definition = context.aoiDefinitions.get(name);
+  const definition = context.aoiDefinitions.get(nameKey(name));
   if (!definition) {
     diagnostics.push({
       code: 'FBD_UNKNOWN_AOI',

@@ -15,7 +15,6 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
-  type ColorMode,
   type EdgeTypes,
   type NodeTypes,
 } from '@xyflow/react';
@@ -54,8 +53,6 @@ export interface FBDDiagramProps {
   className?: string;
   style?: CSSProperties;
   theme?: LadderDiagramTheme;
-  /** React Flow color mode. Inferred from the resolved background when omitted. */
-  colorMode?: ColorMode;
   /** Show the React Flow zoom and fit controls. */
   showControls?: boolean;
   /** Show a source-grid background. */
@@ -138,13 +135,6 @@ function boundedSheetIndex(sheetIndex: number | undefined, sheetCount: number): 
   if (sheetCount === 0) return 0;
   if (!Number.isInteger(sheetIndex)) return 0;
   return Math.max(0, Math.min(sheetIndex ?? 0, sheetCount - 1));
-}
-
-function inferredColorMode(background: string): 'light' | 'dark' {
-  const match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(background.trim());
-  if (!match) return 'light';
-  const [red, green, blue] = match.slice(1).map((channel) => Number.parseInt(channel, 16));
-  return red * 0.299 + green * 0.587 + blue * 0.114 < 128 ? 'dark' : 'light';
 }
 
 function normalizedElementId(element: NormalizedFBDElement): string | undefined {
@@ -271,7 +261,6 @@ export function FBDDiagram({
   className = '',
   style,
   theme: themeOverride,
-  colorMode,
   showControls = true,
   showBackground = true,
   showMiniMap = false,
@@ -503,7 +492,6 @@ export function FBDDiagram({
                   edges={model.edges}
                   nodeTypes={nodeTypes}
                   edgeTypes={edgeTypes}
-                  colorMode={colorMode ?? inferredColorMode(theme.bgPrimary)}
                   fitView
                   fitViewOptions={{ padding: 0.08, minZoom: 0.15, maxZoom: 1.5 }}
                   minZoom={0.1}
@@ -542,7 +530,7 @@ export function FBDDiagram({
                       pannable={interactive}
                       zoomable={interactive}
                       nodeColor={theme.rungNumberBg}
-                      maskColor={`${theme.bgPrimary}bb`}
+                      maskColor={`color-mix(in srgb, ${theme.bgPrimary} 73%, transparent)`}
                     />
                   )}
                 </ReactFlow>

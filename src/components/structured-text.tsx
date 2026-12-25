@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import type { STLine } from '../types';
-import { structuredTextDefaults } from '../styles/cssDefaults';
 
 // ============================================================================
 // ST SYNTAX HIGHLIGHTING PATTERNS
@@ -219,14 +218,14 @@ function highlightLine(line: string, initialBlockEnd?: '*)' | '*/'): Highlighted
 
 // Syntax highlighting CSS classes using CSS variables
 const syntaxStyles: Record<string, CSSProperties> = {
-  'st-keyword': { color: `var(--st-keyword-color, ${structuredTextDefaults.keywordColor})`, fontWeight: 'bold' },
-  'st-type': { color: `var(--st-type-color, ${structuredTextDefaults.typeColor})` },
-  'st-function': { color: `var(--st-function-color, ${structuredTextDefaults.functionColor})` },
-  'st-string': { color: `var(--st-string-color, ${structuredTextDefaults.stringColor})` },
-  'st-number': { color: `var(--st-number-color, ${structuredTextDefaults.numberColor})` },
-  'st-comment': { color: `var(--st-comment-color, ${structuredTextDefaults.commentColor})`, fontStyle: 'italic' },
-  'st-operator': { color: `var(--st-operator-color, ${structuredTextDefaults.operatorColor})` },
-  'st-identifier': { color: `var(--st-identifier-color, ${structuredTextDefaults.identifierColor})` },
+  'st-keyword': { color: 'var(--st-keyword-color)', fontWeight: 'bold' },
+  'st-type': { color: 'var(--st-type-color)' },
+  'st-function': { color: 'var(--st-function-color)' },
+  'st-string': { color: 'var(--st-string-color)' },
+  'st-number': { color: 'var(--st-number-color)' },
+  'st-comment': { color: 'var(--st-comment-color)', fontStyle: 'italic' },
+  'st-operator': { color: 'var(--st-operator-color)' },
+  'st-identifier': { color: 'var(--st-identifier-color)' },
 };
 
 /** Preserve captured order and finish each revision's lexical state before comparison. */

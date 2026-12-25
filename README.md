@@ -36,7 +36,7 @@ another export with **Compare with file**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/rll-bindings-dark.png">
-  <img alt="Ladder rungs with a motor contact and coil, a changed subroutine argument, and generic blocks for missing instruction metadata" src="docs/assets/rll-bindings-light.png">
+  <img alt="Ladder rungs with a motor contact and coil, a changed subroutine argument, and a generic block for an instruction without metadata" src="docs/assets/rll-bindings-light.png">
 </picture>
 
 </details>
@@ -86,7 +86,6 @@ export function LadderPreview({ source }: { source: string }) {
 			{result.status === 'partial' && <p>Some export content could not be interpreted.</p>}
 			<VirtualizedLadderDiagram
 				routine={routine}
-				instructionContext={result.context}
 				style={{ height: 480 }}
 			/>
 		</section>
@@ -94,9 +93,9 @@ export function LadderPreview({ source }: { source: string }) {
 }
 ```
 
-Keep each result's `context` with its routines. It supplies the controller's
-instruction definitions, including its Add-On Instructions (AOIs). When the
-library cannot identify an operand, it keeps the original value and displays
+The parser already attached the controller's instruction definitions, including
+its Add-On Instructions (AOIs), to each routine. When the library cannot identify
+an operand, it keeps the original value and displays
 a positional label. See [RLL instruction binding](docs/rll-instruction-binding.md).
 
 `result.data` also has the [original XML attributes and the declared export
@@ -124,10 +123,12 @@ single component has the same form.
   [exported attributes](docs/configuration-attributes.md) with
   `SourceAttributeInspector` or `ConfigurationTable`.
 
-Give virtualized tables a container with a bounded height. For dark mode,
-apply `ladder-visualizer-dark` to a parent element. You can also pass a partial
-`LadderDiagramTheme` to `VirtualizedLadderDiagram`.
-To customize individual colors, override the [CSS variables](src/styles/variables.css).
+Give virtualized tables a container with a bounded height.
+
+`src/styles/variables.css` defines every color. For dark mode, apply
+`ladder-visualizer-dark` to a parent element. To change a color, set its
+[CSS variable](src/styles/variables.css) in your own CSS. To change it in one
+diagram only, pass a partial `LadderDiagramTheme` as the `theme` property.
 
 ## Compare revisions
 
