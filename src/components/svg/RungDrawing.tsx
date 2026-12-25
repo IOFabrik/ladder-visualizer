@@ -21,10 +21,10 @@ function Wire({ from, to, color }: { from: number; to: number; color: string }) 
   return to > from ? <line x1={from} y1="0" x2={to} y2="0" stroke={color} className="wire" /> : null;
 }
 
-/** Everything below is drawn around a wire at y = 0. */
+/** Everything below is drawn around a wire at y = 0. The tint leaves the branch lines at its sides uncovered. */
 function Tint({ width, above, below, color }: { width: number; above: number; below: number; color?: string }) {
   return color
-    ? <rect y={-above} width={width} height={above + below} rx={4} fill={color} className="change-tint" /> : null;
+    ? <rect x={0.5} y={-above} width={width - 1} height={above + below} rx={4} fill={color} className="change-tint" /> : null;
 }
 
 function Label({ layout, x, color, theme }: { layout: InstructionLayout; x: number; color: string; theme: Theme }) {
