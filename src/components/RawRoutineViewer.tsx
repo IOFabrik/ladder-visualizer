@@ -1,6 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { NormalizedRoutine } from '../types/normalized';
-import { structuredTextDefaults, uiDefaults } from '../styles/cssDefaults';
 
 export interface RawRoutineViewerProps {
   routine: NormalizedRoutine;
@@ -23,7 +22,7 @@ export function RawRoutineViewer({
     text.split(/\r\n|\r|\n/).map((_, index) => index + 1).join('\n'), [text]);
   const codeStyle: CSSProperties = {
     margin: 0,
-    fontFamily: `var(--lv-font-mono, ${uiDefaults.fontMono})`,
+    fontFamily: 'var(--lv-font-mono)',
     fontSize,
     lineHeight: '1.6',
     whiteSpace: 'pre',
@@ -33,8 +32,8 @@ export function RawRoutineViewer({
   return (
     <div className={className} style={{
       height: '100%', minHeight: 0, minWidth: 0, overflow: 'auto',
-      backgroundColor: `var(--st-bg, ${structuredTextDefaults.bg})`,
-      color: `var(--st-text, ${structuredTextDefaults.text})`,
+      backgroundColor: 'var(--st-bg)',
+      color: 'var(--st-text)',
       ...style,
     }} role="region" aria-label={`${routine.name} XML source`} tabIndex={0}>
       {text === undefined ? (
@@ -44,8 +43,8 @@ export function RawRoutineViewer({
           {showLineNumbers && (
             <pre aria-hidden="true" style={{
               ...codeStyle, padding: '0 12px', textAlign: 'right', userSelect: 'none',
-              color: `var(--st-line-number-color, ${structuredTextDefaults.lineNumberColor})`,
-              borderRight: `1px solid var(--st-line-number-border, ${structuredTextDefaults.lineNumberBorder})`,
+              color: 'var(--st-line-number-color)',
+              borderRight: '1px solid var(--st-line-number-border)',
             }}>{lineNumbers}</pre>
           )}
           <pre style={{ ...codeStyle, padding: '0 16px' }}><code style={{ font: 'inherit' }}>{text}</code></pre>

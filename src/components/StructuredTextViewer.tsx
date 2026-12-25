@@ -1,6 +1,5 @@
 import { useMemo, CSSProperties } from 'react';
 import type { NormalizedRoutine } from '../types/normalized';
-import { structuredTextDefaults, uiDefaults } from '../styles/cssDefaults';
 import { highlightStructuredText, StructuredTextTokens } from './structured-text';
 
 // ============================================================================
@@ -51,8 +50,8 @@ const styles: Record<string, CSSProperties> = {
     height: '100%',
     width: '100%',
     overflow: 'hidden',
-    backgroundColor: `var(--st-bg, ${structuredTextDefaults.bg})`,
-    fontFamily: `var(--lv-font-mono, ${uiDefaults.fontMono})`,
+    backgroundColor: 'var(--st-bg)',
+    fontFamily: 'var(--lv-font-mono)',
   },
   scrollContainer: {
     flex: 1,
@@ -74,8 +73,8 @@ const styles: Record<string, CSSProperties> = {
     paddingRight: '16px',
     paddingLeft: '8px',
     userSelect: 'none',
-    color: `var(--st-line-number-color, ${structuredTextDefaults.lineNumberColor})`,
-    borderRight: `1px solid var(--st-line-number-border, ${structuredTextDefaults.lineNumberBorder})`,
+    color: 'var(--st-line-number-color)',
+    borderRight: '1px solid var(--st-line-number-border)',
     width: '1%',
     whiteSpace: 'nowrap',
   },
@@ -83,14 +82,14 @@ const styles: Record<string, CSSProperties> = {
     display: 'table-cell',
     paddingLeft: '16px',
     whiteSpace: 'pre',
-    color: `var(--st-text, ${structuredTextDefaults.text})`,
+    color: 'var(--st-text)',
   },
   emptyState: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     height: '100%',
-    color: `var(--st-empty-state-color, ${structuredTextDefaults.emptyStateColor})`,
+    color: 'var(--st-empty-state-color)',
     fontSize: '14px',
   },
 };
