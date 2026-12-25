@@ -4,7 +4,7 @@ import { collectPropertyNumericWarnings } from '../l5x/l5x-property-warnings';
 import { ensureArray, type L5XAddOnInstruction, type L5XContent, type L5XModule, type L5XProgram, type L5XTask } from '../l5x/l5x-types';
 import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewIndex, ExplodedPreviewPropertyEntry, ExplodedPreviewPropertyKind, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
+import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { classifyPath } from './v2/layout';
 import { projectSelectedHeader } from './selected-header';
@@ -141,9 +141,8 @@ export async function loadExplodedPreviewProperties(
   }
   const operation = createPreviewOperation(options);
   try {
-    operation.checkFileCount(source.entries.length);
-    const inventory = indexPreviewEntries(source.entries, operation);
-    const file = inventory.entries.find(file => file.path === sourcePath);
+    const { files } = previewInventory(source.entries, operation);
+    const file = files.get(sourcePath);
     if (!file || !source.readXmlProperties) throw new Error('Property projection unavailable');
     const bytes = await operation.wait(() => source.readXmlProperties!(file.supplierPath, entry.kind, maxPropertyBytes), sourcePath);
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxPropertyBytes) throw new Error('Invalid property projection length');
@@ -170,7 +169,7 @@ export async function loadExplodedPreviewProperties(
     if (entry.kind === 'program' || entry.kind === 'task') for (const warning of collectPropertyNumericWarnings(entry.kind, node, sourcePath)) {
       diagnostics.push({ code: warning.code ?? 'PARTIAL_PREVIEW_PROPERTIES', path: sourcePath, message: warning.message });
     }
-    const context = entry.kind === 'program' || entry.kind === 'task' ? assignmentContext(index, inventory.entries.map(entry => entry.path)) : undefined;
+    const context = entry.kind === 'program' || entry.kind === 'task' ? assignmentContext(index, [...files.keys()]) : undefined;
     if (context) assignmentDiagnostics(entry, context, diagnostics);
     operation.check(sourcePath);
     return { ...result, model, sourceElements: parsed.data.sourceElements, sourceElementPath, sourceIndexComplete: false, ...(context ? { assignmentContext: context } : {}) };

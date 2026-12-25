@@ -1,11 +1,11 @@
-import { createPredefinedDataTypes } from '../../data-types/predefined';
+import { createPredefinedDataType } from '../../data-types/predefined';
 import type { AOILocalTag, AOIParameter, NormalizedDataType, NormalizedProgramLocalTag, NormalizedProgramParameter, NormalizedTag, PlcSourceElement } from '../../types';
 import { createAOIDataType, normalizeAOILocalTag, normalizeAOIParameter, normalizeDataType, normalizeProgramLocalTags, normalizeProgramParameters, normalizeTag } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, type L5XTag, type L5XTagData } from '../l5x/l5x-types';
 import { readConfigurationData } from '../l5x/l5x-configuration';
 import { readXml, type XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
+import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { projectSelectedHeader } from './selected-header';
 import { completeAOIParameters } from './selected-owner-scope';
@@ -157,11 +157,9 @@ export async function loadExplodedPreviewDeclaration(
   const operation = createPreviewOperation(options);
   let selectedSource: Pick<ExplodedPreviewDeclarationResult, 'sourceElements' | 'sourceElementPath' | 'sourceIndexComplete'> | undefined;
   try {
-    operation.checkFileCount(source.entries.length);
-    const inventory = indexPreviewEntries(source.entries, operation);
-    const entries = inventory.entries.filter(entry => entry.path === sourcePath);
-    if (entries.length !== 1 || !Number.isSafeInteger(entries[0].sizeBytes) || entries[0].sizeBytes < 0) throw new Error('Missing or ambiguous captured file');
-    const entry = entries[0];
+    const { files } = previewInventory(source.entries, operation);
+    const entry = files.get(sourcePath);
+    if (!entry || !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) throw new Error('Missing or ambiguous captured file');
     let bytes: Uint8Array;
     if (declaration.inline) {
       if (!ownerName || declaration.kind === 'dataType' || !source.readXmlDeclaration) throw new Error('Selected declaration projection unavailable');
@@ -223,14 +221,13 @@ export async function loadExplodedPreviewDeclaration(
     const moduleDefinitions = new Set<string>();
     const unresolvedModuleTypes = new Map<string, string>();
     let moduleCatalog: readonly NormalizedDataType[] = [];
-    const readModuleTypes = createModuleTypeReader(source, new Map(inventory.entries.map(entry => [entry.path,entry])), operation, diagnostics, index.declarations);
+    const readModuleTypes = createModuleTypeReader(source, files, operation, diagnostics, index.declarations);
     const moduleDefinition = (name:string) => {
       const matches = moduleCatalog.filter(type => type.name.toUpperCase() === name.toUpperCase());
       return matches.length === 1 && matches[0].resolution !== 'Conflict' && matches[0].resolution !== 'Unresolved' ? matches[0] : undefined;
     };
     const pending = [model.kind === 'dataType' ? model.value.name : model.value.dataType];
     const visited = new Set<string>();
-    let predefined: NormalizedDataType[] | undefined;
     while (pending.length) {
       operation.check(sourcePath);
       const name = pending.shift();
@@ -242,9 +239,8 @@ export async function loadExplodedPreviewDeclaration(
         if (model.kind === 'dataType' && model.value.name.toUpperCase() === name.toUpperCase()) definition = model.value;
         else if (candidates.length === 1) {
           const candidate = candidates[0];
-          const entries = inventory.entries.filter(entry => entry.path === candidate.sourcePath);
-          if (entries.length !== 1 || !Number.isSafeInteger(entries[0].sizeBytes) || entries[0].sizeBytes < 0 || entries[0].sizeBytes > maxDeclarationBytes) throw new Error('Unavailable datatype definition');
-          const file = entries[0];
+          const file = files.get(candidate.sourcePath);
+          if (!file || !Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0 || file.sizeBytes > maxDeclarationBytes) throw new Error('Unavailable datatype definition');
           operation.chargeBytes(file.sizeBytes, candidate.sourcePath);
           const bytes = await operation.wait(() => source.readBytes(file.supplierPath, { offset: 0, length: file.sizeBytes }), candidate.sourcePath);
           if (!(bytes instanceof Uint8Array) || bytes.length !== file.sizeBytes) throw new Error('Invalid datatype definition length');
@@ -300,7 +296,7 @@ export async function loadExplodedPreviewDeclaration(
               if (definition) moduleDefinitions.add(name.toUpperCase());
             } else definition = name.toUpperCase() === 'BIT'
               ? { name:'BIT', class:'BuiltIn', category:'Predefined', resolution:'Atomic', members:[] }
-              : (predefined ??= createPredefinedDataTypes()).find(type => type.name.toUpperCase() === name.toUpperCase());
+              : createPredefinedDataType(name);
             if (!definition) unresolvedModuleTypes.set(name.toUpperCase(), name);
           }
         }

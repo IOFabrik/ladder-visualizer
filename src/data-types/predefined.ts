@@ -7,31 +7,34 @@ function reportProvenance(sources: ReportSource[]): string[] {
   return sources.map(([file, pages, sha256]) => `${file} (${pages} pages; SHA-256 ${sha256})`);
 }
 
-/** Fresh definitions: callers and parsed controllers never share mutable members. */
-export function createPredefinedDataTypes(): NormalizedDataType[] {
-  return [
-    ...definitions.map(({ name, category, sizeInBytes, sources, members }): NormalizedDataType => ({
-      name,
-      class: 'BuiltIn',
-      category,
-      family: category === 'String' ? 'StringFamily' : 'NoFamily',
-      resolution: 'Predefined',
-      sizeInBytes,
-      provenance: [reference, ...reportProvenance(sources)],
-      members: members.map(([name, dataType, dimensions, radix, externalAccess, page]) => ({
-        name, dataType, dimensions: [...dimensions], dimension: dimensions[0] ?? 0,
-        radix, externalAccess,
-        provenance: sources.map(([file]) => `${file}#page=${page}`),
-      })),
+/** Each call returns a fresh definition: callers and parsed controllers never share mutable members. */
+const create = new Map<string, () => NormalizedDataType>([
+  ...definitions.map(({ name, category, sizeInBytes, sources, members }) => [name.toUpperCase(), (): NormalizedDataType => ({
+    name,
+    class: 'BuiltIn',
+    category,
+    family: category === 'String' ? 'StringFamily' : 'NoFamily',
+    resolution: 'Predefined',
+    sizeInBytes,
+    provenance: [reference, ...reportProvenance(sources)],
+    members: members.map(([name, dataType, dimensions, radix, externalAccess, page]) => ({
+      name, dataType, dimensions: [...dimensions], dimension: dimensions[0] ?? 0,
+      radix, externalAccess,
+      provenance: sources.map(([file]) => `${file}#page=${page}`),
     })),
-    ...[...atomicNames, 'MODULE'].map((name): NormalizedDataType => ({
-      name, class: 'BuiltIn', category: 'Predefined', resolution: 'Atomic', members: [],
-      provenance: [reference, ...(name === 'MODULE'
-        ? ['User confirmed memberless on 2026-10-27']
-        : reportProvenance(atomicSources))],
-    })),
-  ].sort((a, b) => a.name.localeCompare(b.name));
-}
+  })] as const),
+  ...[...atomicNames, 'MODULE'].map(name => [name.toUpperCase(), (): NormalizedDataType => ({
+    name, class: 'BuiltIn', category: 'Predefined', resolution: 'Atomic', members: [],
+    provenance: [reference, ...(name === 'MODULE'
+      ? ['User confirmed memberless on 2026-10-27']
+      : reportProvenance(atomicSources))],
+  })] as const),
+]);
+
+export const createPredefinedDataType = (name: string) => create.get(name.toUpperCase())?.();
+
+export const createPredefinedDataTypes = () => [...create.values()].map(definition => definition())
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 /**
  * Add the common reference catalog without changing the source declarations.

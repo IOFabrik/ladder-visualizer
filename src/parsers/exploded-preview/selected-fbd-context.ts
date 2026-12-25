@@ -1,7 +1,7 @@
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XAddOnInstruction, type L5XParameter, type L5XRoutine, type L5XTagData } from '../l5x/l5x-types';
 import { readXml, type XmlNode } from '../l5x/read-xml';
-import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
+import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { PreviewOperationError, type PreviewOperation } from './operation';
 import { calledPreviewAOIs, completeAOIParameters, hasUnavailableOwnerDeclarations } from './selected-owner-scope';
@@ -13,7 +13,7 @@ const object = (value: unknown): value is XmlNode => typeof value === 'object' &
 /** Build just the context used by blocks and AOIs in one selected FBD body. */
 export async function selectedFBDContext(
   source: VerifiedExplodedPreviewSource, index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: L5XRoutine,
-  inventory: ReadonlyMap<string, PreviewSourceEntry & { supplierPath: string }>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
+  inventory: ReadonlyMap<string, PreviewFile>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
 ): Promise<FBDContext> {
   const sheets = ensureArray(ensureArray(routine.FBDContent)[0]?.Sheet);
   const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name']))

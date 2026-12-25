@@ -40,10 +40,29 @@ export function canonicalPreviewPath(path: string): string | undefined {
   return canonical;
 }
 
+export interface PreviewFile extends PreviewSourceEntry {
+  /** The spelling that the source knows. `path` is canonical. */
+  readonly supplierPath: string;
+}
+export interface PreviewInventory {
+  /** The files without a diagnostic, in path order. */
+  readonly files: ReadonlyMap<string, PreviewFile>;
+  readonly diagnostics: readonly PreviewDiagnostic[];
+}
+
+const inventories = new WeakMap<readonly PreviewSourceEntry[], PreviewInventory>();
+/** Check the file list of a revision once. Every later read of that revision uses the same result. */
+export function previewInventory(entries: readonly PreviewSourceEntry[], operation: PreviewOperation): PreviewInventory {
+  operation.checkFileCount(entries.length);
+  let inventory = inventories.get(entries);
+  if (!inventory) inventories.set(entries, inventory = checkEntries(entries, operation));
+  return inventory;
+}
+
 const comparePaths = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
 /** Check and order the supplied paths. This never performs I/O. */
-export function indexPreviewEntries(sourceEntries: readonly PreviewSourceEntry[], operation: PreviewOperation) {
+function checkEntries(sourceEntries: readonly PreviewSourceEntry[], operation: PreviewOperation): PreviewInventory {
   const diagnostics: PreviewDiagnostic[] = [];
   const candidates: Array<{ path: string; supplierPath: string; sizeBytes: number; key: string }> = [];
   const byCase = new Map<string, typeof candidates>();
@@ -96,6 +115,7 @@ export function indexPreviewEntries(sourceEntries: readonly PreviewSourceEntry[]
       message: 'A preview file path conflicts with another entry beneath that path.' });
   }
 
-  return { entries: candidates.filter(entry => !rejected.has(entry.key))
-    .sort((left, right) => comparePaths(left.path, right.path)), diagnostics };
+  return { files: new Map(candidates.filter(entry => !rejected.has(entry.key))
+    .sort((left, right) => comparePaths(left.path, right.path))
+    .map(({ path, supplierPath, sizeBytes }) => [path, { path, supplierPath, sizeBytes }])), diagnostics };
 }

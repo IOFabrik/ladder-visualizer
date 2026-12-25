@@ -2,14 +2,14 @@ import type { NormalizedDataType } from '../../types';
 import { createModuleDataTypeCatalog } from '../l5x/l5x-to-normalized';
 import type { L5XModule } from '../l5x/l5x-types';
 import type { ExplodedPreviewDeclaration, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
+import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import { PreviewOperationError, type PreviewOperation } from './operation';
 import { readModuleSchema } from './module-schema';
 import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
 
 /** One selected operation shares bounded schema reads across all required module type providers. */
 export function createModuleTypeReader(
-  source: VerifiedExplodedPreviewSource, inventory: ReadonlyMap<string, PreviewSourceEntry & {supplierPath:string}>,
+  source: VerifiedExplodedPreviewSource, inventory: ReadonlyMap<string, PreviewFile>,
   operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
   indexedDeclarations: readonly ExplodedPreviewDeclaration[],
 ): (declarations: readonly ExplodedPreviewDeclaration[]) => Promise<readonly NormalizedDataType[]> {

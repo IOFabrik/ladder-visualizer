@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as api from '../../src/diff';
 import type { VerifiedExplodedPreviewSource } from '../../src/parsers/exploded-preview/index-exploded-preview';
+import { PreviewOperation } from '../../src/parsers/exploded-preview/operation';
 
 // Comparison orchestration reuses existing XML normalization. These controlled
 // split-preview fixtures exercise its public contract, not new L5X syntax.
@@ -66,6 +67,22 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('does work in proportion to the number of added files', async () => {
+    const work = async (count: number) => {
+      const tags = Object.fromEntries(Array.from({ length: count }, (_, index) =>
+        [`${root}/Tags/Tag_${index}.xml`, `<Tag Name="Tag_${index}" DataType="DINT"/>`]));
+      // Each check of a file path, element or loaded item passes through this method.
+      const check = vi.spyOn(PreviewOperation.prototype, 'check');
+      try {
+        const review = await prepare(present(source().input), present(source(tags).input), Object.keys(tags).map(path => file(path, 'added')));
+        expect(review.subjects.map(subject => subject.state)).toEqual(Array.from({ length: count }, () => 'changed'));
+        review.dispose();
+        return check.mock.calls.length;
+      } finally { check.mockRestore(); }
+    };
+    expect(await work(200) / await work(50)).toBeLessThan(6);
+  });
+
   it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
     const path = `${root}/${root}.xml`;
     const original = source().files[path];
@@ -192,7 +209,8 @@ describe('bounded immutable preview comparison', () => {
     expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'PROTECTED_PREVIEW_CONTENT', path: aoiPath }));
     const detail = await review.resolve(review.subjects[0].id);
     expect(detail.entries.flatMap(entry => entry.changes)).toEqual([]);
-    expect(detail.entries[0].current?.item).toMatchObject({ kind: 'protected', name: 'A', path: aoiPath });
+    expect(detail.entries[0].current?.item).toMatchObject({ kind: 'protected', name: 'A', path: aoiPath,
+      selection: { type: 'protected', attributes: { EncodedType: 'AddOnInstructionDefinition', Name: 'A', EncryptionConfig: '9' } } });
   });
 
   it('distinguishes unavailable history from proven absence', async () => {
@@ -691,20 +709,20 @@ describe('bounded immutable preview comparison', () => {
     }
   });
 
-  it.each(['source comparison', 'protected header'] as const)('cancels capture preparation blocked in %s without waiting for its supplier', async phase => {
+  it.each(['source comparison', 'protected owner'] as const)('cancels capture preparation blocked in %s without waiting for its supplier', async phase => {
     const old = source({ [aoiPath]: '<EncodedData EncodedType="AddOnInstructionDefinition" Name="A">old</EncodedData>' });
     const current = source({ [aoiPath]: old.files[aoiPath].replace('>old<', '>new<'), [timerPath]: timer(200) });
     let started!: () => void, release!: (bytes: Uint8Array) => void;
     const entered = new Promise<void>(resolve => { started = resolve; });
     const stalled = new Promise<Uint8Array>(resolve => { release = resolve; });
-    const read = old.input.readBytes, readHeader = old.input.readXmlHeader!;
+    const read = old.input.readBytes, readMetadata = old.input.readXmlMetadata!;
     if (phase === 'source comparison') old.input.readBytes = async (path, range) => {
       if (path === timerPath) { started(); return stalled; }
       return read(path, range);
     };
-    else old.input.readXmlHeader = async (path, limit) => {
+    else old.input.readXmlMetadata = async (path, ...request) => {
       if (path === aoiPath) { started(); return stalled; }
-      return readHeader(path, limit);
+      return readMetadata(path, ...request);
     };
     const controller = new AbortController();
     const outcome = api.prepareBoundedPreviewComparison({ identity: 'cancelled-capture', previous: present(old.input),
