@@ -12,7 +12,7 @@ const owner = { kind: 'program' as const, name: 'P' };
 const labelAttribute = (label: string | undefined) => label === undefined ? '' : ` OnlineEditType="${label}"`;
 const rll = (label: string | undefined, texts: string[]) => `<RLLContent${labelAttribute(label)}>${texts.map((text, i) => `<Rung Number="${i}" Type="N"><Text><![CDATA[${text}]]></Text></Rung>`).join('')}</RLLContent>`;
 const st = (label: string | undefined, texts: string[]) => `<STContent${labelAttribute(label)}>${texts.map((text, i) => `<Line Number="${i}"><![CDATA[${text}]]></Line>`).join('')}</STContent>`;
-const fbd = (pins = 'Command Running') => `<FBDContent SheetSize="A4" SheetOrientation="Landscape"><Sheet Number="1"><AddOnInstruction Name="Valve" ID="1" X="80" Y="40" Operand="Valve01" VisiblePins="${pins}"/></Sheet></FBDContent>`;
+const fbd = (pins = 'Command Running', label?: string) => `<FBDContent SheetSize="A4" SheetOrientation="Landscape"${labelAttribute(label)}><Sheet Number="1"><AddOnInstruction Name="Valve" ID="1" X="80" Y="40" Operand="Valve01" VisiblePins="${pins}"/></Sheet></FBDContent>`;
 const definitions = (usage: string) => `<AddOnInstructionDefinitions><AddOnInstructionDefinition Name="Valve"><Parameters><Parameter Name="Command" DataType="BOOL" Usage="${usage}" Visible="true"/><Parameter Name="Running" DataType="BOOL" Usage="Output" Visible="true"/></Parameters></AddOnInstructionDefinition></AddOnInstructionDefinitions>`;
 
 /** Controlled inline XML establishes behavior, not vendor-export provenance. */
@@ -44,11 +44,22 @@ describe('routine comparison from physical edit bodies', () => {
     expect(compare(previous, previous)).toMatchObject({ available: true, diff: undefined });
   });
 
-  it.each(['RLL', 'ST'])('compares each %s edit label even when their changes cancel in the aggregate', type => {
-    const body = type === 'RLL' ? rll : st, a = type === 'RLL' ? 'XIC(A)OTE(B);' : 'B := A;', b = type === 'RLL' ? 'XIO(A)OTE(B);' : 'B := NOT A;';
-    const previous = parsed(type, body('Current', [a]) + body('PendingEdits', [b]));
-    const current = parsed(type, body('PendingEdits', [a]) + body('Current', [b]));
-    expect(diffRoutines([previous.resource.data], [current.resource.data], [], owner)).toEqual([]);
+  it('compares a routine that has more rungs than one function call can take', () => {
+    const current = parsed('RLL', `<RLLContent>${'<Rung Number="0" Type="N"/>'.repeat(130_000)}</RLLContent>`);
+    const result = compare(undefined, current);
+    expect(result).toMatchObject({ available: true, diff: { kind: 'added' } });
+  }, 30_000);
+
+  it.each([
+    { type: 'RLL', body: rll, a: 'XIC(A)OTE(B);', b: 'XIO(A)OTE(B);' },
+    { type: 'ST', body: st, a: 'B := A;', b: 'B := NOT A;' },
+    { type: 'FBD', body: (label: string, [pins]: string[]) => fbd(pins, label), a: 'Command', b: 'Running' },
+  ])('compares each $type body with the body of the same edit type, also when the bodies swap', ({ type, body, a, b }) => {
+    const previous = parsed(type, body('Current', [a]) + body('PendingEdits', [b]), undefined, definitions('Input'));
+    const current = parsed(type, body('PendingEdits', [a]) + body('Current', [b]), undefined, definitions('Input'));
+    const [model] = diffRoutines([previous.resource.data], [current.resource.data], [], owner);
+    expect(model.editComparisons?.map(edit => [edit.onlineEditType, edit.state])).toEqual([['Current', 'changed'], ['PendingEdits', 'changed']]);
+    expect(diffRoutines([previous.resource.data], [previous.resource.data], [], owner)).toEqual([]);
     const result = compare(previous, current);
     expect(result.available).toBe(true);
     expect(result.diff).toMatchObject({ kind: 'modified', name: 'Logic' });
@@ -60,8 +71,7 @@ describe('routine comparison from physical edit bodies', () => {
     for (const edit of result.diff!.editComparisons!) {
       expect(edit.state).toBe('changed');
       expect(edit.diff?.kind).toBe('modified');
-      const oldBody = type === 'RLL' ? edit.previous!.rungs : edit.previous!.stContent;
-      const newBody = type === 'RLL' ? edit.current!.rungs : edit.current!.stContent;
+      const [oldBody, newBody] = [edit.previous!, edit.current!].map(side => type === 'RLL' ? side.rungs : side.stContent ?? side.fbd?.sheets);
       expect(oldBody).toHaveLength(1);
       expect(newBody).toHaveLength(1);
       expect(oldBody?.[0]).not.toEqual(newBody?.[0]);
@@ -136,6 +146,7 @@ describe('routine comparison from physical edit bodies', () => {
     expect(result.editComparisons).toHaveLength(4);
     expect(result.editComparisons?.every(edit => edit.state === 'unavailable' && !(edit.previous && edit.current))).toBe(true);
     expect(compare(previous, previous)).toMatchObject({ available: false, diff: undefined });
+    expect(diffRoutines([previous.resource.data], [current.resource.data], [], owner)).toMatchObject([{ kind: 'modified', bodyComparison: 'unavailable' }]);
   });
 
   it.each(['RLL', 'ST'])('exposes all unchanged %s body pairs and their exact source paths without inventing a typed change', type => {
@@ -164,14 +175,13 @@ describe('routine comparison from physical edit bodies', () => {
     expect(compare(previous, previous).diff).toBeUndefined();
   });
 
-  it.each(['missing source headers', 'missing rung resource', 'missing ST mapping', 'duplicate ST mapping'])('rejects incomplete partition evidence: %s', mode => {
-    const type = mode.includes('ST') ? 'ST' : 'RLL', body = type === 'ST' ? st : rll;
-    const previous = parsed(type, body('Current', [type === 'ST' ? 'A := 1;' : 'NOP();']));
-    const current = parsed(type, body('Current', [type === 'ST' ? 'A := 2;' : 'XIC(A)OTE(B);']));
+  it.each(['missing source headers', 'a source body that the routine does not hold', 'another edit type in the source'])('rejects source evidence that does not agree with the routine: %s', mode => {
+    const previous = parsed('RLL', rll('Current', ['NOP();']));
+    const current = parsed('RLL', rll('Current', ['XIC(A)OTE(B);']));
+    const header = current.document.sourceElements!.find(item => item.name === 'RLLContent')!;
     if (mode === 'missing source headers') delete current.document.sourceElements;
-    if (mode === 'missing rung resource') current.document.resources = current.document.resources.filter(item => item.kind !== 'rung');
-    if (mode === 'missing ST mapping') current.document.mappings = current.document.mappings.filter(item => item.field !== 'stContent.0.text');
-    if (mode === 'duplicate ST mapping') current.document.mappings.push({ ...current.document.mappings.find(item => item.field === 'stContent.0.text')! });
+    if (mode.startsWith('a source body')) current.document.sourceElements!.push({ ...header, sourcePath: header.sourcePath.replace('[1]', '[2]') });
+    if (mode.startsWith('another')) header.attributes.OnlineEditType = 'PendingEdits';
     const result = compare(previous, current);
     expect(result.available).toBe(false);
     expect(result.reason).toEqual(expect.any(String));
@@ -204,7 +214,7 @@ describe('routine comparison from physical edit bodies', () => {
     expect(compare(current, previous).diff?.fbdDiff?.hasChanges).toBe(true);
   });
 
-  it.each(['multiple bodies', 'explicit edit label', 'missing fragment'])('does not compare unsupported legacy/custom FBD evidence: %s', mode => {
+  it.each(['multiple bodies', 'explicit edit label', 'missing fragment'])('does not compare an FBD body without its own source evidence: %s', mode => {
     const previous = parsed('FBD', fbd(), undefined, definitions('Input'));
     const current = parsed('FBD', fbd(), undefined, definitions('Output'));
     const header = current.document.sourceElements!.find(item => item.parentPath === current.resource.sourcePath && item.name === 'FBDContent')!;

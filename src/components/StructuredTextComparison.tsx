@@ -1,4 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
+import { logicKey } from '../names';
 import type { STLine } from '../types';
 import { alignSequence, exactSequenceAnchors, type SequencePair } from '../diff/sequence-alignment';
 import { highlightStructuredText, StructuredTextTokens } from './structured-text';
@@ -13,21 +14,26 @@ export interface StructuredTextComparisonProps {
   fontSize?: number;
 }
 
-function alignLines(previous: readonly STLine[], current: readonly STLine[]): SequencePair[] {
-  const oldKeys = previous.map(line => line.text), newKeys = current.map(line => line.text);
+/** Lines that differ only in the case of names have the same key. A comment can span lines, so the text is read as a whole. */
+function lineKeys(lines: readonly STLine[] = []): string[] {
+  const keys = logicKey(lines.map(line => line.text).join('\n')).split('\n');
+  return keys.length === lines.length ? keys : lines.map(line => logicKey(line.text));
+}
+
+function alignLines(oldKeys: readonly string[], newKeys: readonly string[]): SequencePair[] {
   const newKeySet = new Set(newKeys);
   const sharedLines = oldKeys.some(key => newKeySet.has(key));
   const anchors = sharedLines ? exactSequenceAnchors(oldKeys, newKeys) : [];
   const result: SequencePair[] = [];
   let oldStart = 0, newStart = 0;
-  for (const anchor of [...anchors, { oldIndex: previous.length, newIndex: current.length }]) {
+  for (const anchor of [...anchors, { oldIndex: oldKeys.length, newIndex: newKeys.length }]) {
     const newSpanKeys = sharedLines ? new Set(newKeys.slice(newStart, anchor.newIndex)) : undefined;
     const sharedSpan = newSpanKeys && oldKeys.slice(oldStart, anchor.oldIndex).some(key => newSpanKeys.has(key));
     // Exact source lines anchor each span. Changed lines use the existing
     // bounded sequence alignment and retain each revision's original objects.
     result.push(...alignSequence(oldStart, anchor.oldIndex, newStart, anchor.newIndex,
-      sharedSpan ? (oldIndex, newIndex) => previous[oldIndex].text === current[newIndex].text ? 0 : 1 : 1));
-    if (anchor.oldIndex < previous.length) result.push(anchor);
+      sharedSpan ? (oldIndex, newIndex) => oldKeys[oldIndex] === newKeys[newIndex] ? 0 : 1 : 1));
+    if (anchor.oldIndex < oldKeys.length) result.push(anchor);
     oldStart = anchor.oldIndex + 1;
     newStart = anchor.newIndex + 1;
   }
@@ -38,7 +44,8 @@ function alignLines(previous: readonly STLine[], current: readonly STLine[]): Se
 export function StructuredTextComparison({ previous, current, className, style, fontSize = 14 }: StructuredTextComparisonProps) {
   const oldLines = useMemo(() => highlightStructuredText(previous ?? []), [previous]);
   const newLines = useMemo(() => highlightStructuredText(current ?? []), [current]);
-  const alignment = useMemo(() => alignLines(previous ?? [], current ?? []), [previous, current]);
+  const oldKeys = useMemo(() => lineKeys(previous), [previous]), newKeys = useMemo(() => lineKeys(current), [current]);
+  const alignment = useMemo(() => alignLines(oldKeys, newKeys), [oldKeys, newKeys]);
   const state = (lines: readonly STLine[] | undefined) => lines === undefined ? 'Not present' : lines.length === 0 ? 'Empty Structured Text' : undefined;
   const cell = (line: typeof oldLines[number] | undefined, side: 'previous' | 'current') => <td data-side={side}>
     {line ? <div className="st-comparison-line">
@@ -55,7 +62,7 @@ export function StructuredTextComparison({ previous, current, className, style, 
       <tbody>{alignment.map((pair, index) => {
         const oldLine = pair.oldIndex === undefined ? undefined : oldLines[pair.oldIndex];
         const newLine = pair.newIndex === undefined ? undefined : newLines[pair.newIndex];
-        const change = oldLine && newLine ? oldLine.source.text === newLine.source.text ? 'unchanged' : 'modified'
+        const change = oldLine && newLine ? oldLine.source.text === newLine.source.text || oldKeys[pair.oldIndex!] === newKeys[pair.newIndex!] ? 'unchanged' : 'modified'
           : oldLine ? 'removed' : 'added';
         return <tr key={index} data-change={change}>{cell(oldLine, 'previous')}{cell(newLine, 'current')}</tr>;
       })}</tbody>

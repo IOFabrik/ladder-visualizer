@@ -37,7 +37,7 @@ export type PlcResource = {
   };
 }[keyof PlcResourceData];
 
-/** fast-xml-parser subtree: attributes use @_ and text/CDATA use #text/#cdata. */
+/** Subtree of the source: attributes use @_ and text and CDATA use #text and #cdata. */
 export type ParsedXmlValue = string | { [name: string]: ParsedXmlValue | ParsedXmlValue[] };
 export interface PlcVendorFragment {
   /** One-based element occurrence path; attribute paths end in /@Name. */

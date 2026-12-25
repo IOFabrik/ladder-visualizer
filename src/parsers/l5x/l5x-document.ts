@@ -11,10 +11,31 @@ import type {
   PlcSourceElement,
 } from '../../types/normalized';
 import type { L5XContent } from './l5x-types';
-import { encodedDataAttributeLookup } from './l5x-encoded-data';
+import { fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_EVENT_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
 import { createParseError, type ParseError } from '../parse-error';
+import { childPath } from './read-xml';
+import { routineBodies } from '../../routine-bodies';
 
 type Node = Record<string, unknown>;
+/** The path of an attribute or text. Its key is the one of the grouped XML, such as `@_Name` or `#cdata`. */
+const leafPath = (path: string, key: string): string => path + (key.startsWith('@_') ? `/@${key.slice(2)}` : `/${key}`);
+/** Source values that a normalized field spells in another way. */
+const translated: Record<string, string> = {
+  'Read/Write': 'ReadWrite',
+  'Read Only': 'ReadOnly',
+  Standard: 'BuiltIn',
+  ProductDefined: 'BuiltIn',
+  CONTINUOUS: 'Continuous',
+  PERIODIC: 'Periodic',
+  EVENT: 'Event',
+  N: 'Normal',
+  E: 'Empty',
+  D: 'Delete',
+  I: 'Insert',
+  ID: 'InsertDirect',
+  R: 'Replace',
+  RD: 'ReplaceDirect',
+};
 const rootPath = '/RSLogix5000Content';
 const targetKinds: Record<PlcExportTarget, PlcResource['kind']> = {
   Controller: 'controller',
@@ -111,7 +132,7 @@ export function l5xToDocument(
       childKind: C,
       normalized: PlcResourceData[C][]
     ) => {
-      const wrapper = node(source[container]);
+      const wrapper = node(source[container]), wrapperPath = childPath(path, container, 1);
       const ordinary = array(wrapper[element]);
       ordinary.forEach((item, index) => {
         if (normalized[index])
@@ -119,7 +140,7 @@ export function l5xToDocument(
             childKind,
             item,
             normalized[index],
-            `${path}/${container}[1]/${element}[${index + 1}]`,
+            childPath(wrapperPath, element, index + 1),
             path,
             wrapper['@_Use']
           );
@@ -140,16 +161,16 @@ export function l5xToDocument(
       collection('Routines', 'Routine', 'routine', (data as PlcResourceData['aoi']).routines);
     } else if (kind === 'routine') {
       const routine = data as PlcResourceData['routine'];
-      let rungIndex = 0;
       array(source.RLLContent).forEach((body, bodyIndex) => {
+        const bodyPath = childPath(path, 'RLLContent', bodyIndex + 1);
         array(node(body).Rung).forEach((rung, index) => {
-          const normalized = routine.rungs[rungIndex++];
+          const normalized = routineBodies(routine)[bodyIndex]?.rungs[index];
           if (normalized)
             add(
               'rung',
               rung,
               normalized,
-              `${path}/RLLContent[${bodyIndex + 1}]/Rung[${index + 1}]`,
+              childPath(bodyPath, 'Rung', index + 1),
               path,
               node(body)['@_Use']
             );
@@ -165,13 +186,9 @@ export function l5xToDocument(
       name: resourceNodes.get(resource.id)?.['@_Name'],
       explicit: explicitRoles.get(resource.id),
     }));
-  const encodedAttributes = encodedDataAttributeLookup(sourceElements);
   const encodedCandidates = doc.encodedData
-    .filter((item) => encodedAttributes(item).EncodedType === doc.source.targetType)
-    .map((item) => {
-      const attributes = encodedAttributes(item);
-      return { id: item.sourcePath, name: attributes.Name, explicit: role(attributes.Use) };
-    });
+    .filter(({ attributes }) => attributes.EncodedType === doc.source.targetType)
+    .map(({ sourcePath, attributes }) => ({ id: sourcePath, name: attributes.Name, explicit: role(attributes.Use) }));
   const eligible = [...resourceCandidates, ...encodedCandidates]
     .filter((candidate) => !candidate.explicit || candidate.explicit === 'target');
   let selected = eligible.filter((candidate) => candidate.explicit === 'target');
@@ -225,6 +242,19 @@ export function l5xToDocument(
   return doc;
 }
 
+/** Where the controller keeps each task, trend and watch list element. `$1` is the index of the first position in the path. */
+const controllerFields = [
+  [/\/Tasks\[1\]\/Task\[(\d+)\]$/, 'tasks.$1.', TASK_FIELDS],
+  [/\/Tasks\[1\]\/Task\[(\d+)\]\/EventInfo\[1\]$/, 'tasks.$1.event.', TASK_EVENT_FIELDS],
+  [/\/Tasks\[1\]\/Task\[(\d+)\]\/ScheduledPrograms\[1\]\/ScheduledProgram\[(\d+)\]$/, 'tasks.$1.scheduledProgramNames.$2',
+    (name: string) => name === 'Name' ? '' : undefined],
+  [/\/Trends\[1\]\/Trend\[(\d+)\]$/, 'trends.$1.', TREND_FIELDS],
+  [/\/Trends\[1\]\/Trend\[(\d+)\]\/Pens\[1\]\/Pen\[(\d+)\]$/, 'trends.$1.pens.$2.', TREND_PEN_FIELDS],
+  [/\/QuickWatchLists\[1\]\/QuickWatchList\[(\d+)\]$/, 'quickWatchLists.$1.', { Name: ['name', 'text'] }],
+  [/\/QuickWatchLists\[1\]\/QuickWatchList\[(\d+)\]\/WatchTag\[(\d+)\]$/, 'quickWatchLists.$1.watchTags.$2.',
+    { Specifier: ['specifier', 'text'], Scope: ['scope', 'text'] }],
+] as const;
+
 /** Only claim leaves whose concrete normalized destination exists. Everything else survives. */
 function accountSource(doc: PlcDocument, root: Node): void {
   const byPath = new Map(doc.resources.map((r) => [r.sourcePath, r]));
@@ -243,44 +273,8 @@ function accountSource(doc: PlcDocument, root: Node): void {
       CommPath: 'commPath',
       ProcessorType: 'processorType',
     },
-    program: {
-      Name: 'name',
-      UId: 'uid',
-      ParentUId: 'parentUid',
-      Type: 'programType',
-      UseAsFolder: 'useAsFolder',
-      MainRoutineName: 'mainRoutineName',
-      PreStateRoutineName: 'preStateRoutineName',
-      FaultRoutineName: 'faultRoutineName',
-      ExecutingTaskName: 'executingTaskName',
-      TestEdits: 'testEdits',
-      Verified: 'verified',
-      EditsExist: 'editsExist',
-      Disabled: 'disabled',
-      InitialStepIndex: 'initialStepIndex',
-      InitialState: 'initialState',
-      CompleteStateIfNotImpl: 'completeStateIfNotImplemented',
-      LossOfCommCmd: 'lossOfCommunicationCommand',
-      ExternalRequestAction: 'externalRequestAction',
-      EquipmentId: 'equipmentId',
-      RecipePhaseNames: 'recipePhaseNames',
-      LastScanTime: 'lastScanTime',
-      MaxScanTime: 'maxScanTime',
-      SynchronizeRedundancyDataAfterExecution: 'synchronizeRedundancyDataAfterExecution',
-    },
     routine: { Name: 'name', Type: 'type' },
     rung: { Number: 'number', Type: 'type' },
-    tag: {
-      Name: 'name',
-      TagType: 'tagType',
-      DataType: 'dataType',
-      Radix: 'radix',
-      Dimensions: 'dimensions',
-      Constant: 'constant',
-      CanForce: 'canForce',
-      AliasFor: 'aliasFor',
-      ExternalAccess: 'externalAccess',
-    },
     dataType: { Name: 'name', Class: 'class' },
     aoi: {
       Name: 'name',
@@ -343,6 +337,8 @@ function accountSource(doc: PlcDocument, root: Node): void {
     'InputTag',
     'OutputTag',
   ]);
+  const attributeField = (kind: PlcResource['kind'], name: string) => kind === 'program' ? fieldOf(PROGRAM_FIELDS, name)
+    : kind === 'tag' ? fieldOf(TAG_FIELDS, name) : attributes[kind]?.[name];
   function preserve(value: unknown, path: string, reason: PlcVendorFragment['reason']) {
     doc.fragments.push({ path, reason, value: value as ParsedXmlValue });
   }
@@ -362,22 +358,6 @@ function accountSource(doc: PlcDocument, root: Node): void {
       );
     if (destination === undefined || typeof value === 'object') return false;
     // Do not let a normalizer's fallback silently consume an unknown source value.
-    const translated: Record<string, string> = {
-      'Read/Write': 'ReadWrite',
-      'Read Only': 'ReadOnly',
-      Standard: 'BuiltIn',
-      ProductDefined: 'BuiltIn',
-      CONTINUOUS: 'Continuous',
-      PERIODIC: 'Periodic',
-      EVENT: 'Event',
-      N: 'Normal',
-      E: 'Empty',
-      D: 'Delete',
-      I: 'Insert',
-      ID: 'InsertDirect',
-      R: 'Replace',
-      RD: 'ReplaceDirect',
-    };
     const equivalent =
       destination === value ||
       (typeof destination === 'string' && translated[String(value)] === destination) ||
@@ -402,146 +382,33 @@ function accountSource(doc: PlcDocument, root: Node): void {
       }
       for (const [key, child] of Object.entries(node(item))) {
         if (key === '#text' || key === '#cdata') {
-          const childPath = `${itemPath}/${key}`;
-          if (!mapped && mapping(child, childPath, field, resource)) mapped = true;
-          else preserve(child, childPath, 'source-representation');
+          const textPath = leafPath(itemPath, key);
+          if (!mapped && mapping(child, textPath, field, resource)) mapped = true;
+          else preserve(child, textPath, 'source-representation');
         } else if (
           key === 'Value' ||
           key === 'LocalizedDescription' ||
           key === 'LocalizedRevisionNote'
         ) {
           array(child).forEach((nested, index) => {
-            visitText(nested, `${itemPath}/${key}[${index + 1}]`);
+            visitText(nested, childPath(itemPath, key, index + 1));
           });
         } else {
-          const childPath = `${itemPath}/${key.startsWith('@_') ? '@' + key.slice(2) : key}`;
-          preserve(child, childPath, 'source-representation');
+          preserve(child, leafPath(itemPath, key), 'source-representation');
         }
       }
     }
     visitText(value, path);
   }
-  const lineIndices = new Map<string, number>();
-  function taskField(path: string, attribute: string): string | undefined {
-    const task = path.match(/\/Tasks\[1\]\/Task\[(\d+)\]$/);
-    if (task) {
-      const prefix = `tasks.${Number(task[1]) - 1}`;
-      const fields: Record<string, string> = {
-        Name: 'name',
-        Type: 'type',
-        Rate: 'rate',
-        Priority: 'priority',
-        Watchdog: 'watchdog',
-        DisableUpdateOutputs: 'disableUpdateOutputs',
-        InhibitTask: 'inhibited',
-        Verified: 'verified',
-        Class: 'class',
-      };
-      return fields[attribute] ? `${prefix}.${fields[attribute]}` : undefined;
-    }
-    const event = path.match(/\/Tasks\[1\]\/Task\[(\d+)\]\/EventInfo\[1\]$/);
-    if (event) {
-      const prefix = `tasks.${Number(event[1]) - 1}.event`;
-      const fields: Record<string, string> = {
-        EventTrigger: 'trigger',
-        EventTag: 'tag',
-        EnableTimeout: 'timeoutEnabled',
-      };
-      return fields[attribute] ? `${prefix}.${fields[attribute]}` : undefined;
-    }
-    const scheduled = path.match(
-      /\/Tasks\[1\]\/Task\[(\d+)\]\/ScheduledPrograms\[1\]\/ScheduledProgram\[(\d+)\]$/
-    );
-    if (scheduled && attribute === 'Name') {
-      return `tasks.${Number(scheduled[1]) - 1}.scheduledProgramNames.${Number(scheduled[2]) - 1}`;
+  /** The field of a controller that holds a task, trend, pen or watch list attribute or description. */
+  function controllerField(path: string, name: string): string | undefined {
+    for (const [pattern, prefix, fields] of controllerFields) {
+      const match = pattern.exec(path);
+      if (!match) continue;
+      const field = typeof fields === 'function' ? fields(name) : fieldOf(fields, name);
+      return field === undefined ? undefined : prefix.replace(/\$(\d)/g, (_, group) => String(Number(match[group]) - 1)) + field;
     }
     return undefined;
-  }
-  function taskDescriptionField(path: string): string | undefined {
-    const task = path.match(/\/Tasks\[1\]\/Task\[(\d+)\]$/);
-    return task ? `tasks.${Number(task[1]) - 1}.description` : undefined;
-  }
-  function controllerCollectionField(path: string, attribute: string): string | undefined {
-    const trend = path.match(/\/Trends\[1\]\/Trend\[(\d+)\]$/);
-    if (trend) {
-      const prefix = `trends.${Number(trend[1]) - 1}`;
-      const fields: Record<string, string> = {
-        Name: 'name',
-        UId: 'uid',
-        SamplePeriod: 'samplePeriod',
-        NumberOfCaptures: 'numberOfCaptures',
-        CaptureSizeType: 'captureSizeType',
-        CaptureSize: 'captureSize',
-        StartTriggerType: 'startTriggerType',
-        StartTriggerTag1: 'startTriggerTag1',
-        StartTriggerOperation1: 'startTriggerOperation1',
-        StartTriggerTargetType1: 'startTriggerTargetType1',
-        StartTriggerTargetValue1: 'startTriggerTargetValue1',
-        StartTriggerTargetTag1: 'startTriggerTargetTag1',
-        StartTriggerLogicalOperation: 'startTriggerLogicalOperation',
-        StartTriggerTag2: 'startTriggerTag2',
-        StartTriggerOperation2: 'startTriggerOperation2',
-        StartTriggerTargetType2: 'startTriggerTargetType2',
-        StartTriggerTargetValue2: 'startTriggerTargetValue2',
-        StartTriggerTargetTag2: 'startTriggerTargetTag2',
-        PreSampleType: 'preSampleType',
-        PreSamples: 'preSamples',
-        StopTriggerType: 'stopTriggerType',
-        StopTriggerTag1: 'stopTriggerTag1',
-        StopTriggerOperation1: 'stopTriggerOperation1',
-        StopTriggerTargetType1: 'stopTriggerTargetType1',
-        StopTriggerTargetValue1: 'stopTriggerTargetValue1',
-        StopTriggerTargetTag1: 'stopTriggerTargetTag1',
-        StopTriggerLogicalOperation: 'stopTriggerLogicalOperation',
-        StopTriggerTag2: 'stopTriggerTag2',
-        StopTriggerOperation2: 'stopTriggerOperation2',
-        StopTriggerTargetType2: 'stopTriggerTargetType2',
-        StopTriggerTargetValue2: 'stopTriggerTargetValue2',
-        StopTriggerTargetTag2: 'stopTriggerTargetTag2',
-        PostSampleType: 'postSampleType',
-        PostSamples: 'postSamples',
-        TrendxVersion: 'trendxVersion',
-      };
-      return fields[attribute] ? `${prefix}.${fields[attribute]}` : undefined;
-    }
-    const pen = path.match(/\/Trends\[1\]\/Trend\[(\d+)\]\/Pens\[1\]\/Pen\[(\d+)\]$/);
-    if (pen) {
-      const prefix = `trends.${Number(pen[1]) - 1}.pens.${Number(pen[2]) - 1}`;
-      const fields: Record<string, string> = {
-        Name: 'name',
-        Color: 'color',
-        Visible: 'visible',
-        Width: 'width',
-        Type: 'type',
-        Style: 'style',
-        Marker: 'marker',
-        Min: 'min',
-        Max: 'max',
-        EngUnits: 'engineeringUnits',
-      };
-      return fields[attribute] ? `${prefix}.${fields[attribute]}` : undefined;
-    }
-    const list = path.match(/\/QuickWatchLists\[1\]\/QuickWatchList\[(\d+)\]$/);
-    if (list && attribute === 'Name') {
-      return `quickWatchLists.${Number(list[1]) - 1}.name`;
-    }
-    const tag = path.match(
-      /\/QuickWatchLists\[1\]\/QuickWatchList\[(\d+)\]\/WatchTag\[(\d+)\]$/
-    );
-    if (tag) {
-      const prefix = `quickWatchLists.${Number(tag[1]) - 1}.watchTags.${Number(tag[2]) - 1}`;
-      if (attribute === 'Specifier') return `${prefix}.specifier`;
-      if (attribute === 'Scope') return `${prefix}.scope`;
-    }
-    return undefined;
-  }
-  function controllerCollectionDescriptionField(path: string): string | undefined {
-    const trend = path.match(/\/Trends\[1\]\/Trend\[(\d+)\]$/);
-    if (trend) return `trends.${Number(trend[1]) - 1}.description`;
-    const pen = path.match(/\/Trends\[1\]\/Trend\[(\d+)\]\/Pens\[1\]\/Pen\[(\d+)\]$/);
-    return pen
-      ? `trends.${Number(pen[1]) - 1}.pens.${Number(pen[2]) - 1}.description`
-      : undefined;
   }
   function walk(value: unknown, path: string, element: string, owner?: PlcResource) {
     const resource = byPath.get(path);
@@ -555,22 +422,22 @@ function accountSource(doc: PlcDocument, root: Node): void {
     for (const [key, child] of Object.entries(source)) {
       if (key.startsWith('@_')) {
         const name = key.slice(2);
-        const attrPath = `${path}/@${name}`;
+        const attrPath = leafPath(path, key);
         const field =
           path === rootPath
             ? rootAttributes[name]
             : resource
-              ? attributes[resource.kind]?.[name]
+              ? attributeField(resource.kind, name)
               : currentOwner?.kind === 'controller'
-                ? taskField(path, name) ?? controllerCollectionField(path, name)
+                ? controllerField(path, name)
                 : undefined;
         if (!mapping(child, attrPath, field, resource ?? currentOwner))
           preserve(child, attrPath, 'source-representation');
       } else if (key.startsWith('#')) {
-        preserve(child, `${path}/${key}`, 'source-representation');
+        preserve(child, leafPath(path, key), 'source-representation');
       } else {
         array(child).forEach((item, index) => {
-          const childPath = `${path}/${key}[${index + 1}]`;
+          const itemPath = childPath(path, key, index + 1);
           if (
             resource &&
             (key === 'Description' ||
@@ -581,7 +448,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
           ) {
             text(
               item,
-              childPath,
+              itemPath,
               key === 'Text'
                 ? 'raw'
                 : key === 'Comment'
@@ -594,36 +461,27 @@ function accountSource(doc: PlcDocument, root: Node): void {
               resource
             );
           } else if (
-            element === 'Task' &&
             key === 'Description' &&
             currentOwner?.kind === 'controller'
           ) {
-            const field = taskDescriptionField(path);
-            if (field) text(item, childPath, field, currentOwner);
-            else preserve(item, childPath, 'source-representation');
-          } else if (
-            key === 'Description' &&
-            currentOwner?.kind === 'controller'
-          ) {
-            const field = controllerCollectionDescriptionField(path);
-            if (field) text(item, childPath, field, currentOwner);
-            else preserve(item, childPath, 'source-representation');
+            const field = controllerField(path, key);
+            if (field) text(item, itemPath, field, currentOwner);
+            else preserve(item, itemPath, 'source-representation');
           } else if (
             element === 'Trend' &&
             key === 'Template' &&
             currentOwner?.kind === 'controller'
           ) {
-            preserve(item, childPath, 'source-representation');
+            preserve(item, itemPath, 'source-representation');
           } else if (
             element === 'STContent' &&
             key === 'Line' &&
             currentOwner?.kind === 'routine'
           ) {
-            const lineIndex = lineIndices.get(currentOwner.id) ?? 0;
-            lineIndices.set(currentOwner.id, lineIndex + 1);
-            const prefix = `stContent.${lineIndex}`;
+            const body = currentOwner.data.editBodies ? `editBodies.${Number(/(\d+)\]$/.exec(path)![1]) - 1}.` : '';
+            const prefix = `${body}stContent.${index}`;
             for (const [lineKey, lineValue] of Object.entries(node(item))) {
-              const linePath = `${childPath}/${lineKey.startsWith('@_') ? '@' + lineKey.slice(2) : lineKey}`;
+              const linePath = leafPath(itemPath, lineKey);
               const field =
                 lineKey === '@_Number'
                   ? `${prefix}.number`
@@ -633,15 +491,15 @@ function accountSource(doc: PlcDocument, root: Node): void {
               if (!mapping(lineValue, linePath, field, currentOwner))
                 preserve(lineValue, linePath, 'source-representation');
             }
-            if (typeof item === 'string') preserve(item, childPath, 'source-representation');
+            if (typeof item === 'string') preserve(item, itemPath, 'source-representation');
           } else if (
             key === 'FBDContent' &&
             currentOwner?.kind === 'routine' &&
             currentOwner.data.fbd !== undefined
           ) {
-            preserve(item, childPath, 'source-representation');
+            preserve(item, itemPath, 'source-representation');
           } else if (children[element]?.includes(key)) {
-            walk(item, childPath, key, currentOwner);
+            walk(item, itemPath, key, currentOwner);
           } else {
             const protectedContent = ['ExternalContent', 'EncodedData', 'EncryptedData'].includes(
               key
@@ -650,7 +508,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
               currentOwner?.kind === 'tag' && ['Comments', 'Data', 'ForceData'].includes(key);
             preserve(
               item,
-              childPath,
+              itemPath,
               protectedContent
                 ? 'protected'
                 : normalizedTagRepresentation || representationElements.has(key)

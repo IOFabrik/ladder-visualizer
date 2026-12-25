@@ -1,7 +1,8 @@
-import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { nameKey } from '../../names';
+import { normalizeRoutine } from '../l5x/routines';
 import { ensureArray, type L5XAddOnInstruction, type L5XParameter, type L5XRoutine, type L5XTagData } from '../l5x/l5x-types';
-import { readXml, type XmlNode } from '../l5x/read-xml';
-import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
+import type { XmlNode } from '../l5x/read-xml';
+import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { PreviewOperationError, type PreviewOperation } from './operation';
 import { calledPreviewAOIs, completeAOIParameters, hasUnavailableOwnerDeclarations } from './selected-owner-scope';
@@ -10,13 +11,13 @@ type FBDContext = NonNullable<Parameters<typeof normalizeRoutine>[1]>;
 const maxSchemaBytes = 256 * 1024;
 const object = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Build just the context used by blocks and AOIs in one selected FBD body. */
+/** Build just the context used by blocks and AOIs in the FBD bodies of one selected routine. */
 export async function selectedFBDContext(
   source: VerifiedExplodedPreviewSource, index: ExplodedPreviewIndex, owner: ExplodedPreviewOwner, routine: L5XRoutine,
-  inventory: ReadonlyMap<string, PreviewSourceEntry & { supplierPath: string }>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
+  inventory: ReadonlyMap<string, PreviewFile>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
 ): Promise<FBDContext> {
-  const sheets = ensureArray(ensureArray(routine.FBDContent)[0]?.Sheet);
-  const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name']))
+  const sheets = ensureArray(routine.FBDContent).flatMap(body => ensureArray(body.Sheet));
+  const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => nameKey(aoi['@_Name'])))
     .filter(name => name !== undefined));
   const aoiDefinitions = new Map<string, L5XAddOnInstruction>();
   for (const aoi of calledPreviewAOIs(index, calledAOIs, diagnostics, 'FBD')) {
@@ -28,7 +29,7 @@ export async function selectedFBDContext(
     }
     const parameters = interfaceParameters
       .map(parameter => Object.fromEntries(Object.entries(parameter.attributes).map(([key, value]) => [`@_${key}`, value])) as unknown as L5XParameter);
-    aoiDefinitions.set(aoi.name, { '@_Name': aoi.name, Parameters: { Parameter: parameters } });
+    aoiDefinitions.set(nameKey(aoi.name), { '@_Name': aoi.name, Parameters: { Parameter: parameters } });
   }
 
   const readSchema = async (declaration: ExplodedPreviewDeclaration): Promise<L5XTagData[]> => {
@@ -39,23 +40,11 @@ export async function selectedFBDContext(
       const bytes = await operation.wait(() => source.readXmlDeclarationSchema!(entry.supplierPath, kind, name, maxSchemaBytes), path);
       if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxSchemaBytes) throw new Error('Invalid schema projection length');
       operation.chargeBytes(bytes.length, path);
-      const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      const parsed = readXml(content, { ...operation.options, resourceLimits: {
-        ...operation.limits, maxXmlNodes: operation.limits.maxXmlNodes - operation.usage.xmlNodes,
-      } });
+      const parsed = operation.decodeXml(bytes, path);
       operation.check(path);
-      if (!parsed.success || !parsed.data) {
-        const issue = parsed.errors?.[0];
-        if (issue && /(?:LIMIT_EXCEEDED|PARSE_CANCELLED|PARSE_TIMEOUT)$/.test(issue.code ?? '')) {
-          operation.stop(issue, path);
-          operation.check(path);
-        }
-        throw new Error('Invalid schema projection XML');
-      }
-      operation.chargeNodes(parsed.data.sourceElements.length, path);
-      const roots = Object.entries(parsed.data.xml).filter(([key]) => !key.startsWith('?') && !key.startsWith('#'));
-      if (roots.length !== 1 || !object(roots[0][1])) throw new Error('Invalid schema projection root');
-      const rootName = roots[0][0], root = roots[0][1];
+      if (!parsed.data) throw new Error('Invalid schema projection XML');
+      const rootName = parsed.data.root.name, root = parsed.data.xml[rootName];
+      if (!object(root)) throw new Error('Invalid schema projection root');
       const elementName = kind === 'tag' ? 'Tag' : kind === 'localTag' ? 'LocalTag' : 'Parameter';
       let candidates: unknown[];
       if (declaration.inline) {
@@ -82,17 +71,17 @@ export async function selectedFBDContext(
   const ownScope: FBDContext['blockOperandScopes'][number] = new Map();
   const controllerScope: FBDContext['blockOperandScopes'][number] = new Map();
   const unavailableScope = hasUnavailableOwnerDeclarations(index, owner, owner.kind === 'aoi' ? 'localTag' : undefined);
-  const operands = new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => block['@_Operand'])));
+  const operands = new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => nameKey(block['@_Operand']))));
   if (unavailableScope && [...operands].some(operand => operand !== undefined)) diagnostics.push({
     code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE', path: owner.sourcePath,
     message: 'The owning declaration metadata is incomplete. Block operands remain unresolved instead of using another scope.',
   });
   for (const operand of operands) {
     if (operand === undefined || unavailableScope) continue;
-    const own = index.declarations.filter(item => item.name === operand && item.ownerPath === owner.sourcePath
+    const own = index.declarations.filter(item => nameKey(item.name) === operand && item.ownerPath === owner.sourcePath
       && (item.kind === 'localTag' || owner.kind === 'program' && item.kind === 'tag'));
     const candidates = own.length ? own : owner.kind === 'program'
-      ? index.declarations.filter(item => item.name === operand && item.scope === 'controller' && item.kind === 'tag') : [];
+      ? index.declarations.filter(item => nameKey(item.name) === operand && item.scope === 'controller' && item.kind === 'tag') : [];
     const scope = own.length || owner.kind === 'aoi' ? ownScope : controllerScope;
     // Retain ambiguous or unreadable declarations so they cannot expose an
     // identically named declaration from a lower scope.

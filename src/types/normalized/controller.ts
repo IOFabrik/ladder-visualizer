@@ -32,8 +32,8 @@ export interface AOIParameter {
   visible?: boolean;
   /** Whether Studio marks this parameter constant; absent when not exported. */
   constant?: boolean;
-  /** External access level */
-  externalAccess: ExternalAccess;
+  /** External access level. Absent when the export has a value that Studio 5000 does not define. */
+  externalAccess?: ExternalAccess;
   /** Parameter description */
   description?: string;
   /** Operand-scoped parameter comments in source order; absent when not exported. */
@@ -54,8 +54,8 @@ export interface AOILocalTag {
   dataType: string;
   /** Display radix */
   radix?: string;
-  /** External access level */
-  externalAccess: ExternalAccess;
+  /** External access level. Absent when the export has a value that Studio 5000 does not define. */
+  externalAccess?: ExternalAccess;
   /** Description */
   description?: string;
   /** Operand-scoped local-tag comments in source order; absent when not exported. */
@@ -139,14 +139,14 @@ export type ModuleUsage = 'Target' | 'Context' | 'Reference';
 export type EKeyState = 'ExactMatch' | 'CompatibleModule' | 'Disabled';
 
 /**
- * Module port type
+ * Module port type. Every chassis and local bus except Point I/O is a `Backplane`.
  */
-export type PortType = 'Ethernet' | 'Backplane' | 'PointIO' | 'Serial' | 'USB' | 'ICP' | 'Unknown';
+export type PortType = 'Ethernet' | 'Backplane' | 'PointIO' | 'Serial' | 'USB' | 'Unknown';
 
 /**
- * Module category based on function
+ * Module category by the exported product type
  */
-export type ModuleCategory = 'Processor' | 'Communication' | 'DigitalInput' | 'DigitalOutput' | 'DigitalCombo' | 'AnalogInput' | 'AnalogOutput' | 'AnalogCombo' | 'Motion' | 'Safety' | 'Specialty' | 'Chassis' | 'Unknown';
+export type ModuleCategory = 'Digital I/O' | 'Analog I/O' | 'Communication' | 'Processor';
 
 /**
  * Port configuration for a module
@@ -209,12 +209,10 @@ export interface NormalizedModule {
   minorRevision?: number;
   
   // ---- Module Classification ----
-  /** Module category (derived from catalog number) */
+  /** Absent for any other product type */
   category?: ModuleCategory;
   
   // ---- Hierarchy/Topology ----
-  /** Parent module ID */
-  parentId?: number;
   /** Parent module name */
   parentModuleName?: string;
   /** Port ID on parent module that this connects to */

@@ -53,7 +53,7 @@ The caller checks the manifest and keeps the original bytes. The
 [folder example](../README.md#run-the-folder-example) needs no ACD file.
 
 Each load has its own budget. By default it accepts 2,048 files, 10 MiB of source,
-100,000 XML elements and 64 levels of nesting. Each line of a Structured Text file
+300,000 XML elements and 64 levels of nesting. Each line of a Structured Text file
 counts as an element. A load that exceeds a limit returns a diagnostic, never an
 empty item.
 
@@ -163,11 +163,47 @@ fallback for SFC routines. Raw inspection does not normalize SFC semantics: sour
 fragments and partial-status diagnostics remain, with no rich SFC chart, step/action
 navigation, protected-content decoding, or IOFabrik integration in this slice.
 
+### Online edits
+
+An export can hold several bodies of one ladder, Structured Text or function block
+routine. `OnlineEditType` tells them apart. All three languages follow one rule, also in
+exploded previews:
+
+- `rungs`, `stContent` and `fbd` hold one body: the one without `OnlineEditType`, or
+  else `Original`, or else the first.
+- `NormalizedRoutine.editBodies` holds every body in export order. It is absent when the
+  export has one body without `OnlineEditType`.
+- One warning per routine names the bodies that are not shown:
+  `HIDDEN_L5X_ONLINE_EDITS`, or `HIDDEN_PREVIEW_ONLINE_EDITS` in a preview.
+- A comparison pairs the bodies by `OnlineEditType` and compares each pair. A type that
+  occurs twice in one routine cannot be paired, and the comparison says so.
+
+### Values that cannot be read
+
+A rung that breaks the rung grammar keeps its text and the instructions that could be
+read. Each such rung has one `UNREADABLE_L5X_RUNG` warning (`UNREADABLE_PREVIEW_RUNG` in
+a preview) with the program or Add-On Instruction, the routine and the rung number. An
+empty argument, as in `JSR(Sub,,B)`, keeps its place as empty text.
+
+Studio 5000 defines three values of `ExternalAccess`: `Read/Write`, `Read Only` and
+`None`. Any other value leaves `externalAccess` empty and gives one
+`UNSUPPORTED_L5X_EXTERNAL_ACCESS` warning (`UNSUPPORTED_PREVIEW_EXTERNAL_ACCESS` in a
+preview) with the item and the value.
+
+### Module type and slot
+
+`category` follows the exported `ProductType`: 7 is digital I/O, 10 analog I/O, 12
+communication and 14 a processor. A module with any other product type has no category.
+
+`slot` is the address of a port on a chassis or a local bus: `ICP`, `Compact`,
+`PointIO`, `Flex`, `5069`, `5094` or `RIOChassis`. The port to the parent comes first.
+Addresses of other ports, such as `Ethernet` and `ControlNet`, belong to a network. The
+schema does not list the port types. These names come from real exports. The same list
+names the I/O tags of a module in a preview, such as `Adapter:3:I`.
+
 ### FBD compatibility boundary
 
-Across v33-v35, the parser accepts exactly one FBD body only when `OnlineEditType` is absent. Repeated bodies or any declared or unknown edit-state tag fail before normalized-model creation with `UNSUPPORTED_FBD_ONLINE_EDIT`; the error identifies the owning routine path and observed states. This prevents Original, Pending Edits, and Test Edits views from being mistaken for one deterministic static routine. `NoType` is also rejected until a supported-version real export establishes its semantics.
-
-Accepted static bodies normalize to `NormalizedRoutine.fbd` for Program-owned and AOI-owned routines. The model retains ordered sheets and descriptions, exact string IDs/coordinates, references, connectors, blocks and arrays, AOI bindings, JSR/SBR/RET calls, wires, feedback wires, text boxes, and attachments. Implicit IRef/ICon source terminals and ORef/OCon destination terminals use the canonical `value` port. Every well-formed Block resolves `VisiblePins` from its operand's own decorated direct-member structure: Program tags and Program LocalTags share one program scope before Controller tags, while AOI-owned routines use AOI LocalTags. Duplicate operand names within one program scope produce an ambiguity diagnostic. `EnableIn` and `EnableOut` delimit input/output sides; exact member IDs and data types are retained, nested members are not flattened, and no data-type or wire fallback is attempted. Source arrays are preserved without instruction-specific required-array validation. This source-derived rule is exercised with v17 sample-compatible input and the pinned v33-v35 schema matrix. AOI Input and Output ports resolve from ordered parameter definitions while InOut bindings remain separate. Supported-controller ADD, MUL, SUB, and GRT Function extensions resolve from the Function-only version-aware catalog; other schema-absent Functions, unknown mnemonics, invalid structures, and malformed/unplaceable nodes survive as placeholders with stable diagnostics and make the result partial. Missing presentation metadata uses explicit fallback provenance and informational diagnostics. The raw accepted body remains a `source-representation` fragment rather than an `unmodeled` fragment.
+FBD bodies normalize to `NormalizedRoutine.fbd` for Program-owned and AOI-owned routines. The model retains ordered sheets and descriptions, exact string IDs/coordinates, references, connectors, blocks and arrays, AOI bindings, JSR/SBR/RET calls, wires, feedback wires, text boxes, and attachments. Implicit IRef/ICon source terminals and ORef/OCon destination terminals use the canonical `value` port. Every well-formed Block resolves `VisiblePins` from its operand's own decorated direct-member structure: Program tags and Program LocalTags share one program scope before Controller tags, while AOI-owned routines use AOI LocalTags. Duplicate operand names within one program scope produce an ambiguity diagnostic. `EnableIn` and `EnableOut` delimit input/output sides; exact member IDs and data types are retained, nested members are not flattened, and no data-type or wire fallback is attempted. Source arrays are preserved without instruction-specific required-array validation. This source-derived rule is exercised with v17 sample-compatible input and the pinned v33-v35 schema matrix. AOI Input and Output ports resolve from ordered parameter definitions while InOut bindings remain separate. Supported-controller ADD, MUL, SUB, and GRT Function extensions resolve from the Function-only version-aware catalog; other schema-absent Functions, unknown mnemonics, invalid structures, and malformed/unplaceable nodes survive as placeholders with stable diagnostics and make the result partial. Missing presentation metadata uses explicit fallback provenance and informational diagnostics. The raw accepted body remains a `source-representation` fragment rather than an `unmodeled` fragment.
 
 `FBDDiagram` renders one normalized core FBD sheet at a time. One source grid unit equals one SVG user unit; deterministic measurement and orthogonal routing preserve source anchors. Routine-scoped connector matching is exact and case-sensitive, resolves one OCon producer to one or more ICon consumers, and does not draw cross-sheet lines. Blank, unmatched, case-variant, or multiple-producer connector groups remain unresolved with diagnostics. The sanitized v35 level-control fixture and light/dark Chromium baselines define the current visual contract. The viewer also renders Function/AOI nodes, routine-control elements, text boxes, attachments, degraded placeholders, and sheet navigation.
 

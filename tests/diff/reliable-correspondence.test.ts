@@ -103,9 +103,9 @@ describe('reliable named correspondence', () => {
     }
   });
 
-  it('preserves literal case and surrounding whitespace in established identities', () => {
-    const oldItems = [{ name: 'Name', value: 1 }, { name: 'name', value: 2 }, { name: ' Name ', value: 3 }];
-    const newItems = oldItems.map(item => ({ ...item, value: item.value + 10 })).reverse();
+  it('ignores letter case but not surrounding whitespace in established identities', () => {
+    const oldItems = [{ name: 'Name', value: 1 }, { name: ' Name ', value: 3 }];
+    const newItems = oldItems.map(item => ({ name: item.name.toUpperCase(), value: item.value + 10 })).reverse();
     const result = matchByKey(oldItems, newItems, item => item.name);
     expect(result.uncertain).toEqual([]);
     expect(result.matched.map(pair => pair.oldItem)).toEqual([...oldItems].reverse());
@@ -328,10 +328,10 @@ describe('module source signatures', () => {
   });
 
   it('reserves actual module source signatures across regenerated indexes and categories', () => {
-    const oldItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'A', parentId: 7, category: 'Processor' },
-      { ...module(1), catalogNumber: 'B', parentId: 8, category: 'DigitalInput' }];
-    const newItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'B', parentId: 9, category: 'Unknown' },
-      { ...module(1), catalogNumber: 'A', parentId: 10, category: 'Unknown' }];
+    const oldItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'A', category: 'Processor' },
+      { ...module(1), catalogNumber: 'B', category: 'DigitalInput' }];
+    const newItems: NormalizedModule[] = [{ ...module(0), catalogNumber: 'B', category: 'Unknown' },
+      { ...module(1), catalogNumber: 'A', category: 'Unknown' }];
     const result = matchByKey(oldItems, newItems, item => item.name);
     expect(result.uncertain).toEqual([]);
     expect(result.matched).toEqual([{ oldItem: oldItems[1], newItem: newItems[0] },

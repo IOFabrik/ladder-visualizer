@@ -1,21 +1,18 @@
 import type { NormalizedDataType } from '../../types';
-import { createModuleDataTypeCatalog } from '../l5x/l5x-to-normalized';
+import { createModuleDataTypeCatalog } from '../l5x/data-types';
 import type { L5XModule } from '../l5x/l5x-types';
 import type { ExplodedPreviewDeclaration, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import type { PreviewDiagnostic, PreviewSourceEntry } from './inventory';
+import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import { PreviewOperationError, type PreviewOperation } from './operation';
-import { readModuleSchema } from './module-schema';
-import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
+
+const maxSchemaBytes = 256 * 1024;
 
 /** One selected operation shares bounded schema reads across all required module type providers. */
 export function createModuleTypeReader(
-  source: VerifiedExplodedPreviewSource, inventory: ReadonlyMap<string, PreviewSourceEntry & {supplierPath:string}>,
+  source: VerifiedExplodedPreviewSource, inventory: ReadonlyMap<string, PreviewFile>,
   operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
   indexedDeclarations: readonly ExplodedPreviewDeclaration[],
 ): (declarations: readonly ExplodedPreviewDeclaration[]) => Promise<readonly NormalizedDataType[]> {
-  const bytesByPath = new Map<string, Uint8Array>();
-  const state: XmlAssemblyState = {diagnostics, files:new Map(), origins:new Map()};
-  const snapshot = {operation, readRaw:(path:string) => bytesByPath.get(path)};
   const fail = (code:string, path:string, message:string) => diagnostics.push({code,path,message});
   const moduleRoots = new Map<string, L5XModule | undefined>();
   const moduleCatalogs = new Map<string, readonly NormalizedDataType[]>();
@@ -26,20 +23,26 @@ export function createModuleTypeReader(
     const entry = inventory.get(path);
     if (!entry || !declaration.moduleTag) return undefined;
     try {
-      bytesByPath.set(path, await readModuleSchema(source, entry, operation));
-      const detail = readXmlFile(snapshot, path, state);
-      const module = detail?.grouped as L5XModule | undefined;
-      if (detail?.name !== 'Module' || module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
+      const { supplierPath, sizeBytes } = entry;
+      const { readXmlSchema } = source;
+      if (!readXmlSchema) operation.chargeBytes(sizeBytes, path);
+      const bytes = await operation.wait(() => readXmlSchema
+        ? readXmlSchema.call(source, supplierPath, maxSchemaBytes)
+        : source.readBytes(supplierPath, { offset: 0, length: sizeBytes }), path);
+      if (!(bytes instanceof Uint8Array) || (readXmlSchema ? !bytes.length || bytes.length > maxSchemaBytes : bytes.length !== sizeBytes)) {
+        throw new Error('The preview adapter returned an unexpected module length.');
+      }
+      if (readXmlSchema) operation.chargeBytes(bytes.length, path);
+      const { data } = operation.decodeXml(bytes, path);
+      operation.check(path);
+      const module = data?.xml.Module as L5XModule | undefined;
+      if (module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');
       moduleRoots.set(path, module);
       return module;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
       fail('INVALID_PREVIEW_MODULE_SCHEMA', path, 'The module member schema could not be read.');
       return undefined;
-    } finally {
-      bytesByPath.delete(path);
-      state.files.delete(path);
-      state.origins.clear();
     }
   };
   const readModuleTypes = async (declarations: readonly ExplodedPreviewDeclaration[]): Promise<readonly NormalizedDataType[]> => {

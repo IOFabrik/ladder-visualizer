@@ -14,13 +14,13 @@ export interface ParserResourceLimits {
 }
 
 /**
- * Production-safe defaults. Ten MiB accommodates sizeable controller exports;
- * one hundred thousand elements and 64 levels exceed normal L5X structure
- * without allowing unbounded XML traversal.
+ * Production-safe defaults. A file with the maximum number of elements opens
+ * in less than 10 seconds and 1 GB, also when it holds only ladder rungs, which
+ * need the most memory. L5X files do not reach 64 levels.
  */
 export const DEFAULT_PARSER_RESOURCE_LIMITS: Readonly<ParserResourceLimits> = {
   maxSourceBytes: 10 * 1024 * 1024,
-  maxXmlNodes: 100_000,
+  maxXmlNodes: 300_000,
   maxXmlDepth: 64,
 };
 
@@ -87,99 +87,6 @@ export function withParseDeadline(options?: ParseOptions): ParseOptions | undefi
   };
 }
 
-/**
- * Performs a lightweight XML scan before the XML parser allocates a document
- * tree. DTDs are rejected outright: L5X does not require them, and allowing
- * custom entities reintroduces entity-expansion risk.
- */
-export function inspectXmlResources(
-  source: string,
-  limits: ParserResourceLimits,
-  options?: ParseOptions,
-  onScanned?: (nodes: number) => void
-): ParseError | undefined {
-  let depth = 0;
-  let nodes = 0;
-
-  for (let offset = 0; offset < source.length; offset += 1) {
-    if ((offset & 0x3ff) === 0) {
-      const executionError = checkParseExecution(options);
-      if (executionError) {
-        return executionError;
-      }
-    }
-
-    if (source[offset] !== '<') {
-      continue;
-    }
-
-    if (source.startsWith('<!--', offset)) {
-      offset = skipTo(source, '-->', offset + 4);
-      continue;
-    }
-    if (source.startsWith('<![CDATA[', offset)) {
-      offset = skipTo(source, ']]>', offset + 9);
-      continue;
-    }
-    if (source.startsWith('<?', offset)) {
-      offset = skipTo(source, '?>', offset + 2);
-      continue;
-    }
-    if (/^<!DOCTYPE\b/i.test(source.slice(offset, offset + 10))) {
-      return createParseError(
-        'L5X input must not contain a DOCTYPE or custom XML entity declarations.',
-        {
-          code: ParseErrorCodes.UNSAFE_XML_ENTITY,
-          location: { offset },
-        }
-      );
-    }
-    if (source.startsWith('</', offset)) {
-      depth = Math.max(0, depth - 1);
-      offset = skipTag(source, offset + 2);
-      continue;
-    }
-    if (source.startsWith('<!', offset)) {
-      offset = skipTag(source, offset + 2);
-      continue;
-    }
-
-    const tagEnd = findTagEnd(source, offset + 1);
-    if (tagEnd === -1) {
-      // XMLValidator provides the user-facing malformed-document diagnostic.
-      break;
-    }
-
-    nodes += 1;
-    if (nodes > limits.maxXmlNodes) {
-      return createParseError(
-        `The L5X document has more than ${limits.maxXmlNodes.toLocaleString()} XML elements. Export a smaller controller scope, or increase maxXmlNodes only for trusted input.`,
-        {
-          code: ParseErrorCodes.XML_NODE_LIMIT_EXCEEDED,
-          location: { offset },
-        }
-      );
-    }
-
-    const selfClosing = /\/\s*$/.test(source.slice(offset + 1, tagEnd));
-    if (depth + 1 > limits.maxXmlDepth) {
-      return createParseError(
-        `The L5X document is nested more than ${limits.maxXmlDepth} levels deep. Export a smaller controller scope, or increase maxXmlDepth only for trusted input.`,
-        {
-          code: ParseErrorCodes.XML_DEPTH_LIMIT_EXCEEDED,
-          location: { offset },
-        }
-      );
-    }
-    if (!selfClosing) depth += 1;
-    offset = tagEnd;
-  }
-
-  const executionError = checkParseExecution(options);
-  if (!executionError) onScanned?.(nodes);
-  return executionError;
-}
-
 function timeoutDeadline(timeoutMs: number | undefined): number | undefined {
   return timeoutMs === undefined ? undefined : performance.now() + Math.max(0, timeoutMs);
 }
@@ -187,31 +94,4 @@ function timeoutDeadline(timeoutMs: number | undefined): number | undefined {
 function formatByteLimit(bytes: number): string {
   const mebibyte = 1024 * 1024;
   return bytes > 0 && bytes % mebibyte === 0 ? `${bytes / mebibyte} MiB` : `${bytes} bytes`;
-}
-
-function skipTo(source: string, token: string, from: number): number {
-  const end = source.indexOf(token, from);
-  return end === -1 ? source.length : end + token.length - 1;
-}
-
-function skipTag(source: string, from: number): number {
-  const end = findTagEnd(source, from);
-  return end === -1 ? source.length : end;
-}
-
-function findTagEnd(source: string, from: number): number {
-  let quote: '"' | "'" | undefined;
-  for (let index = from; index < source.length; index += 1) {
-    const char = source[index];
-    if (quote) {
-      if (char === quote) {
-        quote = undefined;
-      }
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    } else if (char === '>') {
-      return index;
-    }
-  }
-  return -1;
 }

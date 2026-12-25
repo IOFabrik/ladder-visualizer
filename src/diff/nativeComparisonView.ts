@@ -1,6 +1,6 @@
 import type { NormalizedController } from '../types';
 import type { DocumentIndex } from '../source-elements';
-import { groupedAttribute } from '../parsers/exploded-preview/v2/shared/read-root-attributes';
+import { trimSpaces } from '../parsers/l5x/read-xml';
 
 /** Feed the existing engine native declarations while retaining the complete original objects. */
 export function nativeComparisonView(index: DocumentIndex, controller: NormalizedController,
@@ -23,7 +23,7 @@ export function nativeComparisonView(index: DocumentIndex, controller: Normalize
       // Occurrence indices refer to the original, unfiltered declaration array.
       const path = `${ownerPath}/${collection}[1]/${element}[${position + 1}]`, header = index.element(path);
       const name = header?.attributes.Name ?? '', normalizedName = value.name ?? '';
-      const bound = header?.name === element && (name === normalizedName || groupedAttribute(name) === normalizedName);
+      const bound = header?.name === element && (name === normalizedName || trimSpaces(name) === normalizedName);
       return !bound || !index.foreign(path);
     });
     return kept.length === values.length ? values : kept;

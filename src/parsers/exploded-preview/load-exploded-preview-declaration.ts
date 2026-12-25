@@ -1,14 +1,16 @@
-import { createPredefinedDataTypes } from '../../data-types/predefined';
+import { createPredefinedDataType } from '../../data-types/predefined';
 import type { AOILocalTag, AOIParameter, NormalizedDataType, NormalizedProgramLocalTag, NormalizedProgramParameter, NormalizedTag, PlcSourceElement } from '../../types';
-import { createAOIDataType, normalizeAOILocalTag, normalizeAOIParameter, normalizeDataType, normalizeProgramLocalTags, normalizeProgramParameters, normalizeTag } from '../l5x/l5x-to-normalized';
+import { createAOIDataType, normalizeDataType } from '../l5x/data-types';
+import { normalizeAOILocalTag, normalizeAOIParameter } from '../l5x/aois';
+import { normalizeProgramLocalTags, normalizeProgramParameters } from '../l5x/programs';
+import { normalizeTag, unknownAccess } from '../l5x/tags';
 import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, type L5XTag, type L5XTagData } from '../l5x/l5x-types';
 import { readConfigurationData } from '../l5x/l5x-configuration';
-import { readXml, type XmlNode } from '../l5x/read-xml';
+import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
+import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
-import { projectSelectedHeader } from './selected-header';
-import { completeAOIParameters } from './selected-owner-scope';
+import { completeAOIParameters, matchesHeader } from './selected-owner-scope';
 import { createModuleTypeReader } from './module-type-reader';
 
 export type ExplodedPreviewDeclarationModel =
@@ -37,9 +39,7 @@ export type LoadExplodedPreviewDeclarationOptions = PreviewOperationOptions;
 
 const maxDeclarationBytes = 8 * 1024 * 1024;
 const maxExpandedElements = 16_384;
-function boundedExpansion(model: object, sourceElements: readonly PlcSourceElement[], maxXmlNodes: number): boolean {
-  // Raising the element limit raises this one too. Lowering it leaves the default.
-  const maxObjects = Math.max(100_000, maxXmlNodes);
+function boundedExpansion(model: object, sourceElements: readonly PlcSourceElement[]): boolean {
   const dimensionsFit = (dimensions: readonly number[]) => {
     let elements = 1;
     for (const dimension of dimensions) {
@@ -54,11 +54,9 @@ function boundedExpansion(model: object, sourceElements: readonly PlcSourceEleme
     if (raw !== undefined && !dimensionsFit(raw.trim().replace(/^\[([\s\S]*)\]$/, '$1').split(/[,\s]+/).filter(Boolean).map(Number))) return false;
   }
   const pending: unknown[] = [model];
-  let visited = 0;
   while (pending.length) {
     const current = pending.pop();
     if (!current || typeof current !== 'object') continue;
-    if (++visited > maxObjects) return false;
     if (Array.isArray(current)) {
       if (current.length > maxExpandedElements) return false;
       for (const value of current) pending.push(value);
@@ -71,7 +69,7 @@ function boundedExpansion(model: object, sourceElements: readonly PlcSourceEleme
 }
 
 const object = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
-const childNames = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#') && !name.startsWith('?'));
+const childNames = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#'));
 const sameIdentity = (left: ExplodedPreviewDeclaration, right: ExplodedPreviewDeclaration) =>
   left.sourcePath === right.sourcePath && left.ownerPath === right.ownerPath && left.scope === right.scope && left.kind === right.kind && left.name === right.name;
 
@@ -157,11 +155,9 @@ export async function loadExplodedPreviewDeclaration(
   const operation = createPreviewOperation(options);
   let selectedSource: Pick<ExplodedPreviewDeclarationResult, 'sourceElements' | 'sourceElementPath' | 'sourceIndexComplete'> | undefined;
   try {
-    operation.checkFileCount(source.entries.length);
-    const inventory = indexPreviewEntries(source.entries, operation);
-    const entries = inventory.entries.filter(entry => entry.path === sourcePath);
-    if (entries.length !== 1 || !Number.isSafeInteger(entries[0].sizeBytes) || entries[0].sizeBytes < 0) throw new Error('Missing or ambiguous captured file');
-    const entry = entries[0];
+    const { files } = previewInventory(source.entries, operation);
+    const entry = files.get(sourcePath);
+    if (!entry || !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) throw new Error('Missing or ambiguous captured file');
     let bytes: Uint8Array;
     if (declaration.inline) {
       if (!ownerName || declaration.kind === 'dataType' || !source.readXmlDeclaration) throw new Error('Selected declaration projection unavailable');
@@ -174,11 +170,11 @@ export async function loadExplodedPreviewDeclaration(
       bytes = await operation.wait(() => source.readBytes(entry.supplierPath, { offset: 0, length: entry.sizeBytes }), sourcePath);
       if (!(bytes instanceof Uint8Array) || bytes.length !== entry.sizeBytes) throw new Error('Invalid selected declaration byte length');
     }
-    const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal: true }).decode(bytes), sourcePath);
+    const parsed = operation.decodeXml(bytes, sourcePath);
     if (!parsed.success || !parsed.data) { operation.check(sourcePath); throw new Error('Invalid declaration XML'); }
     // Reject declared expansion and raw object work before allocating normalized
     // values or expanding referenced datatype catalogs.
-    if (!boundedExpansion(parsed.data.xml, parsed.data.sourceElements, operation.limits.maxXmlNodes)) {
+    if (!boundedExpansion(parsed.data.xml, parsed.data.sourceElements)) {
       fail('OVERSIZED_PREVIEW_DECLARATION', sourcePath, 'The selected declaration exceeds the supported expansion size. Inspect its captured original file.');
       return result;
     }
@@ -192,7 +188,7 @@ export async function loadExplodedPreviewDeclaration(
     if (declaration.inline) {
       const ownerElement = declaration.scope === 'program' ? 'Program' : 'AddOnInstructionDefinition';
       const wrapperName = declaration.kind === 'tag' ? 'Tags' : declaration.kind === 'parameter' ? 'Parameters' : 'LocalTags';
-      if (roots[0] !== ownerElement || !projectSelectedHeader(parsed.data, root, parsed.data.sourceElements[0]?.sourcePath, {Name:ownerName!}, operation, sourcePath)
+      if (roots[0] !== ownerElement || root['@_Name'] !== ownerName
         || childNames(root).length !== 1 || childNames(root)[0] !== wrapperName) throw new Error('Selected declaration owner mismatch');
       const wrapper = root[wrapperName];
       if (!object(wrapper) || childNames(wrapper).length !== 1 || childNames(wrapper)[0] !== elementName) throw new Error('Invalid selected declaration collection');
@@ -204,7 +200,7 @@ export async function loadExplodedPreviewDeclaration(
       node = root;
     }
     const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName)?.sourcePath;
-    if (!projectSelectedHeader(parsed.data, node, sourceElementPath, {...declaration.attributes,Name:declaration.name}, operation, sourcePath)) throw new Error('Selected declaration metadata mismatch');
+    if (!matchesHeader(node, { ...declaration.attributes, Name: declaration.name })) throw new Error('Selected declaration metadata mismatch');
     selectedSource = { sourceElements: parsed.data.sourceElements, sourceElementPath, sourceIndexComplete: false };
     const content = inspectValueContent(node, declaration.kind);
     if (content.unavailable) throw new Error('The declaration contains an unavailable value or member body');
@@ -215,6 +211,13 @@ export async function loadExplodedPreviewDeclaration(
     else if (declaration.scope === 'program') model = { kind: 'programLocalTag', value: normalizeProgramLocalTags(node as unknown as L5XLocalTag, ownerName!)[0] };
     else if (declaration.kind === 'parameter') model = { kind: 'aoiParameter', value: normalizeAOIParameter(node as unknown as L5XParameter) };
     else model = { kind: 'aoiLocalTag', value: normalizeAOILocalTag(node as unknown as L5XLocalTag) };
+    const accesses: { label: string; item: { '@_ExternalAccess'?: string } }[] = declaration.kind === 'dataType'
+      ? ensureArray((node as unknown as L5XDataType).Members?.Member).map(item => ({ label: `Data type ${declaration.name} member ${item['@_Name']}`, item }))
+      : [{ label: `${elementName === 'LocalTag' ? 'Local tag' : elementName} ${declaration.name}`, item: node as unknown as L5XTag }];
+    for (const { label, item } of accesses) {
+      const message = unknownAccess(label, item['@_ExternalAccess']);
+      if (message) fail('UNSUPPORTED_PREVIEW_EXTERNAL_ACCESS', sourcePath, message);
+    }
     if (content.partial) {
       fail('PARTIAL_PREVIEW_DECLARATION', sourcePath, 'Some value representations are preserved without decoding. Only supported values can be displayed.');
     }
@@ -223,14 +226,13 @@ export async function loadExplodedPreviewDeclaration(
     const moduleDefinitions = new Set<string>();
     const unresolvedModuleTypes = new Map<string, string>();
     let moduleCatalog: readonly NormalizedDataType[] = [];
-    const readModuleTypes = createModuleTypeReader(source, new Map(inventory.entries.map(entry => [entry.path,entry])), operation, diagnostics, index.declarations);
+    const readModuleTypes = createModuleTypeReader(source, files, operation, diagnostics, index.declarations);
     const moduleDefinition = (name:string) => {
       const matches = moduleCatalog.filter(type => type.name.toUpperCase() === name.toUpperCase());
       return matches.length === 1 && matches[0].resolution !== 'Conflict' && matches[0].resolution !== 'Unresolved' ? matches[0] : undefined;
     };
     const pending = [model.kind === 'dataType' ? model.value.name : model.value.dataType];
     const visited = new Set<string>();
-    let predefined: NormalizedDataType[] | undefined;
     while (pending.length) {
       operation.check(sourcePath);
       const name = pending.shift();
@@ -242,26 +244,18 @@ export async function loadExplodedPreviewDeclaration(
         if (model.kind === 'dataType' && model.value.name.toUpperCase() === name.toUpperCase()) definition = model.value;
         else if (candidates.length === 1) {
           const candidate = candidates[0];
-          const entries = inventory.entries.filter(entry => entry.path === candidate.sourcePath);
-          if (entries.length !== 1 || !Number.isSafeInteger(entries[0].sizeBytes) || entries[0].sizeBytes < 0 || entries[0].sizeBytes > maxDeclarationBytes) throw new Error('Unavailable datatype definition');
-          const file = entries[0];
+          const file = files.get(candidate.sourcePath);
+          if (!file || !Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0 || file.sizeBytes > maxDeclarationBytes) throw new Error('Unavailable datatype definition');
           operation.chargeBytes(file.sizeBytes, candidate.sourcePath);
           const bytes = await operation.wait(() => source.readBytes(file.supplierPath, { offset: 0, length: file.sizeBytes }), candidate.sourcePath);
           if (!(bytes instanceof Uint8Array) || bytes.length !== file.sizeBytes) throw new Error('Invalid datatype definition length');
           // A malformed context file must not discard the selected values.
           // Execution and resource failures still stop the whole operation.
-          const parsed = readXml(new TextDecoder('utf-8', { fatal:true }).decode(bytes), {
-            ...operation.options, resourceLimits: {
-              ...operation.limits, maxXmlNodes: operation.limits.maxXmlNodes - operation.usage.xmlNodes,
-            },
-          });
-          const issue = parsed.errors?.[0];
-          if (issue && /(?:LIMIT_EXCEEDED|PARSE_CANCELLED|PARSE_TIMEOUT)$/.test(issue.code ?? '')) operation.stop(issue, candidate.sourcePath);
+          const parsed = operation.decodeXml(bytes, candidate.sourcePath);
           operation.check(candidate.sourcePath);
-          if (parsed.data) operation.chargeNodes(parsed.data.sourceElements.length, candidate.sourcePath);
           if (!parsed.success || !parsed.data || childNames(parsed.data.xml).length !== 1 || !object(parsed.data.xml.DataType)) throw new Error('Invalid datatype definition XML');
           const node = parsed.data.xml.DataType;
-          if (!projectSelectedHeader(parsed.data, node, parsed.data.sourceElements[0]?.sourcePath, {...candidate.attributes,Name:candidate.name}, operation, candidate.sourcePath)
+          if (!matchesHeader(node, { ...candidate.attributes, Name: candidate.name })
             || parsed.data.sourceElements.some(element => element.name.includes(':') || ['EncodedData','EncryptedData','ExternalContent'].includes(element.name)
               || Object.keys(element.attributes).some(name => name === 'xmlns' || name.startsWith('xmlns:')))
             || inspectValueContent(node,'dataType').unavailable) throw new Error('Unsupported datatype definition');
@@ -300,7 +294,7 @@ export async function loadExplodedPreviewDeclaration(
               if (definition) moduleDefinitions.add(name.toUpperCase());
             } else definition = name.toUpperCase() === 'BIT'
               ? { name:'BIT', class:'BuiltIn', category:'Predefined', resolution:'Atomic', members:[] }
-              : (predefined ??= createPredefinedDataTypes()).find(type => type.name.toUpperCase() === name.toUpperCase());
+              : createPredefinedDataType(name);
             if (!definition) unresolvedModuleTypes.set(name.toUpperCase(), name);
           }
         }
@@ -337,7 +331,7 @@ export async function loadExplodedPreviewDeclaration(
       }) };
     }
     operation.check(sourcePath);
-    if (!boundedExpansion({ model, dataTypeCatalog }, parsed.data.sourceElements, operation.limits.maxXmlNodes)) {
+    if (!boundedExpansion({ model, dataTypeCatalog }, parsed.data.sourceElements)) {
       fail('OVERSIZED_PREVIEW_DECLARATION', sourcePath, 'The selected declaration exceeds the supported expansion size. Inspect its captured original file.');
       return { ...result, ...selectedSource };
     }

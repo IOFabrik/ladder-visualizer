@@ -41,9 +41,9 @@ describe('program parameter comparison', () => {
   });
 
   it('retains every changed field and revision in one parameter record', () => {
-    const before = parameter('Value', { defaultData: { format: 'L5K', text: '7', values: [] } });
+    const before = parameter('Value', { defaultData: [{ format: 'L5K', text: '7', values: [] }] });
     const after = parameter('Value', { dataType: 'REAL', required: false,
-      defaultData: { format: 'L5K', text: '9', values: [] } });
+      defaultData: [{ format: 'L5K', text: '9', values: [] }] });
     const diff = diffControllers(controller([program({ parameters: [before] })]),
       controller([program({ parameters: [after] })]));
     expect(diff.programs[0].parameterDiffs).toEqual([{
@@ -62,7 +62,7 @@ describe('program parameter comparison', () => {
     ['dimensions', [2, 3], [3, 2]], ['radix', 'Decimal', 'Hex'],
     ['required', true, false], ['visible', false, true], ['constant', false, true],
     ['externalAccess', 'ReadWrite', 'None'], ['verified', true, false],
-    ['description', 'Before', 'After'],
+    ['description', 'Before', 'After'], ['defaultValue', 7, 9],
     ['comments', [], [{ text: 'Changed', values: ['Changed'], localizedTexts: [] }]],
   ])('compares parameter %s', (property, oldValue, newValue) => {
     const before = parameter('Value', { [property]: oldValue });
@@ -116,18 +116,18 @@ describe('program parameter comparison', () => {
   });
 
   it('compares structured defaults without treating object-key order as a change', () => {
-    const before = parameter('Value', { defaultData: { format: 'Decorated', values: [{
+    const before = parameter('Value', { defaultData: [{ format: 'Decorated', values: [{
       kind: 'structure', dataType: 'Pair', members: [
         { kind: 'atomic', name: 'A', dataType: 'DINT', value: '7' },
       ],
-    }] } });
-    const after = parameter('Value', { defaultData: { values: [{
+    }] }] });
+    const after = parameter('Value', { defaultData: [{ values: [{
       members: [{ value: '7', dataType: 'DINT', name: 'A', kind: 'atomic' }],
       dataType: 'Pair', kind: 'structure',
-    }], format: 'Decorated' } });
+    }], format: 'Decorated' }] });
     expect(diffControllers(controller([program({ parameters: [before] })]),
       controller([program({ parameters: [after] })])).programs).toEqual([]);
-    after.defaultData!.values[0] = { kind: 'structure', dataType: 'Pair', members: [
+    after.defaultData![0].values[0] = { kind: 'structure', dataType: 'Pair', members: [
       { kind: 'atomic', name: 'A', dataType: 'DINT', value: '8' },
     ] };
     const changed = diffControllers(controller([program({ parameters: [before] })]),
@@ -152,7 +152,7 @@ describe('program parameter comparison', () => {
       { name: value.name, kind: 'removed', oldParameter: value },
     ]);
     const changed = structuredClone(result.data!);
-    changed.programs[0].parameters[0].defaultData = { format: 'L5K', text: '99', values: [] };
+    changed.programs[0].parameters[0].defaultData = [{ format: 'L5K', text: '99', values: [] }];
     const diff = diffControllers(result.data!, changed);
     expect(diff.programs[0].parameterDiffs?.[0]).toMatchObject({ oldParameter: value,
       propertyChanges: [expect.objectContaining({ property: 'defaultData' })] });
@@ -201,10 +201,8 @@ describe('program properties and task assignment ownership', () => {
     ['contradictory context', [task('Other', ['Main'])]],
     ['duplicate scheduled references', [task('A', ['Main', 'Main'])]],
     ['case-variant scheduled references', [task('A', ['Main', 'main'])]],
-    ['case-variant schedule without exact agreement', [task('A', ['main'])]],
     ['duplicate task names', [task('A', ['Main']), task('A', [])]],
     ['case-variant task names', [task('A', ['Main']), task('a', [])]],
-    ['case-variant task without exact agreement', [task('a', ['Main'])]],
   ])('compares the declaration locally with %s', (_case, oldTasks) => {
     const before = controller([program({ executingTaskName: 'A' })], oldTasks);
     const after = controller([program({ executingTaskName: 'B' })], [task('B', ['Main'])]);
@@ -214,15 +212,21 @@ describe('program properties and task assignment ownership', () => {
     ]);
   });
 
-  it.each(['previous', 'current'] as const)('retains task declaration edits with a case-variant %s program identity', side => {
+  it.each([
+    ['schedule', [task('A', ['main'])]],
+    ['task', [task('a', ['Main'])]],
+  ])('lets a %s own the assignment when its name has another letter case', (_kind, oldTasks) => {
+    const before = controller([program({ executingTaskName: 'A' })], oldTasks);
+    const after = controller([program({ executingTaskName: 'B' })], [task('B', ['Main'])]);
+    expect(diffControllers(before, after).programs).toEqual([]);
+  });
+
+  it.each(['previous', 'current'] as const)('does not choose between two %s programs whose names differ only in case', side => {
     const before = controller([program({ executingTaskName: 'A' }), ...(side === 'previous' ? [program({ name: 'main' })] : [])], [task('A', ['Main'])]);
     const after = controller([program({ executingTaskName: 'B' }), ...(side === 'current' ? [program({ name: 'main' })] : [])], [task('B', ['Main'])]);
     const diff = diffControllers(before, after);
-    expect(diff.programs.find(item => item.name === 'Main')?.propertyChanges).toEqual([
-      { property: 'executingTaskName', oldValue: 'A', newValue: 'B' },
-    ]);
-    expect(diff.programs.find(item => item.name === 'main')?.kind).toBe(side === 'previous' ? 'removed' : 'added');
-    expect(diff.correspondence).toBeUndefined();
+    expect(diff.programs).toEqual([]);
+    expect(diff.correspondence).toEqual([{ collection: 'programs', key: 'Main', reason: 'duplicate-key', oldItems: before.programs, newItems: after.programs }]);
   });
 
   it.each(['previous', 'current'] as const)('retains exported assignment and schedule values with case-variant %s references in L5X', side => {

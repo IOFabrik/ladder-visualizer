@@ -4,6 +4,7 @@
  * These are pure helper functions used by the main diffControllers engine.
  */
 
+import { nameKey } from '../names';
 import type { CorrespondenceIssue, PropertyChange } from './types';
 
 /**
@@ -23,7 +24,7 @@ export interface MatchResult<T> {
 }
 
 /**
- * Match established names without assigning unresolved entities by position.
+ * Match established names, in any letter case, without assigning unresolved entities by position.
  * Duplicate names require a unique unchanged source signature on both sides.
  * Missing identities and unresolved duplicate groups retain every occurrence.
  */
@@ -38,11 +39,12 @@ export function matchByKey<T>(
     [oldItems, oldMap, missingOld], [newItems, newMap, missingNew],
   ] as const) {
     for (const [index, item] of items.entries()) {
-      const key = keyFn(item);
-      if (typeof key !== 'string' || key === '') {
+      const name = keyFn(item);
+      if (typeof name !== 'string' || name === '') {
         missing.push(index);
         continue;
       }
+      const key = nameKey(name);
       const indices = groups.get(key) ?? [];
       indices.push(index);
       groups.set(key, indices);
@@ -81,7 +83,7 @@ export function matchByKey<T>(
     if (pendingOld.length && pendingNew.length) {
       pendingOld.forEach(index => unresolvedOld.add(index));
       pendingNew.forEach(index => unresolvedNew.add(index));
-      uncertain.push({ key, reason: 'duplicate-key',
+      uncertain.push({ key: keyFn(newItems[newer[0]])!, reason: 'duplicate-key',
         oldItems: pendingOld.map(index => oldItems[index]), newItems: pendingNew.map(index => newItems[index]) });
     }
   }
@@ -174,25 +176,36 @@ function sourceObjectKeys(key: string, value: unknown): unknown {
     && Array.isArray(record.ports) && Array.isArray(record.connections);
   const source = Object.fromEntries(Object.entries(record).filter(([name]) =>
     !(instruction && (name === 'binding' || name === 'category')) && !(rung && name === 'diagnostics')
-    && !(moduleNode && (name === 'id' || name === 'parentId' || name === 'category'))));
+    && !(moduleNode && (name === 'id' || name === 'category'))));
   return sortObjectKeys(key, source);
+}
+
+/** Fields that refer to something by its name. The name that an item declares for itself is not one of them. */
+const references = new Set(['aliasFor', 'dataType', 'executingTaskName', 'faultRoutineName', 'mainRoutineName',
+  'operand', 'parentModuleName', 'preStateRoutineName', 'scheduledProgramNames', 'storageTarget', 'tag']);
+/** The value with every name in one letter case. Inside a value, a member name is a reference too. */
+function foldReferences(value: unknown, field: string, nested = false): unknown {
+  if (typeof value === 'string') return references.has(field) || nested && field === 'name' ? nameKey(value) : value;
+  if (Array.isArray(value)) return value.map(item => foldReferences(item, field, nested));
+  if (value === null || typeof value !== 'object' || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, foldReferences(item, key, true)]));
 }
 
 /**
  * Compare specific properties of two objects and return a list of changes.
- * Only the listed property names are compared.
+ * Only the listed property names are compared. A reference in another letter case is not a change.
  */
-export function diffProperties<T extends Record<string, unknown>>(
+export function diffProperties<T extends object>(
   oldObj: T,
   newObj: T,
-  properties: string[],
+  properties: readonly (keyof T & string)[],
 ): PropertyChange[] {
   const changes: PropertyChange[] = [];
 
   for (const prop of properties) {
     const oldVal = oldObj[prop];
     const newVal = newObj[prop];
-    if (!valuesEqual(oldVal, newVal)) {
+    if (!valuesEqual(oldVal, newVal) && !valuesEqual(foldReferences(oldVal, prop), foldReferences(newVal, prop))) {
       changes.push({ property: prop, oldValue: oldVal, newValue: newVal });
     }
   }

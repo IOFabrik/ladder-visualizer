@@ -1,5 +1,5 @@
 import type { ParseResult } from '../parsers/parser-interface';
-import { encodedDataAttributeLookup } from '../parsers/l5x/l5x-encoded-data';
+import { assignmentAgrees, sameName } from '../names';
 import { documentIndex, type DocumentIndex } from '../source-elements';
 import type { NormalizedController, NormalizedRoutine, PlcDocument } from '../types';
 import { compareControllers, type CompareRoutines } from './diffControllers';
@@ -55,8 +55,8 @@ export function diffParsedDocuments(
   const opaqueResources: Array<{ revision: 'previous' | 'current'; kind: string; name?: string; ownerKind: string; ownerName?: string }> = [];
   const hasOpaqueCounterpart = (kind: string, name: string, change: ChangeKind, ownerKind = 'controller', ownerName?: string) =>
     change !== 'modified' && opaqueResources.some(item => item.revision === (change === 'added' ? 'previous' : 'current') &&
-      item.kind === kind && (!item.name || item.name === name) &&
-      item.ownerKind === ownerKind && item.ownerName === ownerName);
+      item.kind === kind && (!item.name || sameName(item.name, name)) &&
+      item.ownerKind === ownerKind && sameName(item.ownerName, ownerName));
 
   function controller(revision: ParsedDocumentRevision, side: 'previous' | 'current'): NormalizedController | undefined {
     if (revision.state === 'absent') return absentController;
@@ -73,10 +73,9 @@ export function diffParsedDocuments(
     if (parseResult.status === 'partial') {
       limits.push({ code: 'PARTIAL_PARSE', revision: side, message: 'This revision is partially normalized. Parsing status does not establish comparison coverage.' });
     }
-    const encodedAttributes = encodedDataAttributeLookup(document.sourceElements);
     const index = documentIndex(document);
     for (const encoded of document.encodedData) {
-      const attributes = encodedAttributes(encoded);
+      const { attributes } = encoded;
       const owner = index.resourcesByPath().get(encoded.containerPath.slice(0, encoded.containerPath.lastIndexOf('/')))
         ?.find(resource => ['controller', 'program', 'aoi'].includes(resource.kind));
       const own = index.element(encoded.sourcePath);
@@ -128,11 +127,7 @@ export function diffParsedDocuments(
     const model = nativeComparisonView(index, controllerResource.data, originals);
     for (const program of model.programs) {
       if (program.executingTaskName === undefined || model.tasks.length === 0) continue;
-      const assignments = model.tasks.flatMap(task => task.scheduledProgramNames
-        .filter(name => name === program.name).map(() => task.name));
-      if (assignments.length !== 1 || assignments[0] !== program.executingTaskName ||
-        model.programs.filter(item => item.name === program.name).length !== 1 ||
-        model.tasks.filter(task => task.name === program.executingTaskName).length !== 1) {
+      if (!assignmentAgrees(program, model.programs, model.tasks)) {
         limits.push({ code: 'INCONSISTENT_TASK_ASSIGNMENT', revision: side,
           message: `Program ${program.name} declares task ${program.executingTaskName}; its exported schedule does not uniquely agree.` });
       }

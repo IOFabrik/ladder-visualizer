@@ -70,6 +70,14 @@ describe('L5X task scheduling normalization', () => {
     ]);
   });
 
+  it('links tasks and programs whose names differ only in letter case', () => {
+    const source = fixture('task-scheduling-v35.L5X');
+    const other = source.replaceAll('ScheduledProgram Name="MainProgram"', 'ScheduledProgram Name="MAINPROGRAM"');
+    expect(other).not.toBe(source);
+    const result = parseDocumentString(other, 'l5x');
+    expect(result.warnings).toEqual(parseDocumentString(source, 'l5x').warnings);
+  });
+
   it('returns an empty task collection when Tasks is absent', () => {
     const result = parseController(fixture('controller-rll-v35.L5X'));
 

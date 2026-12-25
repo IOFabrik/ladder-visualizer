@@ -1,13 +1,18 @@
 import type { NormalizedAOIProperties, NormalizedControllerProperties, NormalizedModule, NormalizedProgramProperties, NormalizedTask, PlcSourceElement } from '../../types';
-import { normalizeAOIProperties, normalizeControllerProperties, normalizeModule, normalizeProgramProperties, normalizeTask } from '../l5x/l5x-to-normalized';
-import { collectPropertyNumericWarnings } from '../l5x/l5x-property-warnings';
+import { normalizeAOIProperties } from '../l5x/aois';
+import { normalizeControllerProperties } from '../l5x/controller';
+import { normalizeModule } from '../l5x/modules';
+import { normalizeProgramProperties } from '../l5x/programs';
+import { normalizeTask } from '../l5x/tasks';
+import { collectNumericWarnings, PROGRAM_FIELDS, TASK_FIELDS } from '../l5x/fields';
 import { ensureArray, type L5XAddOnInstruction, type L5XContent, type L5XModule, type L5XProgram, type L5XTask } from '../l5x/l5x-types';
 import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewIndex, ExplodedPreviewPropertyEntry, ExplodedPreviewPropertyKind, VerifiedExplodedPreviewSource } from './index-exploded-preview';
-import { indexPreviewEntries, type PreviewDiagnostic } from './inventory';
+import { assignmentAgrees, nameKey, sameName } from '../../names';
+import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { classifyPath } from './v2/layout';
-import { projectSelectedHeader } from './selected-header';
+import { matchesHeader } from './selected-owner-scope';
 
 export type ExplodedPreviewPropertyModel =
   | { readonly kind: 'controller'; readonly value: NormalizedControllerProperties }
@@ -35,7 +40,7 @@ export type LoadExplodedPreviewPropertiesOptions = PreviewOperationOptions;
 
 const maxPropertyBytes = 8 * 1024 * 1024;
 const object = (value: unknown): value is XmlNode => typeof value === 'object' && value !== null && !Array.isArray(value);
-const children = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#') && !name.startsWith('?'));
+const children = (node: XmlNode) => Object.keys(node).filter(name => !name.startsWith('@_') && !name.startsWith('#'));
 const roots: Record<ExplodedPreviewPropertyKind, string> = { controller: 'RSLogix5000Content', program: 'Program', aoi: 'AddOnInstructionDefinition', task: 'Task', module: 'Module' };
 const propertyPaths: Record<ExplodedPreviewPropertyKind, readonly string[]> = {
   controller: ['Controller', 'Controller/Description'], program: ['Description'], aoi: ['Description', 'RevisionNote', 'AdditionalHelpText'],
@@ -89,24 +94,17 @@ function assignmentDiagnostics(entry: ExplodedPreviewPropertyEntry, context: Exp
     diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_TASK_CONTEXT', path: entry.sourcePath, message: 'Task and program assignments could not be checked. Inspect the captured originals.' });
     return;
   }
-  const task = context.tasks.find(task => task.name === entry.name);
-  const relevant = new Set(entry.kind === 'program' ? [entry.name] : [
-    ...(task?.scheduledProgramNames ?? []), ...context.programs.filter(program => program.executingTaskName === entry.name).map(program => program.name),
-  ]);
-  for (const program of context.programs.filter(program => {
-    if (!relevant.has(program.name) || program.executingTaskName === undefined || context.tasks.length === 0) return false;
-    const assignments = context.tasks.flatMap(task => task.scheduledProgramNames.filter(name => name === program.name).map(() => task.name));
-    return assignments.length !== 1 || assignments[0] !== program.executingTaskName
-      || context.programs.filter(item => item.name === program.name).length !== 1
-      || context.tasks.filter(task => task.name === program.executingTaskName).length !== 1;
-  })) {
+  const task = context.tasks.find(task => sameName(task.name, entry.name));
+  const scheduled = new Map((task?.scheduledProgramNames ?? []).map(name => [nameKey(name), name]));
+  for (const program of context.programs.filter(program => (entry.kind === 'program' ? sameName(program.name, entry.name)
+    : scheduled.has(nameKey(program.name)) || sameName(program.executingTaskName, entry.name))
+    && program.executingTaskName !== undefined && context.tasks.length > 0 && !assignmentAgrees(program, context.programs, context.tasks))) {
     diagnostics.push({ code: 'INCONSISTENT_TASK_ASSIGNMENT', path: entry.sourcePath,
       message: `Program ${program.name} declares task ${program.executingTaskName}; its exported schedule does not uniquely agree.` });
   }
-  if (entry.kind === 'task') for (const name of new Set(task?.scheduledProgramNames ?? [])) {
-    if (!context.programs.some(program => program.name === name)) diagnostics.push({ code: 'MISSING_TASK_PROGRAM', path: entry.sourcePath, message: `Task ${entry.name} schedules missing program ${name}.` });
-    const assignments = context.tasks.flatMap(task => task.scheduledProgramNames.filter(program => program === name).map(() => task.name));
-    if (assignments.length > 1) diagnostics.push({ code: 'DUPLICATE_TASK_PROGRAM_REFERENCE', path: entry.sourcePath, message: `Program ${name} is scheduled more than once.` });
+  if (entry.kind === 'task') for (const name of scheduled.values()) {
+    if (!context.programs.some(program => sameName(program.name, name))) diagnostics.push({ code: 'MISSING_TASK_PROGRAM', path: entry.sourcePath, message: `Task ${entry.name} schedules missing program ${name}.` });
+    if (context.tasks.flatMap(task => task.scheduledProgramNames).filter(program => sameName(program, name)).length > 1) diagnostics.push({ code: 'DUPLICATE_TASK_PROGRAM_REFERENCE', path: entry.sourcePath, message: `Program ${name} is scheduled more than once.` });
   }
 }
 
@@ -141,14 +139,13 @@ export async function loadExplodedPreviewProperties(
   }
   const operation = createPreviewOperation(options);
   try {
-    operation.checkFileCount(source.entries.length);
-    const inventory = indexPreviewEntries(source.entries, operation);
-    const file = inventory.entries.find(file => file.path === sourcePath);
+    const { files } = previewInventory(source.entries, operation);
+    const file = files.get(sourcePath);
     if (!file || !source.readXmlProperties) throw new Error('Property projection unavailable');
     const bytes = await operation.wait(() => source.readXmlProperties!(file.supplierPath, entry.kind, maxPropertyBytes), sourcePath);
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > maxPropertyBytes) throw new Error('Invalid property projection length');
     operation.chargeBytes(bytes.length, sourcePath);
-    const parsed = operation.decodeXml(new TextDecoder('utf-8', { fatal: true }).decode(bytes), sourcePath);
+    const parsed = operation.decodeXml(bytes, sourcePath);
     if (!parsed.success || !parsed.data) { operation.check(sourcePath); throw new Error('Invalid property XML'); }
     if (parsed.data.sourceElements.some(element => element.name.includes(':') || Object.keys(element.attributes).some(name => name === 'xmlns' || name.startsWith('xmlns:')))) throw new Error('Namespaced property XML');
     const names = children(parsed.data.xml);
@@ -158,7 +155,7 @@ export async function loadExplodedPreviewProperties(
     const node = entry.kind === 'controller' ? root.Controller : root;
     const elementName = entry.kind === 'controller' ? 'Controller' : roots[entry.kind];
     const sourceElementPath = parsed.data.sourceElements.find(element => element.name === elementName)?.sourcePath;
-    if (!object(node) || !projectSelectedHeader(parsed.data,node,sourceElementPath,{...entry.attributes,Name:entry.name},operation,sourcePath)) throw new Error('Property identity mismatch');
+    if (!object(node) || !matchesHeader(node, { ...entry.attributes, Name: entry.name })) throw new Error('Property identity mismatch');
     let model: ExplodedPreviewPropertyModel;
     switch (entry.kind) {
       case 'controller': model = { kind: 'controller', value: normalizeControllerProperties(root as unknown as L5XContent['RSLogix5000Content']) }; break;
@@ -167,10 +164,12 @@ export async function loadExplodedPreviewProperties(
       case 'task': model = { kind: 'task', value: normalizeTask(node as unknown as L5XTask) }; break;
       case 'module': model = { kind: 'module', value: normalizeModule(node as unknown as L5XModule, (index.propertyEntries ?? []).filter(item => item.kind === 'module').indexOf(entry)) }; break;
     }
-    if (entry.kind === 'program' || entry.kind === 'task') for (const warning of collectPropertyNumericWarnings(entry.kind, node, sourcePath)) {
+    const warnings = entry.kind === 'program' ? collectNumericWarnings('Program', PROGRAM_FIELDS, node, sourcePath)
+      : entry.kind === 'task' ? collectNumericWarnings('Task', TASK_FIELDS, node, sourcePath) : [];
+    for (const warning of warnings) {
       diagnostics.push({ code: warning.code ?? 'PARTIAL_PREVIEW_PROPERTIES', path: sourcePath, message: warning.message });
     }
-    const context = entry.kind === 'program' || entry.kind === 'task' ? assignmentContext(index, inventory.entries.map(entry => entry.path)) : undefined;
+    const context = entry.kind === 'program' || entry.kind === 'task' ? assignmentContext(index, [...files.keys()]) : undefined;
     if (context) assignmentDiagnostics(entry, context, diagnostics);
     operation.check(sourcePath);
     return { ...result, model, sourceElements: parsed.data.sourceElements, sourceElementPath, sourceIndexComplete: false, ...(context ? { assignmentContext: context } : {}) };

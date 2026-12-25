@@ -118,8 +118,7 @@ unsupported nested content.
 ```tsx
 import { ConfigurationTable, AttributeTable } from 'ladder-visualizer';
 
-// Also accepts an AOI/local-tag DefaultData array. A program parameter's
-// singular defaultData can be wrapped in an array.
+// Also accepts the `defaultData` of a parameter or a local tag.
 <ConfigurationTable data={tag.data} />
 <ConfigurationTable data={currentTag?.data} previousData={previousTag?.data} compare />
 

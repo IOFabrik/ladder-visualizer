@@ -1,7 +1,7 @@
 /**
  * L5X (Rockwell Logix5000 XML) file format types
  * 
- * These types represent the structure of L5X XML files as parsed by fast-xml-parser.
+ * These types represent the structure of L5X XML files as read-xml.ts groups them.
  * L5X is the native export format for Studio 5000/Logix Designer software.
  */
 
@@ -371,7 +371,7 @@ export interface L5XMember {
   '@_Dimension': string;
   '@_Radix': string;
   '@_Hidden': string;
-  '@_ExternalAccess': 'Read/Write' | 'Read Only' | 'None';
+  '@_ExternalAccess'?: string;
   '@_Target'?: string;
   '@_BitNumber'?: string;
   Description?: L5XDescription;
@@ -402,7 +402,7 @@ export interface L5XTag {
   '@_Constant'?: string;
   '@_CanForce'?: string;
   '@_Dimensions'?: string;
-  '@_ExternalAccess'?: 'Read/Write' | 'Read Only' | 'None';
+  '@_ExternalAccess'?: string;
   '@_Radix'?: string;
   '@_AliasFor'?: string;
   Description?: L5XDescription;
@@ -468,7 +468,7 @@ export interface L5XTagStructure {
 
 /**
  * Non-enumerable parser metadata used to retain the interleaving of unlike
- * structure member elements. fast-xml-parser otherwise groups them by name.
+ * structure member elements. The grouped node only keeps them by name.
  */
 export const L5X_STRUCTURE_MEMBER_ORDER = Symbol('l5xStructureMemberOrder');
 
@@ -882,6 +882,7 @@ export type L5XRoutineType = 'RLL' | 'ST' | 'FBD' | 'SFC' | 'Typeless' | 'Extern
  * RLL (Relay Ladder Logic) content
  */
 export interface L5XRLLContent {
+  '@_OnlineEditType'?: L5XOnlineEditType;
   Rung?: L5XRung | L5XRung[];
 }
 
@@ -898,6 +899,7 @@ export type L5XRungType = 'N' | 'E' | 'D' | 'I' | 'ID' | 'R' | 'RD';
  * ST (Structured Text) content
  */
 export interface L5XSTContent {
+  '@_OnlineEditType'?: L5XOnlineEditType;
   Line?: L5XLine | L5XLine[];
 }
 
@@ -1071,7 +1073,7 @@ export interface L5XSFCContent {
 // ============================================
 
 /**
- * Description/Comment element as emitted by fast-xml-parser.
+ * Description/Comment element as read-xml.ts groups it.
  * DescriptionType also permits direct and localized Value children.
  */
 export type L5XTextValue = string | { '#text'?: string; '#cdata'?: string };
@@ -1120,7 +1122,7 @@ export function parseLocalTagDimensions(value: string | undefined): number[] | u
 
 /**
  * Extract text from Description element
- * Handles various formats that fast-xml-parser may produce
+ * Handles various forms of a grouped text element
  */
 export function extractText(desc: L5XDescription | L5XDescription[] | undefined): string | undefined {
   if (desc === undefined) return undefined;

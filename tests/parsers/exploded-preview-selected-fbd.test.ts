@@ -109,6 +109,25 @@ describe('selected exploded-preview FBD loading', () => {
     expect(schemas).toEqual([{ path: ownerPath, kind: 'localTag', name: 'SharedBlock', maxBytes: schemaLimit }]);
   });
 
+  it('finds the tag of a Block and a called AOI that are written in another letter case', async () => {
+    const files = { ...fixture('aoi-context') };
+    files[programPath] = files[programPath].replace('Operand="SharedBlock"', 'Operand="SHAREDBLOCK"').replace('Name="ValveAOI"', 'Name="valveaoi"');
+    const load = async (extra: Record<string, string> = {}) => {
+      const { source, schemas } = preview({ ...files, ...extra });
+      return { ...await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), programPath), schemas };
+    };
+    const kinds = oracle('aoi-context').programs.find(item => item.name === 'ProcessSimulation')!.routines[0].fbd!.sheets[0].elements.map(item => item.kind);
+    const { routine, schemas } = await load();
+    expect(routine?.fbd?.diagnostics).toEqual([]);
+    expect(routine?.fbd?.sheets[0].elements.map(item => item.kind)).toEqual(kinds);
+    expect(schemas).toEqual([{ path: `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`, kind: 'tag', name: 'SharedBlock', maxBytes: schemaLimit }]);
+
+    const tagPath = `${root}/Programs/ProcessSimulation/Tags/SharedBlock.xml`;
+    const twice = await load({ [`${root}/Programs/ProcessSimulation/Tags/Second.xml`]: files[tagPath].replace('Name="SharedBlock"', 'Name="sharedblock"') });
+    expect(twice.routine?.fbd?.diagnostics).toContainEqual(expect.objectContaining({ code: 'FBD_AMBIGUOUS_BLOCK_OPERAND' }));
+    expect(twice.schemas).toEqual([]);
+  });
+
   it('keeps unavailable Block schemas partial without reading tag values or borrowing controller scope', async () => {
     const { source, reads } = preview(fixture('level-context'), false);
     const index = await indexExplodedPreview(source);
@@ -222,26 +241,34 @@ describe('selected exploded-preview FBD loading', () => {
     expect(reads).toEqual([aoiPath]);
   });
 
-  it.each(['NoType', 'Original', 'PendingEdits', 'TestEdits', 'OrginalPending', 'LastType', 'FutureEdit'])('preserves the existing unsupported FBD %s online-edit policy', async edit => {
+  it.each(['NoType', 'Original', 'PendingEdits', 'TestEdits', 'OrginalPending', 'LastType', 'FutureEdit'])('shows a single FBD body with the edit type %s', async edit => {
     const files = { ...fixture('level-context'), [programPath]: fixture('level-context')[programPath].replace('<FBDContent ', `<FBDContent OnlineEditType="${edit}" `) };
-    const { source, reads, schemas } = preview(files);
-    const index = await indexExplodedPreview(source);
-    reads.length = 0;
-    const result = await loadExplodedPreviewRoutine(source, index, programPath);
-    expect(result.routine).toBeUndefined();
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_FBD_ONLINE_EDIT', path: programPath }));
-    expect(reads).toEqual([programPath]);
-    expect(schemas).toEqual([]);
+    const load = async (sources: Parameters<typeof preview>[0]) => {
+      const { source } = preview(sources);
+      return loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), programPath);
+    };
+    const [plain, edited] = [await load(fixture('level-context')), await load(files)];
+    expect(edited.routine?.fbd).toEqual(plain.routine!.fbd);
+    expect(edited.routine?.editBodies?.map(body => body.onlineEditType)).toEqual([edit]);
+    expect(edited.diagnostics).toEqual(plain.diagnostics);
   });
 
-  it('does not silently select the first of repeated FBD bodies or reconstruct protected content', async () => {
-    for (const body of ['<FBDContent SheetOrientation="Landscape"/><FBDContent SheetOrientation="Landscape"/>', '<EncodedData>protected</EncodedData>']) {
-      const { source } = preview({ ...fixture('level-context'), [programPath]: `<Routine Name="MainFBD" Type="FBD">${body}</Routine>` });
-      const index = await indexExplodedPreview(source);
-      const result = await loadExplodedPreviewRoutine(source, index, programPath);
-      expect(result.routine).toBeUndefined();
-      expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: body.startsWith('<FBDContent') ? 'UNSUPPORTED_FBD_ONLINE_EDIT' : 'UNRENDERABLE_PREVIEW_ROUTINE' }));
-    }
+  it('reads the context that every FBD body needs', async () => {
+    const files = fixture('level-context'), body = /<FBDContent[\s\S]*<\/FBDContent>/.exec(files[programPath] as string)![0];
+    const { source } = preview({ ...files, [programPath]: (files[programPath] as string).replace(body, `<FBDContent OnlineEditType="Original"/>${body.replace('<FBDContent ', '<FBDContent OnlineEditType="PendingEdits" ')}`) });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), programPath);
+    const { source: plain } = preview(files);
+    const expected = await loadExplodedPreviewRoutine(plain, await indexExplodedPreview(plain), programPath);
+    expect(result.routine?.fbd?.sheets).toEqual([]);
+    expect(result.routine?.editBodies?.[1].fbd).toEqual(expected.routine!.fbd);
+    expect(result.references).toEqual(expected.references);
+  });
+
+  it('does not reconstruct protected content', async () => {
+    const { source } = preview({ ...fixture('level-context'), [programPath]: '<Routine Name="MainFBD" Type="FBD"><EncodedData>protected</EncodedData></Routine>' });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), programPath);
+    expect(result.routine).toBeUndefined();
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNRENDERABLE_PREVIEW_ROUTINE' }));
   });
 
   it('cancels a pending selected schema read before publishing the routine model', async () => {

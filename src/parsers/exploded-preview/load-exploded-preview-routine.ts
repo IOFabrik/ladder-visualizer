@@ -1,16 +1,16 @@
-import { createPredefinedDataTypes } from '../../data-types/predefined';
+import { createPredefinedDataType } from '../../data-types/predefined';
+import { nameKey } from '../../names';
 import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../bind-instructions';
-import { normalizeRoutine } from '../l5x/l5x-to-normalized';
+import { normalizeRoutine } from '../l5x/routines';
+import { routineBodies, routineNotices } from '../../routine-bodies';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
-import { indexPreviewEntries, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
+import { groupXml, type DecodedXml } from '../l5x/read-xml';
+import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
-import { readRootAttributes } from './v2/shared/read-root-attributes';
-import { readXmlFile, type XmlAssemblyState } from './v2/shared/read-xml-collection';
-import { restoreRllNumbers } from './v2/shared/routines/read-routines';
-import { restoreStructuredTextBody } from './v2/shared/routines/structured-text';
+import { numberRungs, restoreStructuredText } from './restore-routine';
 import { createModuleTypeReader } from './module-type-reader';
 import { selectedFBDContext } from './selected-fbd-context';
 import { selectedRoutineComparisonDocument } from './selected-routine-comparison';
@@ -49,7 +49,6 @@ export interface ExplodedPreviewRoutineResult {
 }
 
 const referencePath = /^(?:Program:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*)((?:\.(?:[A-Za-z_][A-Za-z_0-9]*|[0-9]+))*)$/i;
-const nameKey = (name: string) => name.toUpperCase();
 const literalWord = /^(?:true|false|null|nan|infinity)$/i;
 const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
 const systemBooleanOperand = /^S:(?:FS|Z|V|N|C)$/i;
@@ -151,8 +150,8 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
 
   function collectExpressionReferences(source: string, destination: Set<string>): void {
     const frames: ExpressionFrame[] = [{ argumentStart: 0, operands: [], references: [destination] }];
-    // The next token tells a call from a reference.
-    let pendingName: string | undefined;
+    // A name is a call only when "(" comes next. `end` and `adjacent` show whether other text, such as ":=", came between.
+    let pendingName: string | undefined, end = 0, adjacent = true;
     const finish = (frame: ExpressionFrame) => {
       const included = frame.mnemonic ? referenceOperands(frame.mnemonic, frame.operands) : undefined;
       const parent = frames[frames.length - 1].references;
@@ -164,11 +163,14 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
     };
     for (const match of source.matchAll(stToken)) {
       const token = match[0], start = match.index!;
+      adjacent &&= !source.slice(end, start).trim();
+      end = start + token.length;
       if (isComment(token)) continue;
       const frame = frames[frames.length - 1];
-      const mnemonic = token === '(' ? pendingName : undefined;
+      const mnemonic = token === '(' && adjacent ? pendingName : undefined;
       if (pendingName && !mnemonic) addReference(pendingName, frame.references[frame.references.length - 1]);
       pendingName = undefined;
+      adjacent = true;
       if (token === '(' || token === '[') {
         frames.push({ closer: token === '(' ? ')' : ']', mnemonic, argumentStart: start + 1, operands: [], references: [new Set()] });
       } else if (token === frame.closer && frames.length > 1) {
@@ -193,15 +195,16 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
     }
   }
 
+  const bodies = routineBodies(routine);
   if (routine.type === 'RLL') {
-    for (const rung of routine.rungs) for (const instruction of rung.instructions) {
+    for (const body of bodies) for (const rung of body.rungs) for (const instruction of rung.instructions) {
       const included = referenceOperands(instruction.mnemonic, instruction.operands);
       instruction.operands.forEach((operand, position) => {
         if (included[position]) collectExpressionReferences(operand, names);
       });
     }
   } else if (routine.type === 'FBD') {
-    for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
+    for (const body of bodies) for (const sheet of body.fbd?.sheets ?? []) for (const element of sheet.elements) {
       if ('operand' in element && element.operand) collectExpressionReferences(element.operand, names);
       if ('bindings' in element) for (const binding of element.bindings ?? []) {
         if (binding.argument) collectExpressionReferences(binding.argument, names);
@@ -213,14 +216,17 @@ function routineOperands(index: ExplodedPreviewIndex, owner: ExplodedPreviewOwne
         collectExpressionReferences(parameter, names);
       }
     }
-  } else collectExpressionReferences((routine.stContent ?? []).map(line => line.text).join('\n'), names);
+  } else for (const body of bodies) collectExpressionReferences((body.stContent ?? []).map(line => line.text).join('\n'), names);
   return [...names];
 }
 
 function declaredAOIs(index: ExplodedPreviewIndex, routine: NormalizedRoutine, diagnostics: PreviewDiagnostic[]): RLLAOIDefinition[] {
-  const mnemonics = new Set(routine.rungs.flatMap(rung => rung.instructions.map(instruction => nameKey(instruction.mnemonic))));
-  for (const sheet of routine.fbd?.sheets ?? []) for (const element of sheet.elements) {
-    if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
+  const mnemonics = new Set<string>();
+  for (const body of routineBodies(routine)) {
+    for (const rung of body.rungs) for (const instruction of rung.instructions) mnemonics.add(nameKey(instruction.mnemonic));
+    for (const sheet of body.fbd?.sheets ?? []) for (const element of sheet.elements) {
+      if (element.kind === 'add-on-instruction' && element.name) mnemonics.add(nameKey(element.name));
+    }
   }
   return calledPreviewAOIs(index, mnemonics, diagnostics, 'RLL').flatMap(aoi => {
     const parameters = completeAOIParameters(index, aoi);
@@ -259,7 +265,6 @@ async function resolveReferences(
     }
   }
   const dataTypes = new Map<string, L5XDataType | undefined>();
-  let predefined: ReturnType<typeof createPredefinedDataTypes> | undefined;
   const unique = (values: readonly ExplodedPreviewDeclaration[]) => values.length === 1 ? values[0] : undefined;
   const lookup = (name: string, ownerPath: string | undefined, qualified = false) => {
     const matching = (declarations.get(nameKey(name)) ?? []).filter(item => item.kind !== 'dataType');
@@ -322,7 +327,7 @@ async function resolveReferences(
         const moduleTypes = moduleCatalog?.filter(item => nameKey(item.name) === nameKey(typeName)) ?? [];
         const moduleType = moduleTypes.length === 1 ? moduleTypes[0] : undefined;
         const definitions = candidates.length || moduleTypes.length > 1 || moduleType?.resolution === 'Conflict' ? [] : moduleType?.members
-          ?? (predefined ??= createPredefinedDataTypes()).find(item => nameKey(item.name) === nameKey(typeName))?.members ?? [];
+          ?? createPredefinedDataType(typeName)?.members ?? [];
         const aoi = index.aois.filter(item => item.nameAvailable !== false && nameKey(item.name) === nameKey(typeName));
         const parameters = aoi.length === 1 ? completeAOIParameters(index, aoi[0]) ?? [] : [];
         const matching = [...definitions, ...parameters].filter(item => nameKey(item.name) === nameKey(member));
@@ -373,28 +378,32 @@ export async function loadExplodedPreviewRoutine(
     return { ...paths, diagnostics, references };
   }
   const operation = createPreviewOperation(options);
-  const bytesByPath = new Map<string, Uint8Array>();
-  const inventory = new Map<string, PreviewSourceEntry & { supplierPath: string }>();
-  const state: XmlAssemblyState = { diagnostics, files: new Map(), origins: new Map() };
-  const snapshot = { operation, readRaw: (path: string) => bytesByPath.get(path) };
-  const read = async (path: string) => {
+  let inventory: ReadonlyMap<string, PreviewFile> = new Map();
+  const read = async (path: string): Promise<Uint8Array | undefined> => {
     const entry = inventory.get(path);
     if (!entry || !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
       fail('UNREADABLE_PREVIEW_ENTRY', path, 'The entry is absent or ambiguous in the verified inventory.');
-      return false;
+      return undefined;
     }
     const { supplierPath, sizeBytes } = entry;
     operation.chargeBytes(sizeBytes, path);
     try {
       const bytes = await operation.wait(() => source.readBytes(supplierPath, { offset: 0, length: sizeBytes }), path);
       if (!(bytes instanceof Uint8Array) || bytes.length !== sizeBytes) throw new TypeError('Unexpected preview read length');
-      bytesByPath.set(path, bytes);
-      return true;
+      return bytes;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
       fail('UNREADABLE_PREVIEW_ENTRY', path, 'The entry could not supply its verified bytes.');
-      return false;
+      return undefined;
     }
+  };
+  const readXmlFile = async (path: string): Promise<DecodedXml | undefined> => {
+    const bytes = await read(path);
+    if (!bytes) return undefined;
+    const { data, errors } = operation.decodeXml(bytes, path);
+    operation.check(path);
+    for (const issue of errors ?? []) fail(issue.code ?? 'INVALID_PREVIEW_XML', path, issue.message);
+    return data;
   };
   const reportOperationFailure = (error: PreviewOperationError, path: string) =>
     fail(error.issue.code ?? 'INVALID_PREVIEW_XML', error.issue.location?.path ?? path, error.issue.message);
@@ -402,65 +411,54 @@ export async function loadExplodedPreviewRoutine(
   let structuredText: string | undefined;
   let comparisonDocument: PlcDocument | undefined;
   try {
-    const entries = source.entries;
-    operation.checkFileCount(entries.length);
-    const indexed = indexPreviewEntries(entries, operation);
-    for (const entry of indexed.entries) inventory.set(entry.path, entry);
-    if (await read(sourcePath)) {
-      const root = readXmlFile(snapshot, sourcePath, state);
-      const grouped = root?.grouped as L5XRoutine | undefined;
-      const attributes = root && readRootAttributes(root, snapshot, ['Name', 'Type']);
-      if (!root || root.name !== 'Routine' || !grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type || !attributes) {
+    inventory = previewInventory(source.entries, operation).files;
+    const file = await readXmlFile(sourcePath);
+    if (file) {
+      let grouped = file.xml.Routine as L5XRoutine | undefined;
+      if (!grouped || grouped['@_Name'] !== selected.name || grouped['@_Type'] !== type) {
         fail('INVALID_PREVIEW_ROUTINE', sourcePath, 'The routine descriptor does not match the selected routine.');
         return { ...paths, diagnostics, references };
       }
-      paths = { ...paths, sourceElements: root.decoded.sourceElements,
-        sourceElementPath: root.decoded.sourceElements[0]?.sourcePath, sourceIndexComplete: false };
-      if (type === 'RLL') restoreRllNumbers(snapshot, root, state);
+      paths = { ...paths, sourceElements: file.sourceElements, sourceElementPath: file.sourceElements[0].sourcePath, sourceIndexComplete: false };
+      if (type === 'RLL') numberRungs(file.root);
       if (type === 'ST') {
+        // The export writes the lines of each body to its own file, also when the body is empty.
+        const bodies = ensureArray(grouped.STContent).filter(content => typeof content === 'string' || content.Line === undefined);
         for (const sidecar of structuredTextSources ?? []) {
-          if (!await read(sidecar.path)) return { ...paths, diagnostics, references };
-          const text = restoreStructuredTextBody(snapshot, root, sidecar.path, state, sidecar.onlineEditType);
+          const bytes = await read(sidecar.path);
+          const text = bytes && restoreStructuredText(file.root, bytes, sidecar.onlineEditType, sidecar.path, operation, fail);
           if (text === undefined) return { ...paths, diagnostics, references };
           if (structuredTextSources?.length === 1) structuredText = text;
         }
+        if (bodies.length > (structuredTextSources?.length ?? 0)) {
+          fail('MISSING_PREVIEW_ST', sourcePath, 'The Structured Text file of this routine is missing from the preview.');
+          return { ...paths, diagnostics, references };
+        }
       }
+      const complete = type === 'FBD' ? file : { ...file, ...groupXml(file.root, file.content) };
+      grouped = complete.xml.Routine as L5XRoutine;
       const body = type === 'RLL' ? grouped.RLLContent : type === 'ST' ? grouped.STContent : grouped.FBDContent;
       if (body === undefined) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The routine does not contain a renderable body.');
-        return { ...paths, diagnostics, references };
-      }
-      if (type === 'FBD' && (ensureArray(grouped.FBDContent).length !== 1
-        || Object.prototype.hasOwnProperty.call(ensureArray(grouped.FBDContent)[0], '@_OnlineEditType'))) {
-        fail('UNSUPPORTED_FBD_ONLINE_EDIT', sourcePath, 'A preview is unavailable for repeated or online-edit FBD bodies.');
         return { ...paths, diagnostics, references };
       }
       if (options?.comparisonSource && type !== 'FBD') checkTextSize(grouped, type, operation, paths.structuredTextPath ?? sourcePath);
       const fbdContext = type === 'FBD' ? await selectedFBDContext(source, index, owner, grouped, inventory, operation, diagnostics) : undefined;
       routine = normalizeRoutine(grouped, fbdContext);
       operation.check(sourcePath);
-      if (routine.rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0)) {
+      const { hiddenEdits, unreadableRungs } = routineNotices(routine, `Routine ${routine.name}`);
+      for (const { message } of unreadableRungs) fail('UNREADABLE_PREVIEW_RUNG', sourcePath, message);
+      if (hiddenEdits && !options?.comparisonSource) fail('HIDDEN_PREVIEW_ONLINE_EDITS', sourcePath, hiddenEdits);
+      if (routineBodies(routine).some(({ rungs }) => rungs.some(rung => rung.raw.trim().replace(/;+$/, '') && rung.elements.length === 0))) {
         fail('UNRENDERABLE_PREVIEW_ROUTINE', sourcePath, 'The ladder routine contains an unparseable rung.');
         return { ...paths, diagnostics, references };
       }
-      if (options?.comparisonSource) comparisonDocument = selectedRoutineComparisonDocument(routine, root.decoded, state, operation);
-      // Selected XML and ST bytes are no longer needed after normalization.
-      bytesByPath.clear();
-      state.files.clear();
-      state.origins.clear();
-      state.textOrigins?.clear();
+      if (options?.comparisonSource) comparisonDocument = selectedRoutineComparisonDocument(routine, complete);
       const readDataType = async (declaration: ExplodedPreviewDeclaration): Promise<L5XDataType | undefined> => {
         const path = declaration.sourcePath;
-        if (declaration.inline || !await read(path)) return undefined;
-        try {
-          const detail = readXmlFile(snapshot, path, state);
-          const grouped = detail?.grouped as L5XDataType | undefined;
-          return detail?.name === 'DataType' && grouped?.['@_Name'] === declaration.name ? grouped : undefined;
-        } finally {
-          bytesByPath.delete(path);
-          state.files.delete(path);
-          state.origins.clear();
-        }
+        const detail = declaration.inline ? undefined : await readXmlFile(path);
+        const dataType = detail?.xml.DataType as L5XDataType | undefined;
+        return dataType?.['@_Name'] === declaration.name ? dataType : undefined;
       };
       const operands = routineOperands(index, owner, routine);
       const readModuleTypes = createModuleTypeReader(source, inventory, operation, diagnostics, index.declarations);
@@ -471,8 +469,7 @@ export async function loadExplodedPreviewRoutine(
     if (!(error instanceof PreviewOperationError)) throw error;
     // Invalid context XML does not invalidate an already normalized body.
     // Cancellation, resource limits and other operation failures still do.
-    if (!['INVALID_XML', 'INVALID_PREVIEW_XML_ENCODING', 'INVALID_PREVIEW_XML_DECLARATION',
-      'UNSUPPORTED_PREVIEW_XML_ENCODING', 'UNSAFE_XML_ENTITY'].includes(error.issue.code ?? '')) {
+    if (error.issue.code !== 'UNSAFE_XML_ENTITY') {
       routine = undefined;
       comparisonDocument = undefined;
     }

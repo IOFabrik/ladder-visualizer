@@ -36,11 +36,13 @@ const families: Readonly<Record<string, readonly string[]>> = {
   'compactlogix-5480': ['5069-L430ERMW', '5069-L450ERMW', '5069-L4100ERMW', '5069-L4200ERMW'],
 };
 
+const familyOfModel = new Map(Object.entries(families).flatMap(([family, models]) => models.map(model => [model, family] as const)));
+
 export function getRLLControllerFamily(processor?: string): string | undefined {
   if (!processor) return undefined;
   const catalog = processor.toUpperCase();
-  const exact = Object.entries(families).find(([, models]) => models.includes(catalog));
-  if (exact) return exact[0];
+  const exact = familyOfModel.get(catalog);
+  if (exact) return exact;
   // Rockwell ControlLogix/GuardLogix 5580 systems controller table:
   // https://www.rockwellautomation.com/en-gb/docs/technical/logix5000/_online/1756-um543/controllogix-5580-and-guardlogix-5580-controllers-/controllogix-and-guardlogix-systems.html
   // Anchoring excludes safety partners and unknown suffixes; NSE is a standard model.

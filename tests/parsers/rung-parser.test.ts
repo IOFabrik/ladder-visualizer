@@ -282,6 +282,25 @@ describe('rung grammar', () => {
     ]);
   });
 
+  it.each([
+    ['JSR(Sub,,B)', ['Sub', '', 'B'], [[4, 7], [8, 8], [9, 10]]],
+    ['JSR(Sub, ,B)', ['Sub', '', 'B'], [[4, 7], [9, 9], [10, 11]]],
+    ['JSR(Sub,)', ['Sub', ''], [[4, 7], [8, 8]]],
+    ['GSV(,,A,)', ['', '', 'A', ''], [[4, 4], [5, 5], [6, 7], [8, 8]]],
+    ['NOP()', [], []],
+    ['NOP( )', [], []],
+  ] as const)('keeps the place of every empty argument in %s', (text, operands, spans) => {
+    const { instructions: [instruction], diagnostics } = parseRungSyntax(`${text};`);
+    expect(diagnostics).toEqual([]);
+    expect(instruction.operands).toEqual(operands);
+    expect(instruction.operandSpans).toEqual(spans.map(([start, end]) => ({ start, end })));
+  });
+
+  it('gives no argument to an instruction that ends after its open parenthesis', () => {
+    expect(parseRungSyntax('XIC(').instructions[0].operands).toEqual([]);
+    expect(parseRungSyntax('ADD(A,').instructions[0].operands).toEqual(['A', '']);
+  });
+
   it('preserves deterministic nested branch order', () => {
     const result = parseRungSyntax('[XIC(A),[XIC(B),XIC(C)]]OTE(Output);');
     const outer = result.elements[0];

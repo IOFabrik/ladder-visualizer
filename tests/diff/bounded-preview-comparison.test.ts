@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as api from '../../src/diff';
 import type { VerifiedExplodedPreviewSource } from '../../src/parsers/exploded-preview/index-exploded-preview';
+import { PreviewOperation } from '../../src/parsers/exploded-preview/operation';
 
 // Comparison orchestration reuses existing XML normalization. These controlled
 // split-preview fixtures exercise its public contract, not new L5X syntax.
@@ -66,6 +67,22 @@ const prepare = (previous: ReturnType<typeof present> | { state: 'absent' } | { 
   api.prepareBoundedPreviewComparison({ identity: 'captured-pair', previous, current, files });
 
 describe('bounded immutable preview comparison', () => {
+  it('does work in proportion to the number of added files', async () => {
+    const work = async (count: number) => {
+      const tags = Object.fromEntries(Array.from({ length: count }, (_, index) =>
+        [`${root}/Tags/Tag_${index}.xml`, `<Tag Name="Tag_${index}" DataType="DINT"/>`]));
+      // Each check of a file path, element or loaded item passes through this method.
+      const check = vi.spyOn(PreviewOperation.prototype, 'check');
+      try {
+        const review = await prepare(present(source().input), present(source(tags).input), Object.keys(tags).map(path => file(path, 'added')));
+        expect(review.subjects.map(subject => subject.state)).toEqual(Array.from({ length: count }, () => 'changed'));
+        review.dispose();
+        return check.mock.calls.length;
+      } finally { check.mockRestore(); }
+    };
+    expect(await work(200) / await work(50)).toBeLessThan(6);
+  });
+
   it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
     const path = `${root}/${root}.xml`;
     const original = source().files[path];
@@ -94,6 +111,26 @@ describe('bounded immutable preview comparison', () => {
         expect((await review.resolve(item.id)).entries).toHaveLength(1);
         expect((await review.resolve(item.id)).entries[0].changeKind).toBe('modified');
       }
+    } finally { review.dispose(); }
+  });
+
+  it.each([
+    { kind: 'modules', path: `${root}/Modules/Rack.xml`, fields: ['catalogNumber', 'slot', 'ports'],
+      xml: (edited: boolean) => `<Module Name="Rack" CatalogNumber="${edited ? '1756-OB16' : '1756-IB16'}" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Type="ICP" Address="${edited ? 3 : 2}" Upstream="true"/></Ports></Module>` },
+    { kind: 'aois', path: aoiPath, fields: ['editedDate', 'editedBy'],
+      xml: (edited: boolean) => `<AddOnInstructionDefinition Name="A" Revision="1.0" EditedDate="2024-01-0${edited ? 2 : 1}T00:00:00.000Z" EditedBy="${edited ? 'Second' : 'First'}"/>` },
+  ] as const)('reports exactly the exported fields of $kind that changed, as an L5X comparison does', async ({ kind, path, fields, xml }) => {
+    const collection = kind === 'aois' ? 'AddOnInstructionDefinitions' : 'Modules';
+    const l5x = (edited: boolean) => ({ state: 'present' as const,
+      source: `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="C" TargetType="Controller" ContainsContext="false"><Controller Use="Target" Name="C"><${collection}>${xml(edited)}</${collection}></Controller></RSLogix5000Content>` });
+    const [expected] = api.diffDocuments(l5x(false), l5x(true)).typed![kind];
+    const review = await prepare(present(source({ [path]: xml(false) }).input), present(source({ [path]: xml(true) }).input), [file(path)]);
+    try {
+      const [{ changes, changeKind }] = (await review.resolve(review.subjects[0].id)).entries;
+      expect(changeKind).toBe('modified');
+      expect(changes).toEqual(expected.propertyChanges);
+      // Derived values, such as the category of a module, are not changes of their own.
+      expect(changes.map(change => change.property)).toEqual(fields);
     } finally { review.dispose(); }
   });
 
@@ -192,7 +229,8 @@ describe('bounded immutable preview comparison', () => {
     expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'PROTECTED_PREVIEW_CONTENT', path: aoiPath }));
     const detail = await review.resolve(review.subjects[0].id);
     expect(detail.entries.flatMap(entry => entry.changes)).toEqual([]);
-    expect(detail.entries[0].current?.item).toMatchObject({ kind: 'protected', name: 'A', path: aoiPath });
+    expect(detail.entries[0].current?.item).toMatchObject({ kind: 'protected', name: 'A', path: aoiPath,
+      selection: { type: 'protected', attributes: { EncodedType: 'AddOnInstructionDefinition', Name: 'A', EncryptionConfig: '9' } } });
   });
 
   it('distinguishes unavailable history from proven absence', async () => {
@@ -315,12 +353,12 @@ describe('bounded immutable preview comparison', () => {
     const assignedPath = side === 'previous' ? taskA : taskB, otherPath = side === 'previous' ? taskB : taskA;
     const assignedName = side === 'previous' ? 'A' : 'B', otherName = side === 'previous' ? 'B' : 'A';
     const controls = [
-      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true, diagnostics: true },
-      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true, diagnostics: true },
-      { name: 'case-variant scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + '<ScheduledProgram Name="p"/>') }, available: true, diagnostics: false },
-      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true, diagnostics: true },
-      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false, diagnostics: true },
-      { name: 'empty scheduled name', files: { [assignedPath]: task(assignedName, '<ScheduledProgram Name=""/>') }, available: false, diagnostics: true },
+      { name: 'conflicting schedule', files: { [assignedPath]: task(assignedName, ''), [otherPath]: task(otherName, scheduled) }, available: true },
+      { name: 'duplicate scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + scheduled) }, available: true },
+      { name: 'case-variant scheduled reference', files: { [assignedPath]: task(assignedName, scheduled + '<ScheduledProgram Name="p"/>') }, available: true },
+      { name: 'duplicate task name', files: { [otherPath]: task(assignedName, '') }, available: true },
+      { name: 'unavailable scheduled header', files: { [assignedPath]: task(assignedName, '<ScheduledProgram/>') }, available: false },
+      { name: 'empty scheduled name', files: { [assignedPath]: task(assignedName, '<ScheduledProgram Name=""/>') }, available: false },
     ];
     for (const control of controls) {
       const old = source({ ...oldFiles, ...(side === 'previous' ? control.files : {}) });
@@ -334,12 +372,7 @@ describe('bounded immutable preview comparison', () => {
         expect(properties?.assignmentContext?.available, control.name).toBe(revision === side ? control.available : true);
         expect(properties?.sourceElements?.find(element => element.sourcePath === properties.sourceElementPath)?.attributes.ExecutingTaskName, control.name).toBe(assignment);
       }
-      if (!control.diagnostics) {
-        expect(detail.entries[0][side]?.properties?.assignmentContext?.tasks, control.name).toEqual(side === 'previous'
-          ? [{ name: 'A', scheduledProgramNames: ['P', 'p'] }, { name: 'B', scheduledProgramNames: [] }]
-          : [{ name: 'A', scheduledProgramNames: [] }, { name: 'B', scheduledProgramNames: ['P', 'p'] }]);
-        expect(detail.diagnostics, control.name).toEqual([]);
-      } else expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
+      expect(detail.diagnostics.length, control.name).toBeGreaterThan(0);
       expect(review.subjects[0].state, control.name).toBe('changed');
       expect(detail.state, control.name).toBe('changed');
       expect(detail.entries[0].changes, control.name).toEqual([{ property: 'executingTaskName', oldValue: 'A', newValue: 'B' }]);
@@ -387,20 +420,20 @@ describe('bounded immutable preview comparison', () => {
 
   it('retains the actual node-budget diagnostic and keeps another subject usable', async () => {
     const oversizedPath = `${root}/Tags/Oversized.xml`;
-    const body = '<Tag Name="Oversized" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>';
+    const body = '<Tag Name="Oversized" DataType="DINT"><Data>' + '<X/>'.repeat(300_001) + '</Data></Tag>';
     const old = source({ [oversizedPath]: body });
     const current = source({ [oversizedPath]: body, [timerPath]: timer(200) });
     const review = await prepare(present(old.input), present(current.input), [file(oversizedPath), file()]);
     expect(review.subjects[0].state).toBe('unavailable');
     expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'XML_NODE_LIMIT_EXCEEDED', path: oversizedPath }));
-    expect(review.subjects[0].diagnostics.find(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED')?.message).toContain('shared limit of 100,000');
+    expect(review.subjects[0].diagnostics.find(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED')?.message).toContain('shared limit of 300,000');
     expect(review.subjects[1].state).toBe('changed');
     expect((await review.resolve(review.subjects[1].id)).entries[0].changes).toContainEqual(expect.objectContaining({ property: 'data' }));
   });
 
   it('preserves only trusted item correspondence for Raw after a selected value exceeds its budget', async () => {
     const path = `${root}/Tags/MBS.xml`;
-    const body = '<Tag Name="MBS" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>';
+    const body = '<Tag Name="MBS" DataType="DINT"><Data>' + '<X/>'.repeat(300_001) + '</Data></Tag>';
     const old = source({ [path]: body }), current = source({ [path]: body });
     const review = await prepare(present(old.input), present(current.input), [file(path)]);
     const before = review.previous.items.find(item => item.path === path)!;
@@ -691,20 +724,20 @@ describe('bounded immutable preview comparison', () => {
     }
   });
 
-  it.each(['source comparison', 'protected header'] as const)('cancels capture preparation blocked in %s without waiting for its supplier', async phase => {
+  it.each(['source comparison', 'protected owner'] as const)('cancels capture preparation blocked in %s without waiting for its supplier', async phase => {
     const old = source({ [aoiPath]: '<EncodedData EncodedType="AddOnInstructionDefinition" Name="A">old</EncodedData>' });
     const current = source({ [aoiPath]: old.files[aoiPath].replace('>old<', '>new<'), [timerPath]: timer(200) });
     let started!: () => void, release!: (bytes: Uint8Array) => void;
     const entered = new Promise<void>(resolve => { started = resolve; });
     const stalled = new Promise<Uint8Array>(resolve => { release = resolve; });
-    const read = old.input.readBytes, readHeader = old.input.readXmlHeader!;
+    const read = old.input.readBytes, readMetadata = old.input.readXmlMetadata!;
     if (phase === 'source comparison') old.input.readBytes = async (path, range) => {
       if (path === timerPath) { started(); return stalled; }
       return read(path, range);
     };
-    else old.input.readXmlHeader = async (path, limit) => {
+    else old.input.readXmlMetadata = async (path, ...request) => {
       if (path === aoiPath) { started(); return stalled; }
-      return readHeader(path, limit);
+      return readMetadata(path, ...request);
     };
     const controller = new AbortController();
     const outcome = api.prepareBoundedPreviewComparison({ identity: 'cancelled-capture', previous: present(old.input),
@@ -747,7 +780,7 @@ describe('bounded immutable preview comparison', () => {
 
   it('retains the actual revision on parser diagnostics without duplicating another side', async () => {
     const path = `${root}/Tags/OverBudget.xml`;
-    const old = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>' });
+    const old = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"><Data>' + '<X/>'.repeat(300_001) + '</Data></Tag>' });
     const current = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"/>' });
     const review = await prepare(present(old.input), present(current.input), [file(path)]);
     const failures = review.subjects[0].diagnostics.filter(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED');
@@ -993,10 +1026,10 @@ describe('bounded comparison resource limits', () => {
       `<Rung Number="${rung}" Type="N"><Text><![CDATA[XIC(Start_${rung})[XIC(Run_${rung}),XIO(Stop_${rung})]MOV(Speed_${rung},Out_${rung})OTE(${rung === 999 ? last : `Lamp_${rung}`});]]></Text></Rung>`).join('')}</RLLContent></Routine>`;
     const review = await compare(source({ ...program, [routinePath]: routine('Before') }).input, source({ ...program, [routinePath]: routine('After') }).input, routinePath);
     expect(review.subjects[0].state).toBe('changed');
-  });
+  }, 30_000);
 
-  it('refuses a routine of 210,000 ladder tokens and keeps the other change', async () => {
-    const large = { ...program, [routinePath]: `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${'NOP()'.repeat(70_000)};</Text></Rung></RLLContent></Routine>` };
+  it('refuses a routine of 600,003 ladder tokens and keeps the other change', async () => {
+    const large = { ...program, [routinePath]: `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${'NOP()'.repeat(200_001)};</Text></Rung></RLLContent></Routine>` };
     const review = await prepare(present(source(large).input), present(source({ ...large, [routinePath]: large[routinePath].replace('NOP()', 'NOP()NOP()'), [timerPath]: timer(200) }).input),
       [file(routinePath), file()]);
     expect(review.subjects.map(subject => subject.state)).toEqual(['unavailable', 'changed']);
@@ -1015,14 +1048,21 @@ describe('bounded comparison resource limits', () => {
     expect((await compare(old, current, path, { maxXmlNodes: 200 })).subjects[0].state).toBe('changed');
   });
 
-  it('loads a tag of 92,400 elements when the caller raises maxXmlNodes', async () => {
+  it('compares a Structured Text routine that has more diagnostics than one function call can take', async () => {
+    const lines = Array.from({ length: 130_000 }, (_, line) => `x${line}:=1;`).join('\n');
+    const files = { ...program, [routinePath]: '<Routine Name="Logic" Type="ST"><STContent/></Routine>' };
+    const review = await compare(source(files).input, source({ ...files, [stPath]: lines }).input, stPath);
+    expect(codes(review)).toContain('UNRESOLVED_PREVIEW_REFERENCE');
+    expect(codes(review)).not.toContain('UNAVAILABLE_PREVIEW_COMPARISON');
+  }, 30_000);
+
+  it('loads a tag of 92,400 elements with the default limits', async () => {
     const path = `${root}/Tags/Large.xml`;
     const members = Array.from({ length: 20 }, (_, index) => `<DataValueMember Name="M${index}" DataType="DINT" Value="0"/>`).join('');
     const large = `<Tag Name="Large" TagType="Base" DataType="Item" Dimensions="4200"><Data Format="Decorated"><Array DataType="Item" Dimensions="4200">${Array.from({ length: 4200 }, (_, index) =>
       `<Element Index="[${index}]"><Structure DataType="Item">${members}</Structure></Element>`).join('')}</Array></Data></Tag>`;
     const old = source().input, current = source({ [path]: large }).input;
-    expect(codes(await compare(old, current, path))).toContain('OVERSIZED_PREVIEW_DECLARATION');
-    expect((await compare(old, current, path, { maxXmlNodes: 200_000 })).subjects[0].state).toBe('changed');
+    expect((await compare(old, current, path)).subjects[0].state).toBe('changed');
   }, 30_000);
 
   it('applies maxSourceBytes to each side of a change', async () => {

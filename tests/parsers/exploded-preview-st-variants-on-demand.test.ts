@@ -50,6 +50,17 @@ describe('on-demand ST edit variants', () => {
     expect(reads).toEqual([descriptor, sidecar]);
   });
 
+  it.each([
+    ['the only body', '<STContent/>', {}],
+    ['one of two bodies', '<STContent OnlineEditType="Original"/><STContent OnlineEditType="Pending"/>', { [`${program}/Routines/Logic.Pending.st`]: 'Count := 1;' }],
+  ])('reports a missing text file for %s instead of an empty routine', async (_label, body, files) => {
+    const { source } = preview({ [descriptor]: `<Routine Name="Logic" Type="ST">${body}</Routine>`, ...files });
+    const result = await loadExplodedPreviewRoutine(source, await indexExplodedPreview(source), descriptor);
+    expect(result.routine).toBeUndefined();
+    expect(result.diagnostics).toEqual([{ code: 'MISSING_PREVIEW_ST', path: descriptor,
+      message: 'The Structured Text file of this routine is missing from the preview.' }]);
+  });
+
   it('restores every semantic sidecar in descriptor body order within the selected owner', async () => {
     const physical = `${program}/Routines/Physical.xml`;
     const original = `${program}/Routines/Logic.Original.st`;
@@ -66,10 +77,11 @@ describe('on-demand ST edit variants', () => {
     expect(index.diagnostics).toEqual([]);
     reads.length = 0;
     const result = await loadExplodedPreviewRoutine(source, index, physical);
-    expect(result.diagnostics).toEqual([]);
-    expect(result.routine?.stContent).toEqual([
-      { number: 0, text: 'Count := 2;' }, { number: 1, text: '' },
-      { number: 0, text: 'Count := 1;' }, { number: 1, text: '' },
+    expect(result.diagnostics.map(issue => issue.message)).toEqual(['Routine Logic has online edits. These bodies are not shown: PendingEdits.']);
+    expect(result.routine?.stContent).toEqual([{ number: 0, text: 'Count := 1;' }, { number: 1, text: '' }]);
+    expect(result.routine?.editBodies).toEqual([
+      { onlineEditType: 'PendingEdits', rungs: [], stContent: [{ number: 0, text: 'Count := 2;' }, { number: 1, text: '' }] },
+      { onlineEditType: 'Original', rungs: [], stContent: result.routine?.stContent },
     ]);
     expect(result.structuredTextPath).toBeUndefined();
     expect(result.structuredText).toBeUndefined();
@@ -94,8 +106,9 @@ describe('on-demand ST edit variants', () => {
     });
     const index = await indexExplodedPreview(source);
     const result = await loadExplodedPreviewRoutine(source, index, descriptor);
-    expect(result.diagnostics).toEqual([]);
-    expect(result.routine?.stContent).toEqual([{ number: 0, text: 'Count := 4;' }, { number: 0, text: 'Count := 5;' }]);
+    expect(result.diagnostics.map(issue => issue.code)).toEqual(['HIDDEN_PREVIEW_ONLINE_EDITS']);
+    expect(result.routine?.stContent).toEqual([{ number: 0, text: 'Count := 4;' }]);
+    expect(result.routine?.editBodies?.map(body => [body.onlineEditType, body.stContent?.[0].text])).toEqual([[undefined, 'Count := 4;'], ['', 'Count := 5;']]);
     expect(result.structuredTextSources).toEqual([{ path: empty, onlineEditType: '' }, { path: plain }]);
     expect(result.structuredTextPath).toBeUndefined();
   });

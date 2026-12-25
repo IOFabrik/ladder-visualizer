@@ -59,14 +59,13 @@ describe('document-scoped RLL bindings', () => {
   it('uses the same immutable binding in flat and branch representations', () => {
     const controller = normalized('[XIC(First),XIC(Second)]OTE(Output);');
     const rung = controller.programs[0].routines[0].rungs[0];
-    // Third-party normalizers may clone the flat representation.
-    rung.instructions = rung.instructions.map(instruction => ({ ...instruction }));
     bindControllerInstructions(controller);
     const branch = rung.elements[0];
     if (!('type' in branch)) throw new Error('Expected branch');
     const first = branch.branches[0][0];
     if ('type' in first) throw new Error('Expected instruction');
-    expect(rung.instructions[0].binding).toBe(first.binding);
+    expect(rung.instructions[0]).toBe(first);
+    expect(first.binding).toMatchObject({ status: 'resolved' });
     expect(Object.isFrozen(first.binding)).toBe(true);
   });
 

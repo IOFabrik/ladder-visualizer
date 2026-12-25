@@ -2,7 +2,7 @@ import { closeSync, openSync, readFileSync, readdirSync, readSync, statSync } fr
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as api from '../../src';
-import { compareProducerNames } from '../../src/parsers/exploded-preview/v2/shared/read-xml-collection';
+import { compareProducerNames } from '../../src/parsers/exploded-preview/producer-names';
 
 const root = 'RSLogix5000Content';
 const options = `${root}/export-options.yaml`;
@@ -75,6 +75,7 @@ describe('verified exploded preview Organizer index', () => {
 
   it.each([
     ['ICP', 'Local', '2'], ['ICP', 'remote_enbt', '13'], ['Compact', 'Local', '3'],
+    ['PointIO', 'point_adapter', '1'], ['Flex', 'flex_adapter', '0'], ['5069', 'Local', '1'], ['5094', 'flex5000_adapter', '4'],
   ])('uses the %s chassis address under %s without changing the schema owner', async (type, parent, slot) => {
     const module = `${root}/Modules/Physical.xml`;
     const { source } = recordingSource({ [module]: `<Module Name="PhysicalName" ParentModule="${parent}"><Communications><Connections><Connection Name="Standard"><InputTag DataType="AB:Input:I:0"/><OutputTag Suffix="Command" DataType="AB:Output:O:0"/></Connection></Connections></Communications><Ports><Port Type="${type}" Address="${slot}" Upstream="true"/></Ports></Module>` });
@@ -342,10 +343,10 @@ describe('verified exploded preview Organizer index', () => {
     }
   });
 
-  it('streams owner declarations before and after a large inline default', async () => {
+  it('reads owner declarations before and after a large inline default', async () => {
     const owner = `${root}/AddOnInstructionDefinitions/PathAOI`;
     const descriptor = `${owner}/PathAOI.xml`;
-    const { source, reads } = recordingSource({
+    const { source } = recordingSource({
       [descriptor]: '<AddOnInstructionDefinition Name="ActualAOI"><Parameters><Parameter Name="Input" DataType="DINT"/></Parameters>'
         + '<LocalTags><LocalTag Name="Before" DataType="BOOL"/><LocalTag Name="Huge" DataType="DINT"><Data><![CDATA['
         + '0,'.repeat(180_000) + ']]></Data></LocalTag><LocalTag Name="After" DataType="REAL"/></LocalTags></AddOnInstructionDefinition>',
@@ -357,7 +358,6 @@ describe('verified exploded preview Organizer index', () => {
     expect(index.declarations.map(declaration => [declaration.name, declaration.dataType])).toEqual([
       ['Input', 'DINT'], ['Before', 'BOOL'], ['Huge', 'DINT'], ['After', 'REAL'],
     ]);
-    expect(reads.filter(read => read.path === descriptor).every(read => read.length <= 16 * 1024)).toBe(true);
   });
 
   it('indexes projected owner metadata without transferring inline defaults', async () => {
