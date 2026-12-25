@@ -139,14 +139,14 @@ export type ModuleUsage = 'Target' | 'Context' | 'Reference';
 export type EKeyState = 'ExactMatch' | 'CompatibleModule' | 'Disabled';
 
 /**
- * Module port type
+ * Module port type. Every chassis and local bus except Point I/O is a `Backplane`.
  */
-export type PortType = 'Ethernet' | 'Backplane' | 'PointIO' | 'Serial' | 'USB' | 'ICP' | 'Unknown';
+export type PortType = 'Ethernet' | 'Backplane' | 'PointIO' | 'Serial' | 'USB' | 'Unknown';
 
 /**
- * Module category based on function
+ * Module category by the exported product type
  */
-export type ModuleCategory = 'Processor' | 'Communication' | 'DigitalInput' | 'DigitalOutput' | 'DigitalCombo' | 'AnalogInput' | 'AnalogOutput' | 'AnalogCombo' | 'Motion' | 'Safety' | 'Specialty' | 'Chassis' | 'Unknown';
+export type ModuleCategory = 'Digital I/O' | 'Analog I/O' | 'Communication' | 'Processor';
 
 /**
  * Port configuration for a module
@@ -209,7 +209,7 @@ export interface NormalizedModule {
   minorRevision?: number;
   
   // ---- Module Classification ----
-  /** Module category (derived from catalog number) */
+  /** Absent for any other product type */
   category?: ModuleCategory;
   
   // ---- Hierarchy/Topology ----

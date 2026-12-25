@@ -16,11 +16,11 @@ describe('bounded module topology in the public preview index', () => {
   it.each(['33.00', '34.01', '35.00'])('matches independently expected chassis, buses and numeric slots for %s', async revision => {
     const modules = [
       module('Local', 'CatalogNumber="1756-L73" ParentModule="Local" ParentModPortId="1"', port(1, 'ICP', '0', 17, true)),
-      module('Adapter', 'CatalogNumber="1734-AENT" ParentModule="Local" ParentModPortId="1"',
+      module('Adapter', 'CatalogNumber="1734-AENT" ProductType="12" ParentModule="Local" ParentModPortId="1"',
         port(1, 'ICP', '2', undefined, true) + port(2, 'PointIO', '0', 4) + port(3, 'ICP', '0', 7)),
       module('Slot10', 'ParentModule="Local" ParentModPortId="1"', port(1, 'ICP', '10', undefined, true)),
       module('Slot2', 'ParentModule="Adapter" ParentModPortId="2"', port(1, 'ICP', '2', undefined, true)),
-      module('Point1', 'ParentModule="Adapter" ParentModPortId="2"', port(1, 'ICP', '1', undefined, true)),
+      module('Point1', 'ParentModule="Adapter" ParentModPortId="2"', port(1, 'PointIO', '1', undefined, true)),
       module('UnknownPort', 'ParentModule="Adapter" ParentModPortId="99"'),
     ];
     const input = preview(Object.fromEntries(modules.map((xml, i) => [path(['Local', 'Adapter', 'Slot10', 'Slot2', 'Point1', 'UnknownPort'][i]), xml])), revision);
@@ -56,7 +56,7 @@ describe('bounded module topology in the public preview index', () => {
     expect(l5x.success).toBe(true);
     expect(actual).toEqual(shape(buildModuleHierarchy(l5x.data!.modules)));
     expect(entries.find(entry => entry.name === 'Adapter')?.moduleTopology).toMatchObject({
-      category: 'Chassis', parentModuleName: 'Local', parentPortId: 1, slot: 2,
+      category: 'Communication', parentModuleName: 'Local', parentPortId: 1, slot: 2,
       connections: [], ports: [{ id: 1, type: 'Backplane' }, { id: 2, type: 'PointIO', busSize: 4 }, { id: 3, type: 'Backplane', busSize: 7 }],
     });
   });

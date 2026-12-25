@@ -75,6 +75,7 @@ describe('verified exploded preview Organizer index', () => {
 
   it.each([
     ['ICP', 'Local', '2'], ['ICP', 'remote_enbt', '13'], ['Compact', 'Local', '3'],
+    ['PointIO', 'point_adapter', '1'], ['Flex', 'flex_adapter', '0'], ['5069', 'Local', '1'], ['5094', 'flex5000_adapter', '4'],
   ])('uses the %s chassis address under %s without changing the schema owner', async (type, parent, slot) => {
     const module = `${root}/Modules/Physical.xml`;
     const { source } = recordingSource({ [module]: `<Module Name="PhysicalName" ParentModule="${parent}"><Communications><Connections><Connection Name="Standard"><InputTag DataType="AB:Input:I:0"/><OutputTag Suffix="Command" DataType="AB:Output:O:0"/></Connection></Connections></Communications><Ports><Port Type="${type}" Address="${slot}" Upstream="true"/></Ports></Module>` });

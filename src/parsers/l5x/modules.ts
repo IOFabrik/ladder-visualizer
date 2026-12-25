@@ -1,8 +1,20 @@
+import { isBusPort } from '../../module-hierarchy';
 import type { L5XModule, L5XModules } from './l5x-types';
 import { ensureArray, extractText, parseBoolean, parseInt } from './l5x-types';
+import { parseOptionalBoolean } from './values';
 import type {
   ModuleCategory, ModuleConnection, ModulePort, ModuleUsage, NormalizedModule, PortType,
 } from '../../types/normalized';
+
+/** The CIP device types that a module can export as its `ProductType`. */
+const categories: Record<number, ModuleCategory | undefined> = {
+  7: 'Digital I/O', 10: 'Analog I/O', 12: 'Communication', 14: 'Processor',
+};
+/**
+ * The port types of a chassis or a local bus, as Logix Designer exports them.
+ * Neither the L5X schema nor the import/export manual lists the names.
+ */
+const busTypes = ['ICP', 'COMPACT', 'FLEX', '5069', '5094', 'RIOCHASSIS'];
 
 export function normalizeModules(modules: L5XModules | undefined): NormalizedModule[] {
   if (!modules) return [];
@@ -21,6 +33,8 @@ export function normalizeModule(
   // Module's own usage takes precedence over container usage
   const moduleUsage = (module['@_Use'] as ModuleUsage | undefined) || containerUsage;
   const catalogNumber = module['@_CatalogNumber'];
+  const productType = module['@_ProductType'] ? parseInt(module['@_ProductType'], undefined) : undefined;
+  const ports = normalizePorts(module.Ports);
 
   return {
     // Identification
@@ -31,20 +45,20 @@ export function normalizeModule(
 
     // Vendor/Product Info
     vendorId: module['@_Vendor'] ? parseInt(module['@_Vendor'], undefined) : undefined,
-    productType: module['@_ProductType'] ? parseInt(module['@_ProductType'], undefined) : undefined,
+    productType,
     productCode: module['@_ProductCode'] ? parseInt(module['@_ProductCode'], undefined) : undefined,
     majorRevision: module['@_Major'] ? parseInt(module['@_Major'], undefined) : undefined,
     minorRevision: module['@_Minor'] ? parseInt(module['@_Minor'], undefined) : undefined,
 
     // Classification
-    category: deriveModuleCategory(catalogNumber),
+    category: productType === undefined ? undefined : categories[productType],
 
     // Hierarchy
     parentModuleName: module['@_ParentModule'],
     parentPortId: module['@_ParentModPortId']
       ? parseInt(module['@_ParentModPortId'], undefined)
       : undefined,
-    slot: extractSlotFromPorts(module.Ports),
+    slot: slotOf(ports),
 
     // Configuration
     inhibited: parseBoolean(module['@_Inhibited']),
@@ -53,7 +67,7 @@ export function normalizeModule(
     eKeyState: normalizeEKeyState(module.EKey),
 
     // Ports
-    ports: normalizePorts(module.Ports),
+    ports,
 
     // Connections
     connections: normalizeConnections(module.Communications),
@@ -88,7 +102,7 @@ function normalizePorts(ports: L5XModule['Ports']): ModulePort[] {
     id: parseInt(port['@_Id'], 0),
     type: mapPortType(port['@_Type']),
     address: port['@_Address'],
-    upstream: parseBoolean(port['@_Upstream']),
+    upstream: parseOptionalBoolean(port['@_Upstream']) ?? false,
     busSize: port.Bus?.['@_Size'] ? parseInt(port.Bus['@_Size'], undefined) : undefined,
   }));
 }
@@ -101,33 +115,19 @@ function mapPortType(type: string | undefined): PortType {
 
   const typeUpper = type.toUpperCase();
   if (typeUpper.includes('ETHERNET') || typeUpper === 'ENET') return 'Ethernet';
-  if (typeUpper.includes('BACKPLANE') || typeUpper === 'ICP') return 'Backplane';
-  if (typeUpper.includes('POINTIO') || typeUpper === 'COMPACT') return 'PointIO';
+  if (typeUpper.includes('BACKPLANE') || busTypes.includes(typeUpper)) return 'Backplane';
+  if (typeUpper.includes('POINTIO')) return 'PointIO';
   if (typeUpper.includes('SERIAL') || typeUpper === 'RS232') return 'Serial';
   if (typeUpper.includes('USB')) return 'USB';
 
   return 'Unknown';
 }
 
-/**
- * Extract slot number from port configurations
- * Typically the slot is the address of a backplane/ICP port
- */
-function extractSlotFromPorts(ports: L5XModule['Ports']): number | undefined {
-  if (!ports) return undefined;
-
-  const portArray = ensureArray(ports.Port);
-
-  // Look for backplane/ICP port with an address
-  for (const port of portArray) {
-    const type = port['@_Type']?.toUpperCase() || '';
-    if ((type.includes('BACKPLANE') || type === 'ICP') && port['@_Address']) {
-      const slot = parseInt(port['@_Address'], undefined);
-      if (!isNaN(slot)) return slot;
-    }
-  }
-
-  return undefined;
+/** The slot on the port to the parent, or else the place of the module on its own bus. */
+function slotOf(ports: ModulePort[]): number | undefined {
+  const places = ports.filter(port => isBusPort(port) && /^\d+$/.test(port.address ?? ''));
+  const place = places.find(port => port.upstream) ?? places[0];
+  return place && Number(place.address);
 }
 
 /**
@@ -145,110 +145,4 @@ function normalizeConnections(communications: L5XModule['Communications']): Modu
     outputDataType: conn.OutputTag?.['@_DataType'],
     unicast: conn['@_Unicast'] ? parseBoolean(conn['@_Unicast']) : undefined,
   }));
-}
-
-/**
- * Derive module category from catalog number
- * Uses Rockwell naming conventions to classify modules
- */
-function deriveModuleCategory(catalogNumber: string | undefined): ModuleCategory {
-  if (!catalogNumber) return 'Unknown';
-
-  const cat = catalogNumber.toUpperCase();
-
-  // ControlLogix/CompactLogix processors
-  if (
-    cat.includes('-L') &&
-    (cat.includes('55') ||
-      cat.includes('61') ||
-      cat.includes('62') ||
-      cat.includes('63') ||
-      cat.includes('64') ||
-      cat.includes('71') ||
-      cat.includes('72') ||
-      cat.includes('73') ||
-      cat.includes('74') ||
-      cat.includes('75') ||
-      cat.includes('80') ||
-      cat.includes('81') ||
-      cat.includes('82') ||
-      cat.includes('83') ||
-      cat.includes('85'))
-  ) {
-    return 'Processor';
-  }
-
-  // Communication modules
-  if (
-    cat.includes('-EN') ||
-    cat.includes('-CN') ||
-    cat.includes('-DN') ||
-    cat.includes('-DHRIO') ||
-    cat.includes('-RIO') ||
-    cat.includes('-NET')
-  ) {
-    return 'Communication';
-  }
-
-  // Safety modules
-  if (
-    cat.includes('/A') ||
-    cat.includes('/B') ||
-    cat.includes('SAFETY') ||
-    (cat.includes('-S') && !cat.includes('-SC'))
-  ) {
-    return 'Safety';
-  }
-
-  // Motion modules
-  if (cat.includes('-M0') || cat.includes('-M1') || cat.includes('-M2') || cat.includes('-HM')) {
-    return 'Motion';
-  }
-
-  // Digital I/O
-  if (cat.includes('-IB') || cat.includes('-IA') || cat.includes('-IG')) {
-    return 'DigitalInput';
-  }
-  if (cat.includes('-OB') || cat.includes('-OA') || cat.includes('-OW') || cat.includes('-OG')) {
-    return 'DigitalOutput';
-  }
-  if (cat.includes('-IQ') && cat.includes('O')) {
-    return 'DigitalCombo';
-  }
-  if (cat.includes('-IQ') || cat.includes('-IV')) {
-    return 'DigitalInput';
-  }
-  if (cat.includes('-OQ') || cat.includes('-OV')) {
-    return 'DigitalOutput';
-  }
-
-  // Analog I/O
-  if (cat.includes('-IF') || cat.includes('-IR') || cat.includes('-IT') || cat.includes('-IH')) {
-    return 'AnalogInput';
-  }
-  if (cat.includes('-OF') || cat.includes('-OE')) {
-    return 'AnalogOutput';
-  }
-  if (cat.includes('-COMBO')) {
-    return 'AnalogCombo';
-  }
-
-  // Chassis
-  if (
-    cat.includes('-A') &&
-    (cat.includes('4') ||
-      cat.includes('7') ||
-      cat.includes('10') ||
-      cat.includes('13') ||
-      cat.includes('17'))
-  ) {
-    return 'Chassis';
-  }
-
-  // Specialty (thermocouple, RTD, weighing, etc.)
-  if (cat.includes('-TC') || cat.includes('-RTB') || cat.includes('-WS')) {
-    return 'Specialty';
-  }
-
-  return 'Unknown';
 }

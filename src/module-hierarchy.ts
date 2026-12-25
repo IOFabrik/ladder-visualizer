@@ -9,6 +9,9 @@ export type ModuleHierarchyNode =
   | { kind: 'buses'; module: NormalizedModule; children: ModuleHierarchyNode[] }
   | { kind: 'unresolved'; children: ModuleHierarchyNode[] };
 
+/** Whether a port belongs to a chassis or a local bus. Only the address of such a port is a slot number. */
+export const isBusPort = (port: ModulePort) => port.type === 'Backplane' || port.type === 'PointIO';
+
 /** Preserve the production L5X hierarchy. Ambiguous and cyclic parents remain reachable. */
 export function buildModuleHierarchy(modules: readonly NormalizedModule[]): ModuleHierarchyNode[] {
   const unresolved = new Set<number>();
@@ -46,7 +49,7 @@ export function buildModuleHierarchy(modules: readonly NormalizedModule[]): Modu
     const children = node.children.map(withPorts);
     if (node.kind !== 'module') return { ...node, children };
     const module = node.module;
-    const buses = module.ports.filter(port => port.busSize !== undefined && ['ICP', 'Backplane', 'PointIO'].includes(port.type));
+    const buses = module.ports.filter(port => port.busSize !== undefined && isBusPort(port));
     if (!buses.length) return { ...node, children };
     const rest = [...children];
     const ports: ModuleHierarchyNode[] = buses.map(port => {
