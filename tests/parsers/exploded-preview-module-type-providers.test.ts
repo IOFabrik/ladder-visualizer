@@ -115,6 +115,20 @@ describe('module-defined types reached through ordinary declarations', () => {
     expect(schemas).toEqual([]);
   });
 
+  it.each([
+    ['an oversized', ' '.repeat(256 * 1024) + '<Module Name="First"/>'], ['an empty', ''],
+    ['a damaged', '<Module><Unclosed></Module>'], ['an unsafe', '<!DOCTYPE Module><Module/>'],
+  ])('rejects %s schema projection without reading the original', async (_, projection) => {
+    const {source, reads} = fixture('XIC(Copy.Ready);');
+    const index = await indexExplodedPreview(source);
+    reads.length = 0;
+    const result = await loadExplodedPreviewRoutine({...source, async readXmlSchema() {return new TextEncoder().encode(projection);}}, index, routine);
+    expect(result.routine).toBeDefined();
+    expect(result.references.some(item => item.dataType !== undefined)).toBe(false);
+    expect(result.diagnostics.length).toBeGreaterThan(0);
+    expect(reads).toEqual([routine]);
+  });
+
   it('rejects a mismatched physical owner without accepting partial matching providers', async () => {
     const {source, schemas} = fixture('XIC(Copy.Ready)XIC(Copy.Channels[0].Enabled);');
     const index = await indexExplodedPreview(source);

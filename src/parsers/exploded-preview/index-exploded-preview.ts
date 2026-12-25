@@ -304,37 +304,36 @@ export async function indexExplodedPreview(
     operation.chargeBytes(bytes.byteLength, path);
     return bytes;
   };
+  const utf8 = () => new TextDecoder('utf-8', { fatal: true });
+  const parse = (text: string, { path }: LayoutFile, endAt?: Parameters<typeof parseXml>[3]): XmlElement => {
+    const { root, encoding, nodes } = parseXml(text, {
+      maxNodes: operation.limits.maxXmlNodes - operation.usage.xmlNodes, maxDepth: operation.limits.maxXmlDepth,
+    }, () => operation.check(path), endAt);
+    if (encoding && !/^utf-8$/i.test(encoding)) throw new Error('Preview metadata requires UTF-8 XML 1.0.');
+    operation.chargeNodes(nodes, path);
+    return root;
+  };
   /** Read a file only up to the opening tag of its root, or of the child `endAt` of the root. */
   const readHeader = async (entry: LayoutFile, root: string, endAt?: string): Promise<XmlElement> => {
     const limit = Math.min(entry.sizeBytes, maxHeaderBytes);
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    const projected = !endAt && source.readXmlHeader
-      ? await readProjection(entry, limit, () => source.readXmlHeader!(entry.supplierPath, limit)) : undefined;
+    const isEnd = (element: XmlElement, depth: number) => depth === 0 ? !endAt || element.name !== root : depth === 1 && element.name === endAt && !element.uri;
+    if (!endAt && source.readXmlHeader) {
+      return parse(utf8().decode(await readProjection(entry, limit, () => source.readXmlHeader!(entry.supplierPath, limit))), entry, isEnd);
+    }
+    const decoder = utf8();
     let text = '';
     for (let offset = 0; ; offset += headerChunkBytes) {
-      const isLast = !!projected || offset + headerChunkBytes >= limit;
-      text += decoder.decode(projected ?? await readRange(entry, offset, Math.min(headerChunkBytes, limit - offset)), { stream: true });
-      try {
-        const { root: element, encoding } = parseXml(text, { maxNodes: Infinity, maxDepth: operation.limits.maxXmlDepth }, () => operation.check(entry.path),
-          (element, depth) => depth === 0 ? !endAt || element.name !== root : depth === 1 && element.name === endAt && !element.uri);
-        if (encoding && !/^utf-8$/i.test(encoding)) throw new Error('Preview metadata requires UTF-8 XML 1.0.');
-        operation.chargeNodes(1 + childElements(element).length, entry.path);
-        return element;
-      } catch (error) {
+      text += decoder.decode(await readRange(entry, offset, Math.min(headerChunkBytes, limit - offset)), { stream: true });
+      try { return parse(text, entry, isEnd); }
+      catch (error) {
         // The text can end inside a tag.
-        if (isLast || !(error instanceof XmlError) || error.code !== 'INVALID') throw error;
+        if (offset + headerChunkBytes >= limit || !(error instanceof XmlError) || error.code !== 'INVALID') throw error;
       }
     }
   };
-  const readTree = async (entry: LayoutFile, paths: readonly string[]): Promise<XmlElement> => {
-    const bytes = source.readXmlMetadata
-      ? await readProjection(entry, maxMetadataProjectionBytes, () => source.readXmlMetadata!(entry.supplierPath, paths, maxMetadataProjectionBytes))
-      : await readRange(entry, 0, entry.sizeBytes);
-    const { data, errors } = operation.decodeXml(bytes, entry.path);
-    operation.check(entry.path);
-    if (!data) throw new Error(errors?.[0].message);
-    return data.root;
-  };
+  const readTree = async (entry: LayoutFile, paths: readonly string[]): Promise<XmlElement> => parse(utf8().decode(source.readXmlMetadata
+    ? await readProjection(entry, maxMetadataProjectionBytes, () => source.readXmlMetadata!(entry.supplierPath, paths, maxMetadataProjectionBytes))
+    : await readRange(entry, 0, entry.sizeBytes)), entry);
   /** The root element of a file. Without paths, only its opening tag is read. */
   const metadata = async (entry: LayoutFile, root: string, paths?: readonly string[]): Promise<XmlElement | undefined> => {
     try {
@@ -347,6 +346,7 @@ export async function indexExplodedPreview(
       return element;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
+      if (error instanceof XmlError) operation.chargeNodes(error.nodes + (error.code === 'NODES' ? 1 : 0), entry.path);
       if (error instanceof ProtectedDefinitionError) protectedDefinitions.set(entry.path, error.attributes);
       report('INVALID_PREVIEW_METADATA', entry.path, error instanceof Error ? error.message : 'The preview metadata could not be read.');
       return undefined;

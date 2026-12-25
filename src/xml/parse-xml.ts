@@ -23,6 +23,8 @@ export interface XmlDocument {
   root: XmlElement;
   /** Encoding that the XML declaration names. */
   encoding?: string;
+  /** Number of elements. */
+  nodes: number;
 }
 
 export interface XmlLimits {
@@ -232,12 +234,12 @@ export function parseXml(source: string, limits: XmlLimits, check: () => void = 
     const element: XmlElement = { name, uri: namespaceOf(name, start, false), attributes, children: [], start, end: at };
     if (parent) parent.element.children.push(element);
     else root = element;
-    if (endAt?.(element, stack.length)) return { root: root!, encoding };
+    if (endAt?.(element, stack.length)) return { root: root!, encoding, nodes };
     if (selfClosing) scope = outerScope;
     else stack.push({ element, hasText: false, outerScope });
   }
   if (stack.length) stop(`The element ${stack[stack.length - 1].element.name} is not closed.`, source.length);
-  return { root: root ?? stop('There is no root element.', source.length), encoding };
+  return { root: root ?? stop('There is no root element.', source.length), encoding, nodes };
 }
 
 /** Every element from `root` down, in the order of the file. */
