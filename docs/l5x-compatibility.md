@@ -53,7 +53,7 @@ The caller checks the manifest and keeps the original bytes. The
 [folder example](../README.md#run-the-folder-example) needs no ACD file.
 
 Each load has its own budget. By default it accepts 2,048 files, 10 MiB of source,
-100,000 XML elements and 64 levels of nesting. Each line of a Structured Text file
+300,000 XML elements and 64 levels of nesting. Each line of a Structured Text file
 counts as an element. A load that exceeds a limit returns a diagnostic, never an
 empty item.
 

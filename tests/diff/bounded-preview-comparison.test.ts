@@ -420,20 +420,20 @@ describe('bounded immutable preview comparison', () => {
 
   it('retains the actual node-budget diagnostic and keeps another subject usable', async () => {
     const oversizedPath = `${root}/Tags/Oversized.xml`;
-    const body = '<Tag Name="Oversized" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>';
+    const body = '<Tag Name="Oversized" DataType="DINT"><Data>' + '<X/>'.repeat(300_001) + '</Data></Tag>';
     const old = source({ [oversizedPath]: body });
     const current = source({ [oversizedPath]: body, [timerPath]: timer(200) });
     const review = await prepare(present(old.input), present(current.input), [file(oversizedPath), file()]);
     expect(review.subjects[0].state).toBe('unavailable');
     expect(review.subjects[0].diagnostics).toContainEqual(expect.objectContaining({ code: 'XML_NODE_LIMIT_EXCEEDED', path: oversizedPath }));
-    expect(review.subjects[0].diagnostics.find(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED')?.message).toContain('shared limit of 100,000');
+    expect(review.subjects[0].diagnostics.find(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED')?.message).toContain('shared limit of 300,000');
     expect(review.subjects[1].state).toBe('changed');
     expect((await review.resolve(review.subjects[1].id)).entries[0].changes).toContainEqual(expect.objectContaining({ property: 'data' }));
   });
 
   it('preserves only trusted item correspondence for Raw after a selected value exceeds its budget', async () => {
     const path = `${root}/Tags/MBS.xml`;
-    const body = '<Tag Name="MBS" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>';
+    const body = '<Tag Name="MBS" DataType="DINT"><Data>' + '<X/>'.repeat(300_001) + '</Data></Tag>';
     const old = source({ [path]: body }), current = source({ [path]: body });
     const review = await prepare(present(old.input), present(current.input), [file(path)]);
     const before = review.previous.items.find(item => item.path === path)!;
@@ -780,7 +780,7 @@ describe('bounded immutable preview comparison', () => {
 
   it('retains the actual revision on parser diagnostics without duplicating another side', async () => {
     const path = `${root}/Tags/OverBudget.xml`;
-    const old = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"><Data>' + '<X/>'.repeat(100001) + '</Data></Tag>' });
+    const old = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"><Data>' + '<X/>'.repeat(300_001) + '</Data></Tag>' });
     const current = source({ [path]: '<Tag Name="OverBudget" DataType="DINT"/>' });
     const review = await prepare(present(old.input), present(current.input), [file(path)]);
     const failures = review.subjects[0].diagnostics.filter(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED');
@@ -1028,8 +1028,8 @@ describe('bounded comparison resource limits', () => {
     expect(review.subjects[0].state).toBe('changed');
   }, 30_000);
 
-  it('refuses a routine of 210,000 ladder tokens and keeps the other change', async () => {
-    const large = { ...program, [routinePath]: `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${'NOP()'.repeat(70_000)};</Text></Rung></RLLContent></Routine>` };
+  it('refuses a routine of 600,003 ladder tokens and keeps the other change', async () => {
+    const large = { ...program, [routinePath]: `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${'NOP()'.repeat(200_001)};</Text></Rung></RLLContent></Routine>` };
     const review = await prepare(present(source(large).input), present(source({ ...large, [routinePath]: large[routinePath].replace('NOP()', 'NOP()NOP()'), [timerPath]: timer(200) }).input),
       [file(routinePath), file()]);
     expect(review.subjects.map(subject => subject.state)).toEqual(['unavailable', 'changed']);
@@ -1048,14 +1048,21 @@ describe('bounded comparison resource limits', () => {
     expect((await compare(old, current, path, { maxXmlNodes: 200 })).subjects[0].state).toBe('changed');
   });
 
-  it('loads a tag of 92,400 elements when the caller raises maxXmlNodes', async () => {
+  it('compares a Structured Text routine that has more diagnostics than one function call can take', async () => {
+    const lines = Array.from({ length: 130_000 }, (_, line) => `x${line}:=1;`).join('\n');
+    const files = { ...program, [routinePath]: '<Routine Name="Logic" Type="ST"><STContent/></Routine>' };
+    const review = await compare(source(files).input, source({ ...files, [stPath]: lines }).input, stPath);
+    expect(codes(review)).toContain('UNRESOLVED_PREVIEW_REFERENCE');
+    expect(codes(review)).not.toContain('UNAVAILABLE_PREVIEW_COMPARISON');
+  }, 30_000);
+
+  it('loads a tag of 92,400 elements with the default limits', async () => {
     const path = `${root}/Tags/Large.xml`;
     const members = Array.from({ length: 20 }, (_, index) => `<DataValueMember Name="M${index}" DataType="DINT" Value="0"/>`).join('');
     const large = `<Tag Name="Large" TagType="Base" DataType="Item" Dimensions="4200"><Data Format="Decorated"><Array DataType="Item" Dimensions="4200">${Array.from({ length: 4200 }, (_, index) =>
       `<Element Index="[${index}]"><Structure DataType="Item">${members}</Structure></Element>`).join('')}</Array></Data></Tag>`;
     const old = source().input, current = source({ [path]: large }).input;
-    expect(codes(await compare(old, current, path))).toContain('OVERSIZED_PREVIEW_DECLARATION');
-    expect((await compare(old, current, path, { maxXmlNodes: 200_000 })).subjects[0].state).toBe('changed');
+    expect((await compare(old, current, path)).subjects[0].state).toBe('changed');
   }, 30_000);
 
   it('applies maxSourceBytes to each side of a change', async () => {

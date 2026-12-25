@@ -89,9 +89,9 @@ inspection.
 All loaders accept the existing operation timeout, byte, node, depth, and
 cancellation budgets. Declaration and property responses are limited to 8 MiB.
 Selected declarations also reject arrays with more than 16,384 elements in one
-expansion or models that require more than 100,000 visited objects. Oversized
-results retain selected exported headers and the physical original path, but do
-not supply a model that could block the browser during expansion.
+expansion. Oversized results retain selected exported headers and the physical
+original path, but do not supply a model that could block the browser during
+expansion.
 
 A missing model means unavailable supported content. It does not prove empty
 content. Original files remain a separate caller-controlled inspection path.
