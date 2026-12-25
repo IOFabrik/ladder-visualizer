@@ -3,7 +3,7 @@ import evidence from '../fixtures/rll/sdk-v34.json';
 import { bindControllerInstructions } from '../../src/parsers/bind-instructions';
 import { parseRungSyntax } from '../../src/parsers/rung-parser';
 import { diffControllers } from '../../src/diff';
-import type { NormalizedController } from '../../src/types';
+import type { NormalizedController, NormalizedDataType } from '../../src/types';
 import { parseController } from '../parse-controller';
 
 function sdkSource(softwareRevision?: string): string {
@@ -83,6 +83,21 @@ describe('document-scoped RLL bindings', () => {
     expect(sourceTypes()).toBeUndefined();
     controller.programs[0].tags = [];
     expect(sourceTypes()).toEqual(['String type']);
+  });
+
+  it('follows an alias to a member of a data type, but not to a name that several types share', () => {
+    const controller = normalized('MOV(Alias.Level,Dest);');
+    const sourceTypes = () => {
+      bindControllerInstructions(controller);
+      return controller.programs[0].routines[0].rungs[0].instructions[0].binding?.operands[0].types;
+    };
+    const tank: NormalizedDataType = { name: 'Tank', family: 'NoFamily', class: 'User', members: [{ name: 'Level', dataType: 'STRING', dimension: 0 }] };
+    controller.dataTypeCatalog = [tank];
+    controller.tags = [{ name: 'Tank1', tagType: 'Base', dataType: 'Tank', scope: 'Controller' }];
+    controller.programs[0].tags = [{ name: 'Alias', tagType: 'Alias', dataType: '', aliasFor: 'Tank1', scope: 'Program' }];
+    expect(sourceTypes()).toEqual(['String type']);
+    controller.dataTypeCatalog.push({ ...tank });
+    expect(sourceTypes()).not.toEqual(['String type']);
   });
 
   it('does not count catalog or category changes as logical changes', () => {

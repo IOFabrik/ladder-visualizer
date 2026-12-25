@@ -1,6 +1,6 @@
 /** Attach the resolved meaning of every ladder instruction to the parsed controller. */
 import type {
-  NormalizedController, NormalizedAOI, NormalizedProgram, NormalizedRoutine,
+  NormalizedController, NormalizedAOI, NormalizedDataType, NormalizedProgram, NormalizedRoutine,
 } from '../types/normalized';
 import { isBranchGroup, type Instruction, type RungElement } from '../types/instructions';
 import { resolveRLLInstruction, type RLLInstructionBinding, type RLLResolutionContext } from '../rll';
@@ -18,31 +18,34 @@ function resolutionContext(controller: NormalizedController): RLLResolutionConte
 interface TypedDeclaration { name: string; dataType: string; aliasFor?: string }
 type RoutineOwner = NormalizedProgram | NormalizedAOI;
 
+/** Each name with its only item. A name that occurs more than once has no item. */
+function indexByName<T extends { name: string }>(items: readonly T[]): ReadonlyMap<string, T | undefined> {
+  const index = new Map<string, T | undefined>();
+  for (const item of items) index.set(item.name, index.has(item.name) ? undefined : item);
+  return index;
+}
+
 /** Only resolve declared names/member paths. Opaque expressions remain unknown. */
-function operandTypeLookup(controller: NormalizedController, owner: RoutineOwner): RLLResolutionContext['lookupOperandType'] {
-  const own: TypedDeclaration[] = 'tags' in owner
+function operandTypeLookup(
+  controllerTags: ReadonlyMap<string, TypedDeclaration | undefined>,
+  types: ReadonlyMap<string, NormalizedDataType | undefined>,
+  owner: RoutineOwner,
+): RLLResolutionContext['lookupOperandType'] {
+  const own = indexByName<TypedDeclaration>('tags' in owner
     ? [...owner.tags, ...(owner.localTags ?? []), ...(owner.parameters ?? [])]
-    : [...owner.parameters, ...owner.localTags];
-  const controllerDeclarations = controller.tags;
-  const types = controller.dataTypeCatalog ?? controller.dataTypes;
-  const unique = (declarations: readonly TypedDeclaration[], name: string) => {
-    const candidates = declarations.filter(declaration => declaration.name === name);
-    return candidates.length === 1 ? candidates[0] : undefined;
-  };
+    : [...owner.parameters, ...owner.localTags]);
+  const find = (name: string) => (own.has(name) ? own : controllerTags).get(name);
   return operand => {
     // Indices do not change an element's declared type; their expressions are not checked.
     const path = operand.replace(/\[[^[\]]*\]/g, '');
     if (!/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\.\d+)*$/.test(path)) return undefined;
     const [root, ...members] = path.split('.');
-    const localCandidates = own.filter(declaration => declaration.name === root);
-    let declaration = localCandidates.length ? unique(own, root) : unique(controllerDeclarations, root);
+    let declaration = find(root);
     const visited = new Set<string>();
     while (declaration?.aliasFor) {
       if (visited.has(declaration.name) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(declaration.aliasFor)) return undefined;
       visited.add(declaration.name);
-      const aliasName = declaration.aliasFor;
-      declaration = own.some(candidate => candidate.name === aliasName)
-        ? unique(own, aliasName) : unique(controllerDeclarations, aliasName);
+      declaration = find(declaration.aliasFor);
     }
     if (!declaration) return undefined;
     let dataType = declaration.dataType;
@@ -51,10 +54,8 @@ function operandTypeLookup(controller: NormalizedController, owner: RoutineOwner
         dataType = 'BOOL';
         continue;
       }
-      const definitions = types.filter(type => type.name === dataType);
-      if (definitions.length !== 1) return undefined;
-      const candidates = definitions[0].members.filter(candidate => candidate.name === member);
-      if (candidates.length !== 1) return undefined;
+      const candidates = types.get(dataType)?.members.filter(candidate => candidate.name === member);
+      if (candidates?.length !== 1) return undefined;
       dataType = candidates[0].dataType;
     }
     return dataType;
@@ -86,8 +87,9 @@ export function bindRoutineInstructions(routine: NormalizedRoutine, resolution: 
 
 export function bindControllerInstructions(controller: NormalizedController): void {
   const base = resolutionContext(controller);
+  const tags = indexByName(controller.tags), types = indexByName(controller.dataTypeCatalog ?? controller.dataTypes);
   for (const owner of [...controller.programs, ...controller.aois]) {
-    const resolution = { ...base, lookupOperandType: operandTypeLookup(controller, owner) };
+    const resolution = { ...base, lookupOperandType: operandTypeLookup(tags, types, owner) };
     for (const routine of owner.routines) bindRoutineInstructions(routine, resolution);
   }
 }
