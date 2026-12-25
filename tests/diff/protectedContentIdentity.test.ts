@@ -76,13 +76,11 @@ describe('identity of protected content', () => {
     }
   });
 
-  it.each(['missing name', 'missing type'])('uses the entire authoritative logical dictionary with %s', mode => {
+  it.each(['missing name', 'missing type'])('does not guess an identity for protected content with a %s', mode => {
     const oldResult = parseDocumentString(native('opaque-identity-values'), 'l5x');
     const newResult = parseDocumentString(native('decoded-opaque-identity'), 'l5x');
     const encoded = oldResult.data!.encodedData.find(item => item.containerPath.endsWith('/Routines[1]'))!;
-    const header = oldResult.data!.sourceElements!.find(item => item.sourcePath === encoded.sourcePath)!;
-    if (mode === 'missing name') { delete header.attributes.Name; encoded.attributes.Name = 'Different physical spelling'; }
-    else delete header.attributes.EncodedType;
+    delete encoded.attributes[mode === 'missing name' ? 'Name' : 'EncodedType'];
     const before = JSON.stringify(encoded);
     const comparison = diffParsedDocuments({ state: 'present', parseResult: oldResult }, { state: 'present', parseResult: newResult });
     if (mode === 'missing name') {

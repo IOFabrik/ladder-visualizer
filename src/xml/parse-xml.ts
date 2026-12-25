@@ -129,9 +129,10 @@ export function parseXml(source: string, limits: XmlLimits, check: () => void = 
     if (textEnd > at) {
       const raw = source.slice(at, textEnd);
       const blank = !NOT_SPACE.test(raw);
+      const next = source[textEnd + 1];
       if (!parent) {
         if (!blank) stop('Text is outside the root element.', at);
-      } else if (!blank || parent.hasText || !parent.element.children.length && source.charCodeAt(textEnd + 1) === 0x2F) {
+      } else if (!blank || parent.hasText || next === '!' || next === '?' || next === '/' && !parent.element.children.length) {
         const end = raw.indexOf(']]>');
         if (end >= 0) stop('The characters ]]> are not allowed in text.', at + end);
         const text = decode(raw.includes('\r') ? raw.replace(/\r\n?/g, '\n') : raw, at);
@@ -163,9 +164,10 @@ export function parseXml(source: string, limits: XmlLimits, check: () => void = 
     }
     if (mark === 0x3F) { // <?
       at += 2;
-      if (readName().toLowerCase() === 'xml') stop('The XML declaration is not valid or is not at the start of the file.', start);
+      const target = readName();
+      if (target.toLowerCase() === 'xml') stop('The XML declaration is not valid or is not at the start of the file.', start);
       const end = source.indexOf('?>', at);
-      if (end < 0 || end > at && NOT_SPACE.test(source[at])) stop('A processing instruction is not valid.', start);
+      if (end < 0 || target.includes(':') || end > at && NOT_SPACE.test(source[at])) stop('A processing instruction is not valid.', start);
       at = end + 2;
       continue;
     }

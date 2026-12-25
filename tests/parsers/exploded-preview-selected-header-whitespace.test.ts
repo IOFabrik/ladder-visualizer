@@ -4,7 +4,7 @@ import { encode, indexed, ownerPath, root } from './selected-declaration-fixture
 
 const whitespace = [
   ['literal tab', 'a\tb', 'a b'], ['literal LF', 'a\nb', 'a b'], ['literal CRLF', 'a\r\nb', 'a b'],
-  ['numeric tab', 'a&#9;b', 'a&#x9;b'], ['numeric LF', 'a&#10;b', 'a&#xA;b'], ['numeric CR', 'a&#13;b', 'a&#xD;b'],
+  ['numeric tab', 'a&#9;b', 'a\tb'], ['numeric LF', 'a&#10;b', 'a\nb'], ['numeric CR', 'a&#13;b', 'a\rb'],
 ] as const;
 const tagPath = `${root}/Tags/Value.xml`;
 const typePath = `${root}/DataTypes/Custom.xml`;
@@ -19,7 +19,7 @@ function originalAttribute(xml: string, family: 'Tag' | 'DataType' | 'Task') {
 }
 
 describe('selected preview header XML attribute semantics', () => {
-  it.each(whitespace)('accepts %s declaration metadata without changing exported attribute evidence', async (_label, value, canonical) => {
+  it.each(whitespace)('accepts %s declaration metadata and gives the attribute value of an L5X file', async (_label, value, canonical) => {
     const xml = tag(value), input = await indexed({ [tagPath]: xml });
     const entry = input.index.declarations.find(entry => entry.name === 'Value')!;
     expect(entry.attributes.Vendor).toBe(canonical);
@@ -60,7 +60,7 @@ describe('selected preview header XML attribute semantics', () => {
     const input = await indexed({ [path]: '<Program Name="P"><Parameters><Parameter Name="Selected" DataType="DINT" Usage="Input" Vendor="a\tb"/><Parameter Name="Other" DataType="DINT" Usage="Input"><DefaultData>unrelated</DefaultData></Parameter></Parameters></Program>' });
     const result = await loadExplodedPreviewDeclaration(input.source, input.index, input.index.declarations.find(entry => entry.name === 'Selected')!);
     expect(result.model).toMatchObject({ kind: 'programParameter', value: { name: 'Selected', dataType: 'DINT' } });
-    expect(result.sourceElements?.find(element => element.sourcePath === result.sourceElementPath)?.attributes.Vendor).toBe('a\tb');
+    expect(result.sourceElements?.find(element => element.sourcePath === result.sourceElementPath)?.attributes.Vendor).toBe('a b');
     expect(input.reads).toEqual([]);
     expect(input.projections.map(entry => entry.name)).toEqual(['Selected']);
   });
