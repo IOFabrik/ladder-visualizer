@@ -8,6 +8,7 @@ import { resolveRLLInstruction } from '../../src/rll';
 import { getInstructionBinding } from '../../src/rll/instructionPresentation';
 import type { Instruction, InstructionContext, NormalizedRung } from '../../src/types';
 import { createInstructionRegistry } from '../../src/types';
+import { boundRung } from '../bound-rung';
 import { verifiedRLLContext, withVerifiedRLLBinding } from '../fixtures/rllContext';
 
 function rung(instruction: Instruction): NormalizedRung {
@@ -31,26 +32,28 @@ function boxWidth(markup: string): number {
 }
 
 describe('RLL presentation across layout and rendering', () => {
-  it('renders context-free and unsupported contacts as generic blocks despite legacy categories', () => {
-    for (const binding of [undefined, resolveRLLInstruction({ mnemonic: 'XIC', operands: ['StartPB'] }, {
-      softwareRevision: '35.00', processorType: '1756-L73',
-    }), resolveRLLInstruction({ mnemonic: 'XIC', operands: ['StartPB'] }, {
-      softwareRevision: '34.01', processorType: 'unrecognized-controller',
-    })]) {
-      const instruction: Instruction = { mnemonic: 'XIC', operands: ['StartPB'], category: 'input', binding };
-      const ordinary = renderToStaticMarkup(<VirtualizedLadderDiagram rungs={[rung(instruction)]} />);
-      const comparison = renderToStaticMarkup(<InlineDiffRung model={buildInlineDiffModel({ newRung: rung(instruction) })} />);
+  it('draws contacts and coils as symbols and other instructions as generic blocks when metadata is unavailable', () => {
+    for (const context of [undefined, { softwareRevision: '35.00', processorType: '1756-L73' }, { softwareRevision: '34.01', processorType: 'unrecognized-controller' }]) {
+      const source = boundRung('XIC(StartPB)EQU(Level,Limit)OTE(Run);', context);
+      const ordinary = renderToStaticMarkup(<VirtualizedLadderDiagram rungs={[source]} />);
+      const comparison = renderToStaticMarkup(<InlineDiffRung model={buildInlineDiffModel({ newRung: source })} />);
       for (const markup of [ordinary, comparison]) {
-        expect(markup).toContain('box-xic');
+        expect(markup).toContain('contact-xic');
+        expect(markup).toContain('coil-ote');
+        expect(markup).toContain('box-equ');
         expect(markup).toContain('Param 1');
-        expect(markup).toContain('StartPB');
-        expect(markup).not.toContain('contact-xic');
-        expect(markup).not.toContain('Examine If');
-        expect(markup).toContain('data-rll-diagnostic="true"');
+        expect(markup).not.toContain('Equal');
+        // The block explains itself. The contact and the coil need no explanation.
+        expect(markup.match(/data-rll-diagnostic="true"/g)).toHaveLength(1);
       }
       expect(boxWidth(ordinary)).toBe(boxWidth(comparison));
-      expect(measuredWidth(buildRungModel(rung(instruction)))).toBe(boxWidth(ordinary));
     }
+  });
+
+  it('puts no question mark on a contact or coil whose operand a version leaves unresolved', () => {
+    const source = boundRung('XIC(StartPB)OTE(Run);', { softwareRevision: '38.00', processorType: '1756-L85E' });
+    expect(source.instructions[0].binding?.status).toBe('partial');
+    expect(renderToStaticMarkup(<VirtualizedLadderDiagram rungs={[source]} />)).not.toContain('data-rll-diagnostic');
   });
 
   it('uses the same verified rows and measured box width in ordinary and comparison SVG', () => {

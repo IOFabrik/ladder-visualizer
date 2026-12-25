@@ -56,8 +56,11 @@ borrows a definition from another language.
 When applicable verified RLL metadata is unavailable, the instruction renders as
 the existing generic block. Its mnemonic and all raw arguments remain visible,
 with neutral `Param N` labels. There are no unverified names, types, directions,
-descriptions, member references, or contact/coil hints. This rule also applies to
-context-free legacy calls, including familiar mnemonics such as XIC and OTE.
+descriptions, or member references.
+
+XIC, XIO, OTE, OTL and OTU are the exception. Their symbols are the same in every
+Studio 5000 version, so a call with exactly one argument is always drawn as a
+contact or a coil. Its binding still reports that operand details are unavailable.
 
 Within an applicable definition, proven positions can bind independently.
 Ambiguous positions remain neutral. For example, the v38 TON help gives different
