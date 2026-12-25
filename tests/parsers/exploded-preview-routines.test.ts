@@ -23,8 +23,10 @@ describe('ladder routine files without rung numbers', () => {
       + '<Vendor><Rung Number="88"/><RLLContent><Rung Number="66"/></RLLContent></Vendor><Rung Number="42"><Text>XIC(A);</Text></Rung></RLLContent>'
       + '<RLLContent OnlineEditType="Pending"><Rung Number="5"><Text>XIO(A);</Text></Rung></RLLContent></Routine>');
     expect(diagnostics.map(issue => issue.code)).toEqual(['HIDDEN_PREVIEW_ONLINE_EDITS', 'UNRESOLVED_PREVIEW_REFERENCE']);
-    expect(routineText(routine!).rungs).toEqual([{ number: 0, raw: 'NOP();', comment: 'Keep comment' }, { number: 1, raw: 'XIC(A);', comment: undefined }]);
-    expect(routine!.editBodies?.map(body => body.rungs.map(({ number, raw }) => [number, raw]))).toEqual([[[0, 'NOP();'], [1, 'XIC(A);']], [[0, 'XIO(A);']]]);
+    expect(routineText(routine!).bodies).toEqual([
+      { onlineEditType: 'Original', rungs: [{ number: 0, raw: 'NOP();', comment: 'Keep comment' }, { number: 1, raw: 'XIC(A);' }] },
+      { onlineEditType: 'Pending', rungs: [{ number: 0, raw: 'XIO(A);' }] },
+    ]);
   });
 
   it('distinguishes an omitted body from an empty body', async () => {
@@ -42,12 +44,12 @@ describe('ladder routine files without rung numbers', () => {
 
   it('reads character references in names, types and instructions', async () => {
     const { routine } = await load('<Routine Name="&#76;ogic" Type="&#82;LL"><RLLContent><Rung Type="&#78;"><Text>X&#73;C(Start)OTE(Motor);</Text></Rung></RLLContent></Routine>');
-    expect(routineText(routine!)).toMatchObject({ name: 'Logic', type: 'RLL', rungs: [{ number: 0, raw: 'XIC(Start)OTE(Motor);' }] });
+    expect(routineText(routine!)).toMatchObject({ name: 'Logic', type: 'RLL', bodies: [{ rungs: [{ number: 0, raw: 'XIC(Start)OTE(Motor);' }] }] });
   });
 
   it('reads single-quoted attributes after a comment and an instruction before the root', async () => {
     const { routine } = await load("<!-- exported --><?vendor note?>\n<Routine Name='Logic' Type='RLL'><RLLContent><Rung Type='N'><Text>NOP();</Text></Rung></RLLContent></Routine>");
-    expect(routineText(routine!)).toMatchObject({ name: 'Logic', type: 'RLL', rungs: [{ number: 0, raw: 'NOP();' }] });
+    expect(routineText(routine!)).toMatchObject({ name: 'Logic', type: 'RLL', bodies: [{ rungs: [{ number: 0, raw: 'NOP();' }] }] });
   });
 
   // The cases without a ladder body are tested above.
