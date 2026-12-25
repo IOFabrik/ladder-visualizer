@@ -190,6 +190,17 @@ Studio 5000 defines three values of `ExternalAccess`: `Read/Write`, `Read Only` 
 `UNSUPPORTED_L5X_EXTERNAL_ACCESS` warning (`UNSUPPORTED_PREVIEW_EXTERNAL_ACCESS` in a
 preview) with the item and the value.
 
+### Module type and slot
+
+`category` follows the exported `ProductType`: 7 is digital I/O, 10 analog I/O, 12
+communication and 14 a processor. A module with any other product type has no category.
+
+`slot` is the address of a port on a chassis or a local bus: `ICP`, `Compact`,
+`PointIO`, `Flex`, `5069`, `5094` or `RIOChassis`. The port to the parent comes first.
+Addresses of other ports, such as `Ethernet` and `ControlNet`, belong to a network. The
+schema does not list the port types. These names come from real exports. The same list
+names the I/O tags of a module in a preview, such as `Adapter:3:I`.
+
 ### FBD compatibility boundary
 
 FBD bodies normalize to `NormalizedRoutine.fbd` for Program-owned and AOI-owned routines. The model retains ordered sheets and descriptions, exact string IDs/coordinates, references, connectors, blocks and arrays, AOI bindings, JSR/SBR/RET calls, wires, feedback wires, text boxes, and attachments. Implicit IRef/ICon source terminals and ORef/OCon destination terminals use the canonical `value` port. Every well-formed Block resolves `VisiblePins` from its operand's own decorated direct-member structure: Program tags and Program LocalTags share one program scope before Controller tags, while AOI-owned routines use AOI LocalTags. Duplicate operand names within one program scope produce an ambiguity diagnostic. `EnableIn` and `EnableOut` delimit input/output sides; exact member IDs and data types are retained, nested members are not flattened, and no data-type or wire fallback is attempted. Source arrays are preserved without instruction-specific required-array validation. This source-derived rule is exercised with v17 sample-compatible input and the pinned v33-v35 schema matrix. AOI Input and Output ports resolve from ordered parameter definitions while InOut bindings remain separate. Supported-controller ADD, MUL, SUB, and GRT Function extensions resolve from the Function-only version-aware catalog; other schema-absent Functions, unknown mnemonics, invalid structures, and malformed/unplaceable nodes survive as placeholders with stable diagnostics and make the result partial. Missing presentation metadata uses explicit fallback provenance and informational diagnostics. The raw accepted body remains a `source-representation` fragment rather than an `unmodeled` fragment.
