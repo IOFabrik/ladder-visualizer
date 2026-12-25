@@ -1,5 +1,6 @@
 import { parseXml, XmlError, type XmlElement } from '../../xml/parse-xml';
 import type { NormalizedModule, NormalizedRoutineType } from '../../types';
+import { isBusPort } from '../../module-hierarchy';
 import { normalizeModule } from '../l5x/modules';
 import type { L5XModule, L5XPort } from '../l5x/l5x-types';
 import { previewInventory, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
@@ -194,13 +195,12 @@ function readModuleTags(module: XmlElement, sourcePath: string): ExplodedPreview
 }
 
 /** Name the I/O tags of a module in a chassis by its slot, as the controller does. */
-function addressModuleTags(module: XmlElement, tags: readonly ExplodedPreviewDeclaration[]):
+function addressModuleTags(module: NormalizedModule, tags: readonly ExplodedPreviewDeclaration[]):
   { tags: readonly ExplodedPreviewDeclaration[]; issue?: string } {
-  const ports = attributesAt(module, 'Ports/Port').filter(port => /^(?:true|1|yes)$/i.test(port.Upstream ?? '')
-    && /^(?:ICP|Compact|Backplane)$/i.test(port.Type ?? ''));
+  const ports = module.ports.filter(port => port.upstream && isBusPort(port));
   if (!tags.length || !ports.length) return { tags };
   if (ports.length > 1) return { tags: [], issue: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS' };
-  const parent = attributesOf(module).ParentModule, address = ports[0].Address ?? '';
+  const parent = module.parentModuleName, address = ports[0].address ?? '';
   if (!parent || !/^\d+$/.test(address) || !Number.isSafeInteger(Number(address))) return { tags: [], issue: 'INVALID_PREVIEW_MODULE_ADDRESS' };
   return { tags: tags.map(item => {
     const name = `${parent}:${Number(address)}:${item.moduleTag!.suffix}`;
@@ -211,23 +211,22 @@ function addressModuleTags(module: XmlElement, tags: readonly ExplodedPreviewDec
 const isUnsigned = (value: string) => /^\d+$/.test(value) && Number(value) <= 65535;
 const prefixed = (attributes: Attributes) => Object.fromEntries(Object.entries(attributes).map(([name, value]) => [`@_${name}`, value]));
 
-/** The place of a module in the hierarchy. Its numbers can be unusable, and then only `isValid` is false. */
-function readModuleTopology(module: XmlElement, id: number): { topology?: NormalizedModule; isValid: boolean } {
+/** The place of a module in the hierarchy. The hierarchy cannot use it when its numbers are not valid. */
+function readModuleTopology(module: XmlElement, id: number): { topology: NormalizedModule; isValid: boolean } {
   const header = attributesOf(module);
   const ports = elementsAt(module, 'Ports/Port').map(port => {
     const bus = elementsAt(port, 'Bus')[0];
     return { ...prefixed(attributesOf(port)), ...(bus ? { Bus: prefixed(attributesOf(bus)) } : {}) } as unknown as L5XPort;
   });
-  const ids = ports.filter(port => port['@_Id'] !== undefined).map(port => Number(port['@_Id']));
-  const isValid = new Set(ids).size === ids.length && (!header.ParentModPortId || isUnsigned(header.ParentModPortId))
-    && ports.every(port => (port['@_Id'] === undefined ? port.Bus === undefined : isUnsigned(port['@_Id']))
-      && (port.Bus?.['@_Size'] === undefined || isUnsigned(port.Bus['@_Size']))
-      && (!/^(?:ICP|.*BACKPLANE.*)$/i.test(port['@_Type']) || !port['@_Address'] || isUnsigned(port['@_Address'])));
-  if (!isValid || !header.Name) return { isValid };
   const topology = normalizeModule({ ...prefixed(header), Ports: { Port: ports } } as unknown as L5XModule, id);
   topology.ports.forEach(Object.freeze);
   Object.freeze(topology.ports);
   Object.freeze(topology.connections);
+  const ids = ports.filter(port => port['@_Id'] !== undefined).map(port => Number(port['@_Id']));
+  const isValid = new Set(ids).size === ids.length && (!header.ParentModPortId || isUnsigned(header.ParentModPortId))
+    && ports.every(port => (port['@_Id'] === undefined ? port.Bus === undefined : isUnsigned(port['@_Id']))
+      && (port.Bus?.['@_Size'] === undefined || isUnsigned(port.Bus['@_Size'])))
+    && topology.ports.every(port => !isBusPort(port) || !port.address || isUnsigned(port.address));
   return { topology: Object.freeze(topology), isValid };
 }
 
@@ -465,13 +464,13 @@ export async function indexExplodedPreview(
         if (item) declarations.push(withMotion(item, byPath.get(entry.path)));
       } else if (entry.collection === 'Modules') {
         const module = byPath.get(entry.path);
-        const { topology, isValid } = module ? readModuleTopology(module, moduleCount) : { topology: undefined, isValid: true };
+        const place = module && readModuleTopology(module, moduleCount);
         moduleCount++;
-        if (!isValid) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported or ambiguous numeric metadata. Inspect its captured original.');
+        if (place && !place.isValid) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported or ambiguous numeric metadata. Inspect its captured original.');
         propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}),
-          ...(topology ? { moduleTopology: topology } : {}) }));
-        if (!module) continue;
-        const { tags, issue } = addressModuleTags(module, readModuleTags(module, entry.path));
+          ...(place?.isValid && place.topology.name ? { moduleTopology: place.topology } : {}) }));
+        if (!module || !place) continue;
+        const { tags, issue } = addressModuleTags(place.topology, readModuleTags(module, entry.path));
         if (issue) report(issue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
         declarations.push(...tags);
       }

@@ -11,10 +11,11 @@ export interface ModuleInfoTableProps extends Pick<SourceAttributeInspectorProps
 
 /** Shared property inspection with the module's derived classification/location. */
 export function ModuleInfoTable({ module, document, className = '', ...inspectorOptions }: ModuleInfoTableProps) {
+  const summary = [module.category, module.slot === undefined ? undefined : `Slot ${module.slot}`].filter(Boolean).join(' · ');
   return <section className={`module-info-table ${className}`} style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
     <div style={tableStyles.countText}>
       {document && module.description && <p>{module.description}</p>}
-      <p style={{ margin: 0 }}>{module.category}{module.slot !== undefined && ` · Slot ${module.slot}`}</p>
+      {summary && <p style={{ margin: 0 }}>{summary}</p>}
     </div>
     <div style={{ flex: 1, minHeight: 0 }}><SourceAttributeInspector {...inspectorOptions} document={document} value={module} /></div>
   </section>;

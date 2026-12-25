@@ -10,7 +10,7 @@ const module = (name: string, extra: Partial<NormalizedModule> = {}): Normalized
 describe('canonical Rockwell module hierarchy', () => {
   it('keeps a self-parent processor in exported slot zero of its 17-slot backplane', () => {
     const processor = module('Local', { category: 'Processor', slot: 0, parentModuleName: 'Local', parentPortId: 1,
-      ports: [{ id: 1, type: 'ICP', upstream: false, busSize: 17 }] });
+      ports: [{ id: 1, type: 'Backplane', upstream: false, busSize: 17 }] });
     const input = module('InputCard', { slot: 2, parentModuleName: 'Local', parentPortId: 1 });
     const tree = buildModuleHierarchy([processor, input]);
     expect(tree).toHaveLength(1);
@@ -39,6 +39,14 @@ describe('canonical Rockwell module hierarchy', () => {
     expect(exportedTree(`<Module Name="Local" CatalogNumber="5069-L306ER" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="0" Type="ICP" Upstream="false"><Bus Size="17"/></Port></Ports></Module>
       <Module Name="Card" CatalogNumber="5069-IB16" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Address="2" Type="ICP" Upstream="true"/></Ports></Module>`))
       .toEqual([['bus', 'Local', [['module', 'Local', []], ['module', 'Card', []]]]]);
+  });
+
+  it.each([['Compact', 'Backplane'], ['Flex', 'Backplane'], ['5069', 'Backplane'], ['5094', 'Backplane'], ['PointIO', 'PointIO']])('groups the modules on a %s bus by slot', (type, shown) => {
+    const child = (name: string, slot: number) => `<Module Name="${name}" ParentModule="Rack" ParentModPortId="1"><Ports><Port Id="1" Address="${slot}" Type="${type}" Upstream="true"/></Ports></Module>`;
+    const { modules } = parseController(`<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="35.00" TargetType="Controller" TargetName="C"><Controller Name="C"><Modules><Module Name="Rack"><Ports><Port Id="1" Type="${type}" Upstream="false"><Bus Size="8"/></Port></Ports></Module>${child('Second', 2)}${child('First', 1)}</Modules></Controller></RSLogix5000Content>`).data!;
+    expect(buildModuleHierarchy(modules)).toMatchObject([{ kind: 'module', module: { name: 'Rack' }, children: [
+      { kind: 'bus', port: { type: shown, busSize: 8 }, children: [{ module: { name: 'First', slot: 1 } }, { module: { name: 'Second', slot: 2 } }] },
+    ] }]);
   });
 
   it('groups multiple exported buses, sorts slots numerically, and retains invalid-port children', () => {
@@ -71,10 +79,10 @@ describe('canonical Rockwell module hierarchy', () => {
   });
 
   it('never fabricates a bus from a missing size, unsupported port kind, or unresolved processor port', () => {
-    const root = module('NoBus', { ports: [{ id: 1, type: 'ICP', upstream: false }, { id: 2, type: 'Ethernet', upstream: false, busSize: 5 }] });
+    const root = module('NoBus', { ports: [{ id: 1, type: 'Backplane', upstream: false }, { id: 2, type: 'Ethernet', upstream: false, busSize: 5 }] });
     expect(buildModuleHierarchy([root])).toEqual([{ kind: 'module', module: root, children: [] }]);
     const processor = module('Local', { category: 'Processor', parentModuleName: 'Local', parentPortId: 99,
-      ports: [{ id: 1, type: 'ICP', upstream: false, busSize: 17 }] });
+      ports: [{ id: 1, type: 'Backplane', upstream: false, busSize: 17 }] });
     const tree = buildModuleHierarchy([processor]);
     expect(tree[0].kind).toBe('unresolved');
     expect(tree[0].children[0]).toMatchObject({ kind: 'module', unresolved: true, module: processor });

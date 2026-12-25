@@ -830,13 +830,40 @@ And Path OK]]></Comment>
       expect(parseController(xml).data!.programs[0].routines[0].rungs).toMatchObject([{ number: 0, raw: '', elements: [] }]);
     });
 
+    const parseModule = (attributes: string, ports = '') => parseController(`<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Modules><Module Name="M" ${attributes} ParentModule="Local" ParentModPortId="1"><Ports>${ports}</Ports></Module></Modules></Controller></RSLogix5000Content>`).data!.modules[0];
+
     it.each([
-      ['1756-IB16', 'DigitalInput'], ['1756-OB16E', 'DigitalOutput'], ['1756-IF8', 'AnalogInput'], ['1756-IR6I', 'AnalogInput'],
-      ['1756-OF8', 'AnalogOutput'], ['1756-EN2T', 'Communication'], ['1756-A10', 'Chassis'], [undefined, 'Unknown'],
-    ])('gives the module %s the category %s', (catalogNumber, category) => {
-      const module = `<Module Name="M"${catalogNumber ? ` CatalogNumber="${catalogNumber}"` : ''} ParentModule="Local" ParentModPortId="1"/>`;
-      const result = parseController(`<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Modules>${module}</Modules></Controller></RSLogix5000Content>`);
-      expect(result.data!.modules[0].category).toBe(category);
+      ['7', 'Digital I/O'], ['10', 'Analog I/O'], ['12', 'Communication'], ['14', 'Processor'], ['115', undefined], ['0', undefined],
+    ])('gives a module with the product type %s the category %s', (productType, category) => {
+      expect(parseModule(`CatalogNumber="1756-IB16" ProductType="${productType}"`).category).toBe(category);
+    });
+
+    it('does not guess the category of a module from its catalog number', () => {
+      expect(parseModule('CatalogNumber="1756-IB16"').category).toBeUndefined();
+    });
+
+    it.each(['ICP', 'Compact', 'PointIO', 'Flex', '5069', '5094', 'RIOChassis'])('reads the slot of a module on a %s bus', type => {
+      expect(parseModule('', `<Port Id="1" Address="3" Type="${type}" Upstream="true"/>`).slot).toBe(3);
+    });
+
+    it.each(['Ethernet', 'ControlNet', 'DHPlus', 'RIO', 'CompactLogixL35Ethernet', 'CompactVirtualAdapter'])('does not take a %s address for a slot', type => {
+      expect(parseModule('', `<Port Id="1" Address="3" Type="${type}" Upstream="true"/>`).slot).toBeUndefined();
+    });
+
+    it.each([['true', true], ['Yes', true], ['1', true], ['false', false], ['No', false]])('reads the port attribute Upstream="%s"', (value, upstream) => {
+      expect(parseModule('', `<Port Id="1" Address="3" Type="ICP" Upstream="${value}"/>`).ports[0].upstream).toBe(upstream);
+    });
+
+    it('gives no slot to a module without a slot number', () => {
+      expect(parseModule('').slot).toBeUndefined();
+      expect(parseModule('', '<Port Id="1" Type="Flex" Upstream="false"><Bus Size="8"/></Port>').slot).toBeUndefined();
+      expect(parseModule('', '<Port Id="1" Address="rack" Type="ICP" Upstream="true"/>').slot).toBeUndefined();
+    });
+
+    it('prefers the slot under the parent to the place on the own bus of a module', () => {
+      const own = '<Port Id="1" Address="0" Type="PointIO" Upstream="false"><Bus Size="4"/></Port>';
+      expect(parseModule('', `${own}<Port Id="2" Address="5" Type="ICP" Upstream="true"/>`).slot).toBe(5);
+      expect(parseModule('', `${own}<Port Id="2" Address="192.0.2.5" Type="Ethernet" Upstream="true"/>`).slot).toBe(0);
     });
   });
 
