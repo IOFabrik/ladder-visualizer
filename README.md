@@ -36,7 +36,7 @@ another export with **Compare with file**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/rll-bindings-dark.png">
-  <img alt="Ladder rungs with a motor contact and coil, a changed subroutine argument, and generic blocks for missing instruction metadata" src="docs/assets/rll-bindings-light.png">
+  <img alt="Ladder rungs with a motor contact and coil, a changed subroutine argument, and a generic block for an instruction without metadata" src="docs/assets/rll-bindings-light.png">
 </picture>
 
 </details>
