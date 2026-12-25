@@ -111,8 +111,6 @@ const notice = (code: string, path: string, message: string): PreviewDiagnostic 
 const compact = (issues: readonly BoundedPreviewDiagnostic[]) => [...new Map(issues.map(issue =>
   [JSON.stringify([issue.code, issue.path, issue.message, issue.revision]), Object.freeze({ ...issue, message: issue.message.slice(0, 4096) })])).values()].slice(0, 64);
 type Limits = ParserResourceLimits & Partial<PreviewResourceLimits>;
-/** A ladder rung needs about 2 XML elements but more than 100 objects. */
-const objectsPerNode = 10;
 
 interface Revision extends BoundedPreviewRevision, ReturnType<typeof itemLookups> {
   source?: VerifiedExplodedPreviewSource;
@@ -238,21 +236,6 @@ function valueDiagnostics(value: BoundedPreviewValue): readonly PreviewDiagnosti
 }
 const jobDiagnostics = (diagnostics: readonly PreviewDiagnostic[], nodeLimit: number) => diagnostics.map(issue => issue.code === 'XML_NODE_LIMIT_EXCEEDED'
   ? { ...issue, message: previewNodeLimitMessage(nodeLimit) } : issue);
-/** Count the objects of each value once, and stop at the limit of the whole detail. */
-function objectBudget(nodeLimit: number): (value: unknown) => void {
-  const seen = new Set<object>();
-  return value => {
-    const pending = [value];
-    while (pending.length) {
-      const next = pending.pop();
-      if (!next || typeof next !== 'object' || seen.has(next)) continue;
-      seen.add(next);
-      if (seen.size > objectsPerNode * nodeLimit) throw new Error('PREVIEW_DETAIL_LIMIT_EXCEEDED');
-      if (next instanceof Map || next instanceof Set) { for (const entry of next.values()) pending.push(entry); }
-      else for (const entry of Object.values(next)) pending.push(entry);
-    }
-  };
-}
 
 function aoiParameterHeaders(value: BoundedPreviewValue | undefined, index: ExplodedPreviewIndex | undefined) {
   if (value?.properties?.model?.kind !== 'aoi' || !index) return undefined;
@@ -349,7 +332,6 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     };
     const failure = valueDiagnostics(result).find(issue => /LIMIT_EXCEEDED$/.test(issue.code));
     if (failure) throw new PreviewOperationError({ code: failure.code, message: failure.message, location: { path: failure.path } });
-    objectBudget(nodeLimit)(result);
     return result;
   }
 
@@ -371,7 +353,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     const physicalPaths = new Set(physicalSubjects.map(physical => pathKey(physical.file.path)));
     const contextOnly = !subject && physicalSubjects.length === 0 && previous.state !== 'absent' && current.state !== 'absent';
     const relevantPaths = new Set([...before, ...after].flatMap(item => [item.path, ...(item.ownerPath ? [item.ownerPath] : [])]));
-    const diagnostics: BoundedPreviewDiagnostic[] = [previous, current].flatMap((revision, position) => revision.diagnostics.filter(issue =>
+    let diagnostics: BoundedPreviewDiagnostic[] = [previous, current].flatMap((revision, position) => revision.diagnostics.filter(issue =>
       revision.state === 'unavailable' || !issue.path || relevantPaths.has(issue.path)).map(issue => ({ ...issue,
       revision: position === 0 ? 'previous' as const : 'current' as const })));
     const entries: BoundedPreviewDetailEntry[] = [];
@@ -384,7 +366,6 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       || physicalSubjects.some(physical => physical.source === 'unavailable');
     const counterpartKnown = (revision: Revision, path: string) => revision.state === 'absent' || revision.state === 'present' && !revision.files.has(pathKey(path));
     const used = new Set<BoundedPreviewItem>(), beforeItems = new Set(before), afterItems = new Set(after);
-    const countObjects = objectBudget(nodeLimit);
     try {
       for (const item of [...before, ...after]) {
         check(closed, activeSignal);
@@ -409,8 +390,8 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
         const beforeValue = oldItem ? await load(oldItem, previous, usage, activeSignal) : undefined;
         activeRevision = 'current';
         const afterValue = newItem ? await load(newItem, current, usage, activeSignal) : undefined;
-        if (beforeValue) diagnostics.unshift(...valueDiagnostics(beforeValue).map(issue => ({ ...issue, revision: 'previous' as const })));
-        if (afterValue) diagnostics.unshift(...valueDiagnostics(afterValue).map(issue => ({ ...issue, revision: 'current' as const })));
+        if (beforeValue) diagnostics = [...valueDiagnostics(beforeValue).map(issue => ({ ...issue, revision: 'previous' as const })), ...diagnostics];
+        if (afterValue) diagnostics = [...valueDiagnostics(afterValue).map(issue => ({ ...issue, revision: 'current' as const })), ...diagnostics];
         activeRevision = 'shared';
         if (ambiguous || missingUnknown || previous.state === 'unavailable' || current.state === 'unavailable') {
           unavailable = true;
@@ -427,7 +408,6 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
         const compared = compare(beforeValue, afterValue, physicalPaths, previous.index, current.index);
         if (compared.unavailable) { unavailable = true; diagnostics.push(notice('UNAVAILABLE_PREVIEW_COMPARISON', item.path, compared.unavailable)); }
         entries.push(compared.entry);
-        countObjects(compared.entry);
       }
       if (!entries.length) unavailable = true;
       check(closed, activeSignal);

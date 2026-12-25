@@ -14,13 +14,13 @@ export interface ParserResourceLimits {
 }
 
 /**
- * Production-safe defaults. Ten MiB accommodates sizeable controller exports;
- * one hundred thousand elements and 64 levels exceed normal L5X structure
- * without allowing unbounded XML traversal.
+ * Production-safe defaults. A file with the maximum number of elements opens
+ * in less than 10 seconds and 1 GB, also when it holds only ladder rungs, which
+ * need the most memory. L5X files do not reach 64 levels.
  */
 export const DEFAULT_PARSER_RESOURCE_LIMITS: Readonly<ParserResourceLimits> = {
   maxSourceBytes: 10 * 1024 * 1024,
-  maxXmlNodes: 100_000,
+  maxXmlNodes: 300_000,
   maxXmlDepth: 64,
 };
 

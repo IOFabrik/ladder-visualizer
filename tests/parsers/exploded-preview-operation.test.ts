@@ -24,15 +24,15 @@ afterEach(() => {
 describe('one preview operation budget', () => {
   it('reports the configured shared node ceiling separately from the remaining file allowance', () => {
     const limited = operation();
-    limited.chargeNodes(67_293, 'previous.xml');
+    limited.chargeNodes(267_293, 'previous.xml');
     const result = limited.decodeXml(encode('<Tag>' + '<X/>'.repeat(67_692) + '</Tag>'), 'next.xml');
     expect(result).toMatchObject({ success: false, errors: [{ code: 'XML_NODE_LIMIT_EXCEEDED', location: { path: 'next.xml' } }] });
-    expect(result.errors?.[0].message).toContain('shared limit of 100,000');
+    expect(result.errors?.[0].message).toContain('shared limit of 300,000');
     expect(result.errors?.[0].message).toContain('remaining allowance for this file was 32,707');
   });
 
   it('keeps the default limits and counts a self-closing element in the depth', () => {
-    expect(DEFAULT_PARSER_RESOURCE_LIMITS).toEqual({ maxSourceBytes: 10 * 1024 * 1024, maxXmlNodes: 100_000, maxXmlDepth: 64 });
+    expect(DEFAULT_PARSER_RESOURCE_LIMITS).toEqual({ maxSourceBytes: 10 * 1024 * 1024, maxXmlNodes: 300_000, maxXmlDepth: 64 });
     expect(readXml('<A />', { resourceLimits: { maxXmlDepth: 1 } }).success).toBe(true);
     expect(readXml('<A><B /></A>', { resourceLimits: { maxXmlDepth: 1 } })).toMatchObject({
       success: false, errors: [{ code: 'XML_DEPTH_LIMIT_EXCEEDED' }],

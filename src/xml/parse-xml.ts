@@ -186,6 +186,8 @@ export function parseXml(source: string, limits: XmlLimits, check: () => void = 
       const closing = stack.pop();
       if (!closing || closing.element.name !== name) return stop(`The closing tag ${name} does not match its opening tag.`, start);
       closing.element.end = at;
+      // A list that grows by push has room for 16 more items. The copy drops that room.
+      closing.element.children = closing.element.children.slice();
       scope = closing.outerScope;
       continue;
     }

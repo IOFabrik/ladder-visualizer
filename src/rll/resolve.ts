@@ -1,4 +1,4 @@
-import { sameName } from '../names';
+import { indexByName, nameKey, sameName } from '../names';
 import { RLL_BUILT_IN_DEFINITIONS } from './catalog.generated';
 import { getRLLControllerFamily as controllerFamily } from './controllers';
 import type {
@@ -9,7 +9,7 @@ import type {
 
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.values(value).forEach(freeze);
+    for (const key in value) freeze(value[key]);
     Object.freeze(value);
   }
   return value;
@@ -26,13 +26,18 @@ function matchesType(type: string, documented: string): boolean {
   return sameName(type, documented) || (sameName(type, 'STRING') && documented === 'String type');
 }
 
+/** The definitions by software version and controller family, and then by mnemonic. */
+const builtInDefinitions = new Map<string, Map<string, RLLInstructionDefinition>>();
+for (const definition of RLL_BUILT_IN_DEFINITIONS) for (const family of definition.controllerFamilies ?? []) {
+  const key = `${definition.softwareMajor}/${family}`;
+  if (!builtInDefinitions.has(key)) builtInDefinitions.set(key, new Map());
+  builtInDefinitions.get(key)!.set(definition.mnemonic, definition);
+}
+const definitionsOf = (context?: RLLResolutionContext): ReadonlyMap<string, RLLInstructionDefinition> | undefined =>
+  builtInDefinitions.get(`${softwareMajor(context?.softwareRevision)}/${controllerFamily(context?.processorType)}`);
+
 export function getApplicableRLLDefinitions(context?: RLLResolutionContext): readonly RLLInstructionDefinition[] {
-  const major = softwareMajor(context?.softwareRevision);
-  const family = controllerFamily(context?.processorType);
-  if (major === undefined || !family) return [];
-  return RLL_BUILT_IN_DEFINITIONS.filter((definition) => (
-    definition.softwareMajor === major && definition.controllerFamilies?.includes(family)
-  ));
+  return [...definitionsOf(context)?.values() ?? []];
 }
 
 function aoiDefinition(aoi: RLLAOIDefinition): RLLInstructionDefinition {
@@ -52,6 +57,17 @@ function aoiDefinition(aoi: RLLAOIDefinition): RLLInstructionDefinition {
   });
 }
 
+type SourceDefinitions = ReadonlyMap<string, RLLInstructionDefinition | undefined>;
+const sourceDefinitions = new WeakMap<readonly RLLAOIDefinition[], SourceDefinitions>();
+/** The definitions of a list of Add-On Instructions. All calls of one instruction share its definition. */
+function sourceDefinitionsOf(aois: readonly RLLAOIDefinition[]): SourceDefinitions {
+  const known = sourceDefinitions.get(aois);
+  if (known) return known;
+  const definitions = indexByName(aois.map(aoiDefinition), definition => definition.mnemonic);
+  sourceDefinitions.set(aois, definitions);
+  return definitions;
+}
+
 function rawOperands(instruction: RLLSourceInstruction): RLLBoundOperand[] {
   return instruction.operands.map((raw, sourceIndex) => ({
     sourceIndex, raw,
@@ -68,6 +84,8 @@ const RELAY_SYMBOLS: Partial<Record<string, Pick<RLLPresentation, 'symbolType' |
   OTU: { symbolType: 'coil', category: 'output' },
 };
 
+const noDiagnostics: readonly RLLDiagnostic[] = Object.freeze([]);
+
 function finish(
   instruction: RLLSourceInstruction,
   operands: RLLBoundOperand[],
@@ -77,18 +95,24 @@ function finish(
   const partial = !!definition && (diagnostics.some((d) => d.severity === 'warning') || operands.some((o) => !o.operandId));
   // Contacts/coils have one display slot. Preserve every raw argument for malformed calls.
   const relay = operands.length === 1 ? RELAY_SYMBOLS[instruction.mnemonic] : undefined;
-  return freeze({
+  // Most values come from the definition, which is frozen. Freezing only the new objects takes half the time of a search for them.
+  for (const operand of operands) {
+    if (operand.span) Object.freeze(operand.span);
+    Object.freeze(operand);
+  }
+  return Object.freeze({
     status: definition ? partial ? 'partial' : 'resolved' : 'unavailable',
-    ...(definition ? { definition } : {}), operands, diagnostics,
-    presentation: {
+    ...(definition ? { definition } : {}), operands: Object.freeze(operands),
+    diagnostics: diagnostics.length ? freeze(diagnostics) : noDiagnostics,
+    presentation: Object.freeze({
       symbolType: relay?.symbolType ?? 'box',
       category: relay?.category ?? (definition?.symbolType === 'box' ? definition.category : 'other'),
       displayName: definition?.displayName ?? instruction.mnemonic,
-      rows: operands.map((operand) => ({
+      rows: Object.freeze(operands.map((operand) => Object.freeze({
         sourceIndex: operand.sourceIndex, label: operand.label ?? `Param ${operand.sourceIndex + 1}`,
         value: operand.raw, ...(operand.memberReference ? { memberReference: operand.memberReference } : {}),
-      })),
-    },
+      }))),
+    }),
   });
 }
 
@@ -112,18 +136,9 @@ function unavailableReason(instruction: RLLSourceInstruction, context?: RLLResol
     ...(instruction.sourceSpan ? { span: { ...instruction.sourceSpan } } : {}) };
 }
 
-function bindOperand(
-  raw: RLLBoundOperand,
-  field: RLLOperandDefinition,
-  family?: string,
-): RLLBoundOperand {
-  const qualified = field.typeAlternatives?.filter((t) => family && t.controllerFamilies.includes(family));
-  const types = qualified?.length ? [...new Set(qualified.flatMap((t) => t.types))] : field.typeAlternatives ? undefined : field.types;
-  return {
-    ...raw, operandId: field.id, label: field.label,
-    ...(types?.length ? { types } : {}), ...(field.role ? { role: field.role } : {}),
-    ...(field.access ? { access: field.access } : {}),
-  };
+function typesOf(field: RLLOperandDefinition, family?: string): readonly string[] {
+  return (field.typeAlternatives
+    ? field.typeAlternatives.find((t) => family && t.controllerFamilies.includes(family))?.types : field.types) ?? [];
 }
 
 /** Resolve only applicable source-backed metadata; grammar/source remain intact on every path. */
@@ -133,12 +148,11 @@ export function resolveRLLInstruction(
 ): RLLInstructionBinding {
   let operands = rawOperands(instruction);
   const diagnostics: RLLDiagnostic[] = [];
-  const aois = context?.aois?.filter((aoi) => sameName(aoi.name, instruction.mnemonic)) ?? [];
-  if (aois.length > 1) return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning',
+  const source = context?.aois && sourceDefinitionsOf(context.aois), name = nameKey(instruction.mnemonic);
+  const sourceAOI = source?.get(name);
+  if (!sourceAOI && source?.has(name)) return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning',
     message: `Several source AOI definitions match ${instruction.mnemonic}; raw arguments are preserved.` }]);
-  const sourceAOI = aois.length === 1;
-  const definition = sourceAOI ? aoiDefinition(aois[0])
-    : getApplicableRLLDefinitions(context).find((d) => d.mnemonic === instruction.mnemonic);
+  const definition = sourceAOI ?? definitionsOf(context)?.get(instruction.mnemonic);
   if (!definition) return finish(instruction, operands, [unavailableReason(instruction, context)]);
   const knownFirstType = instruction.operands.length ? context?.lookupOperandType?.(instruction.operands[0], 0) : undefined;
   let signatures = definition.signatures.filter((s) => !s.firstOperandTypes || !knownFirstType || s.firstOperandTypes.some((type) => matchesType(knownFirstType, type)));
@@ -146,9 +160,9 @@ export function resolveRLLInstruction(
   if (!signatures.length) {
     return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning', message: `No applicable reviewed ${instruction.mnemonic} signature is established by the available metadata and exported operand type.` }], definition);
   }
-  if (sourceAOI && knownFirstType && !sameName(knownFirstType, aois[0].name)) {
+  if (sourceAOI && knownFirstType && !sameName(knownFirstType, sourceAOI.mnemonic)) {
     return finish(instruction, operands, [{ code: 'RLL_AOI_SIGNATURE_UNRESOLVED', severity: 'warning', sourceIndex: 0,
-      message: `The exported instance type does not match AOI ${aois[0].name}.` }], definition);
+      message: `The exported instance type does not match AOI ${sourceAOI.mnemonic}.` }], definition);
   }
   const arityValid = signatures.filter((s) => instruction.operands.length >= s.minimum && instruction.operands.length <= s.maximum);
   if (!arityValid.length) diagnostics.push({ code: 'RLL_ARITY_MISMATCH', severity: 'warning',
@@ -187,26 +201,27 @@ export function resolveRLLInstruction(
     }
     return signature.operands[index];
   };
+  const family = controllerFamily(context?.processorType);
+  const typeKey = (types: readonly string[]) => JSON.stringify([...types].sort());
   operands = operands.map((raw, index) => {
     const fields = signatures.map((s) => candidate(s, index));
     const field = fields[0];
     if (!field || !fields.every((f) => f?.id === field.id && f.label === field.label)) return raw;
-    const family = controllerFamily(context?.processorType);
-    const alternatives = fields.map(f => bindOperand(raw, f!, family));
-    const bound = { ...alternatives[0] };
-    const sameTypes = alternatives.every((a) => JSON.stringify([...(a.types ?? [])].sort()) === JSON.stringify([...(bound.types ?? [])].sort()));
-    const sameRole = alternatives.every((a) => a.role === bound.role);
-    const sameAccess = alternatives.every((a) => a.access === bound.access);
-    if (!sameTypes) delete bound.types;
-    if (!sameRole) delete bound.role;
-    if (!sameAccess) delete bound.access;
-    const sameMember = fields.every((f) => f?.member === field.member);
+    const types = typesOf(field, family), others = fields.slice(1) as RLLOperandDefinition[];
+    const sameTypes = others.every((f) => typeKey(typesOf(f, family)) === typeKey(types));
+    const sameRole = others.every((f) => f.role === field.role);
+    const sameAccess = others.every((f) => f.access === field.access);
+    const sameMember = others.every((f) => f.member === field.member);
     if (!sameTypes || !sameRole || !sameAccess || !sameMember) diagnostics.push({
       code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning', sourceIndex: index,
       ...(raw.span ? { span: { ...raw.span } } : {}),
       message: `Applicable ${instruction.mnemonic} variants disagree on metadata for argument ${index + 1}; only their agreed identity is retained.`,
     });
     const structure = operands[0]?.raw;
+    const bound: RLLBoundOperand = { ...raw, operandId: field.id, label: field.label };
+    if (sameTypes && types.length) bound.types = types;
+    if (sameRole && field.role) bound.role = field.role;
+    if (sameAccess && field.access) bound.access = field.access;
     if (sameMember && field.member && structure && /^[A-Za-z_][A-Za-z0-9_:.[\],]*$/.test(structure)) bound.memberReference = `${structure}.${field.member}`;
     return bound;
   });

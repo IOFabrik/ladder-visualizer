@@ -13,8 +13,28 @@ import type {
 import type { L5XContent } from './l5x-types';
 import { fieldOf, PROGRAM_FIELDS, TAG_FIELDS, TASK_EVENT_FIELDS, TASK_FIELDS, TREND_FIELDS, TREND_PEN_FIELDS } from './fields';
 import { createParseError, type ParseError } from '../parse-error';
+import { childPath } from './read-xml';
 
 type Node = Record<string, unknown>;
+/** The path of an attribute or text. Its key is the one of the grouped XML, such as `@_Name` or `#cdata`. */
+const leafPath = (path: string, key: string): string => path + (key.startsWith('@_') ? `/@${key.slice(2)}` : `/${key}`);
+/** Source values that a normalized field spells in another way. */
+const translated: Record<string, string> = {
+  'Read/Write': 'ReadWrite',
+  'Read Only': 'ReadOnly',
+  Standard: 'BuiltIn',
+  ProductDefined: 'BuiltIn',
+  CONTINUOUS: 'Continuous',
+  PERIODIC: 'Periodic',
+  EVENT: 'Event',
+  N: 'Normal',
+  E: 'Empty',
+  D: 'Delete',
+  I: 'Insert',
+  ID: 'InsertDirect',
+  R: 'Replace',
+  RD: 'ReplaceDirect',
+};
 const rootPath = '/RSLogix5000Content';
 const targetKinds: Record<PlcExportTarget, PlcResource['kind']> = {
   Controller: 'controller',
@@ -111,7 +131,7 @@ export function l5xToDocument(
       childKind: C,
       normalized: PlcResourceData[C][]
     ) => {
-      const wrapper = node(source[container]);
+      const wrapper = node(source[container]), wrapperPath = childPath(path, container, 1);
       const ordinary = array(wrapper[element]);
       ordinary.forEach((item, index) => {
         if (normalized[index])
@@ -119,7 +139,7 @@ export function l5xToDocument(
             childKind,
             item,
             normalized[index],
-            `${path}/${container}[1]/${element}[${index + 1}]`,
+            childPath(wrapperPath, element, index + 1),
             path,
             wrapper['@_Use']
           );
@@ -142,6 +162,7 @@ export function l5xToDocument(
       const routine = data as PlcResourceData['routine'];
       let rungIndex = 0;
       array(source.RLLContent).forEach((body, bodyIndex) => {
+        const bodyPath = childPath(path, 'RLLContent', bodyIndex + 1);
         array(node(body).Rung).forEach((rung, index) => {
           const normalized = routine.rungs[rungIndex++];
           if (normalized)
@@ -149,7 +170,7 @@ export function l5xToDocument(
               'rung',
               rung,
               normalized,
-              `${path}/RLLContent[${bodyIndex + 1}]/Rung[${index + 1}]`,
+              childPath(bodyPath, 'Rung', index + 1),
               path,
               node(body)['@_Use']
             );
@@ -337,22 +358,6 @@ function accountSource(doc: PlcDocument, root: Node): void {
       );
     if (destination === undefined || typeof value === 'object') return false;
     // Do not let a normalizer's fallback silently consume an unknown source value.
-    const translated: Record<string, string> = {
-      'Read/Write': 'ReadWrite',
-      'Read Only': 'ReadOnly',
-      Standard: 'BuiltIn',
-      ProductDefined: 'BuiltIn',
-      CONTINUOUS: 'Continuous',
-      PERIODIC: 'Periodic',
-      EVENT: 'Event',
-      N: 'Normal',
-      E: 'Empty',
-      D: 'Delete',
-      I: 'Insert',
-      ID: 'InsertDirect',
-      R: 'Replace',
-      RD: 'ReplaceDirect',
-    };
     const equivalent =
       destination === value ||
       (typeof destination === 'string' && translated[String(value)] === destination) ||
@@ -377,20 +382,19 @@ function accountSource(doc: PlcDocument, root: Node): void {
       }
       for (const [key, child] of Object.entries(node(item))) {
         if (key === '#text' || key === '#cdata') {
-          const childPath = `${itemPath}/${key}`;
-          if (!mapped && mapping(child, childPath, field, resource)) mapped = true;
-          else preserve(child, childPath, 'source-representation');
+          const textPath = leafPath(itemPath, key);
+          if (!mapped && mapping(child, textPath, field, resource)) mapped = true;
+          else preserve(child, textPath, 'source-representation');
         } else if (
           key === 'Value' ||
           key === 'LocalizedDescription' ||
           key === 'LocalizedRevisionNote'
         ) {
           array(child).forEach((nested, index) => {
-            visitText(nested, `${itemPath}/${key}[${index + 1}]`);
+            visitText(nested, childPath(itemPath, key, index + 1));
           });
         } else {
-          const childPath = `${itemPath}/${key.startsWith('@_') ? '@' + key.slice(2) : key}`;
-          preserve(child, childPath, 'source-representation');
+          preserve(child, leafPath(itemPath, key), 'source-representation');
         }
       }
     }
@@ -419,7 +423,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
     for (const [key, child] of Object.entries(source)) {
       if (key.startsWith('@_')) {
         const name = key.slice(2);
-        const attrPath = `${path}/@${name}`;
+        const attrPath = leafPath(path, key);
         const field =
           path === rootPath
             ? rootAttributes[name]
@@ -431,10 +435,10 @@ function accountSource(doc: PlcDocument, root: Node): void {
         if (!mapping(child, attrPath, field, resource ?? currentOwner))
           preserve(child, attrPath, 'source-representation');
       } else if (key.startsWith('#')) {
-        preserve(child, `${path}/${key}`, 'source-representation');
+        preserve(child, leafPath(path, key), 'source-representation');
       } else {
         array(child).forEach((item, index) => {
-          const childPath = `${path}/${key}[${index + 1}]`;
+          const itemPath = childPath(path, key, index + 1);
           if (
             resource &&
             (key === 'Description' ||
@@ -445,7 +449,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
           ) {
             text(
               item,
-              childPath,
+              itemPath,
               key === 'Text'
                 ? 'raw'
                 : key === 'Comment'
@@ -462,14 +466,14 @@ function accountSource(doc: PlcDocument, root: Node): void {
             currentOwner?.kind === 'controller'
           ) {
             const field = controllerField(path, key);
-            if (field) text(item, childPath, field, currentOwner);
-            else preserve(item, childPath, 'source-representation');
+            if (field) text(item, itemPath, field, currentOwner);
+            else preserve(item, itemPath, 'source-representation');
           } else if (
             element === 'Trend' &&
             key === 'Template' &&
             currentOwner?.kind === 'controller'
           ) {
-            preserve(item, childPath, 'source-representation');
+            preserve(item, itemPath, 'source-representation');
           } else if (
             element === 'STContent' &&
             key === 'Line' &&
@@ -479,7 +483,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
             lineIndices.set(currentOwner.id, lineIndex + 1);
             const prefix = `stContent.${lineIndex}`;
             for (const [lineKey, lineValue] of Object.entries(node(item))) {
-              const linePath = `${childPath}/${lineKey.startsWith('@_') ? '@' + lineKey.slice(2) : lineKey}`;
+              const linePath = leafPath(itemPath, lineKey);
               const field =
                 lineKey === '@_Number'
                   ? `${prefix}.number`
@@ -489,15 +493,15 @@ function accountSource(doc: PlcDocument, root: Node): void {
               if (!mapping(lineValue, linePath, field, currentOwner))
                 preserve(lineValue, linePath, 'source-representation');
             }
-            if (typeof item === 'string') preserve(item, childPath, 'source-representation');
+            if (typeof item === 'string') preserve(item, itemPath, 'source-representation');
           } else if (
             key === 'FBDContent' &&
             currentOwner?.kind === 'routine' &&
             currentOwner.data.fbd !== undefined
           ) {
-            preserve(item, childPath, 'source-representation');
+            preserve(item, itemPath, 'source-representation');
           } else if (children[element]?.includes(key)) {
-            walk(item, childPath, key, currentOwner);
+            walk(item, itemPath, key, currentOwner);
           } else {
             const protectedContent = ['ExternalContent', 'EncodedData', 'EncryptedData'].includes(
               key
@@ -506,7 +510,7 @@ function accountSource(doc: PlcDocument, root: Node): void {
               currentOwner?.kind === 'tag' && ['Comments', 'Data', 'ForceData'].includes(key);
             preserve(
               item,
-              childPath,
+              itemPath,
               protectedContent
                 ? 'protected'
                 : normalizedTagRepresentation || representationElements.has(key)

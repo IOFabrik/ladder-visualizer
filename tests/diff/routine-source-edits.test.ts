@@ -44,6 +44,12 @@ describe('routine comparison from physical edit bodies', () => {
     expect(compare(previous, previous)).toMatchObject({ available: true, diff: undefined });
   });
 
+  it('compares a routine that has more rungs than one function call can take', () => {
+    const current = parsed('RLL', `<RLLContent>${'<Rung Number="0" Type="N"/>'.repeat(130_000)}</RLLContent>`);
+    const result = compare(undefined, current);
+    expect(result).toMatchObject({ available: true, diff: { kind: 'added' } });
+  }, 30_000);
+
   it.each(['RLL', 'ST'])('compares each %s edit label even when their changes cancel in the aggregate', type => {
     const body = type === 'RLL' ? rll : st, a = type === 'RLL' ? 'XIC(A)OTE(B);' : 'B := A;', b = type === 'RLL' ? 'XIO(A)OTE(B);' : 'B := NOT A;';
     const previous = parsed(type, body('Current', [a]) + body('PendingEdits', [b]));

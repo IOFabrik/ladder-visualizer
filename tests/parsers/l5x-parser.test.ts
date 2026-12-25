@@ -889,6 +889,12 @@ And Path OK]]></Comment>
       });
     });
 
+    it('opens a file of 120,000 elements with the default limits', () => {
+      const elements = Array.from({ length: 120_000 }, (_, index) => `<Element Index="[${index}]" Value="0"/>`).join('');
+      const result = parseController(`<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Tags><Tag Name="Values" TagType="Base" DataType="DINT" Dimensions="120000"><Data Format="Decorated"><Array DataType="DINT" Dimensions="120000" Radix="Decimal">${elements}</Array></Data></Tag></Tags></Controller></RSLogix5000Content>`);
+      expect(result.data?.tags[0].data?.[0].values[0]).toMatchObject({ kind: 'array', elements: { length: 120_000 } });
+    });
+
     it.each(['<Data/>', '<Data></Data>'])('enforces the XML nesting boundary including leaf %s', leaf => {
       // Root, Controller, Tags, Tag and Data each contribute one level.
       const nested = `<RSLogix5000Content TargetName="Test" TargetType="Controller"><Controller Name="Test"><Tags><Tag Name="One">${leaf}</Tag></Tags></Controller></RSLogix5000Content>`;

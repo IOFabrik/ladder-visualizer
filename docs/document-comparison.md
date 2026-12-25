@@ -78,18 +78,17 @@ Pass `resourceLimits` to change what one comparison accepts:
 | Limit | Default | Applies to |
 | --- | --- | --- |
 | `maxFiles` | 2,048 | Supported files in each revision |
-| `maxXmlNodes` | 100,000 | XML elements read for one change, both sides together |
+| `maxXmlNodes` | 300,000 | XML elements read for one change, both sides together |
 | `maxSourceBytes` | 10 MiB | Bytes read for one change, on each side |
 | `maxXmlDepth` | 64 | Nesting in each XML file |
 
 The total size of a revision has no limit, because the caller already holds its
-bytes. Each permitted XML element allows 10 objects in the loaded change. It
-also allows 2 names, numbers, or symbols in the text of one ladder routine, or
-10 in one Structured Text routine: 200,000 and 1,000,000 by default. A change
-over a limit is `unavailable` with a diagnostic, and the other subjects stay
-usable. Tag, type, and property reads above 8 MiB, and arrays of more than
-16,384 elements, stay Raw only at any setting. Time and memory grow with the
-change, so raise a limit only as far as your host can hold.
+bytes. Each permitted XML element allows 2 names, numbers, or symbols in the
+text of one ladder routine, or 10 in one Structured Text routine: 600,000 and
+3,000,000 by default. A change over a limit is `unavailable` with a diagnostic,
+and the other subjects stay usable. Tag, type, and property reads above 8 MiB,
+and arrays of more than 16,384 elements, stay Raw only at any setting. Time and
+memory grow with the change, so raise a limit only as far as your host can hold.
 
 Use a subject's `itemChanges` to decorate changed navigation entries and build
 changed declaration rows. Each record retains the verified `previousId` and
@@ -149,12 +148,11 @@ verified member order, while `dataTypeDiff.memberDiffs` contains changed members
 The selected revision models retain every member for context. Summaries do not
 retain these models or member changes.
 
-Each detail job shares the default 10 MiB read allowance and 100,000 XML-element
-allowance across both sides and their required projections. A separate
-100,000-object check bounds retained models. Projections and source validation
-must also obey byte, depth, time, cancellation, and work limits. Full-source
-validation is independent of semantic node accounting. A readable prefix cannot
-prove that the unretained suffix is valid XML.
+Each detail job shares the default 10 MiB read allowance and 300,000 XML-element
+allowance across both sides and their required projections. Projections and
+source validation must also obey byte, depth, time, cancellation, and work
+limits. Full-source validation is independent of semantic node accounting. A
+readable prefix cannot prove that the unretained suffix is valid XML.
 
 `inspectVerifiedPreviewPair` in [the example](../examples/exploded-preview.ts)
 accepts two verified sources and resolves one changed file. The example also

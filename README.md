@@ -189,7 +189,7 @@ Your application checks the files first and must not change them while they are 
 
 ## Input limits
 
-By default, the L5X parser accepts up to 10 MiB of UTF-8 input, 100,000 XML
+By default, the L5X parser accepts up to 10 MiB of UTF-8 input, 300,000 XML
 elements, and 64 levels of nesting. It rejects `DOCTYPE` declarations and
 custom entities. Inspect `result.errors` on failure and `result.warnings` when
 a parse succeeds with partial data.

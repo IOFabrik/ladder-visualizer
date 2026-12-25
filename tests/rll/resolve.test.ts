@@ -182,6 +182,14 @@ describe('AOI evidence', () => {
     expect(binding.presentation.rows.map((r) => r.label)).toEqual(['Instance', 'Param 2']);
   });
 
+  it('shares one definition between all calls of a source AOI', () => {
+    const context = { aois: [aoi] };
+    const [first, second] = ['A', 'B'].map(name => resolveRLLInstruction(call('comparedates', [name, 'Left', 'Right']), context));
+    expect(first.definition).toBe(second.definition);
+    expect(Object.isFrozen(first.definition?.signatures[0].operands[0])).toBe(true);
+    expect([first, first.operands, first.operands[0], first.presentation, first.presentation.rows[0], first.diagnostics].every(Object.isFrozen)).toBe(true);
+  });
+
   it('does not choose between duplicate source AOI declarations', () => {
     const binding = resolveRLLInstruction(call('CompareDates', ['Instance', 'A', 'B']), { aois: [aoi, aoi] });
     expect(binding.definition).toBeUndefined();

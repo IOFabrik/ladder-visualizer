@@ -10,7 +10,6 @@ import type {
 import { nameKey } from '../names';
 import { tableStyles } from './table/tableStyles';
 import { ContinuousTable, MetadataSearch, useMetadataRows, type ContinuousColumn } from './table/ContinuousTable';
-import { DEFAULT_PARSER_RESOURCE_LIMITS } from '../parsers/resource-guards';
 
 export interface TagTableProps {
   /** Array of tags to display */
@@ -40,6 +39,8 @@ interface TagTableRow {
   siblingIndex?: number;
 }
 
+/** Rows of one expanded tag that the table shows. */
+const maxExpandedRows = 100_000;
 const COMPOSITE_VALUE = '{...}';
 const EMPTY_VALUE = '-';
 const EMPTY_DATA_TYPES: readonly NormalizedDataType[] = [];
@@ -444,7 +445,7 @@ export function TagTable({
   useEffect(() => { if (active && activeIndex < 0) setExpanded(new Map()); }, [active, activeIndex]);
   const expandedRows = useMemo(() => active && activeIndex >= 0 ? visibleChildren(active, expanded) : undefined,
     [active, activeIndex, expanded]);
-  const limited = expandedRows && expandedRows.length > DEFAULT_PARSER_RESOURCE_LIMITS.maxXmlNodes;
+  const limited = expandedRows && expandedRows.length > maxExpandedRows;
   const descendants = limited ? undefined : expandedRows;
   const rowAt = (index: number) => {
     if (activeIndex >= 0 && descendants && index > activeIndex && index <= activeIndex + descendants.length)

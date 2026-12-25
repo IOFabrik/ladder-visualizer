@@ -94,6 +94,9 @@ export function tokenizeRung(source: string): RungToken[] {
   return tokens;
 }
 
+/** Drop the spare room of a list that is complete. A list that grows by push has room for 16 more items, and a rung has about ten lists. */
+const complete = <T>(items: T[]): T[] => items.slice();
+
 class RungGrammarParser {
   private position = 0;
   private readonly tokens: RungToken[];
@@ -139,7 +142,7 @@ class RungGrammarParser {
       this.position++;
     }
 
-    return elements;
+    return complete(elements);
   }
 
   private parseBranch(): BranchGroup {
@@ -172,7 +175,7 @@ class RungGrammarParser {
     const end = closed ? (this.previous?.span.end ?? start + 1) : this.source.length;
     return {
       type: 'branch',
-      branches,
+      branches: complete(branches),
       source: this.source.slice(start, end),
       sourceSpan: { start, end },
     };
@@ -274,11 +277,11 @@ class RungGrammarParser {
   ): Instruction {
     return {
       mnemonic,
-      operands,
+      operands: complete(operands),
       category: 'other',
       source: this.source.slice(start, end),
       sourceSpan: { start, end },
-      operandSpans,
+      operandSpans: complete(operandSpans),
     };
   }
 

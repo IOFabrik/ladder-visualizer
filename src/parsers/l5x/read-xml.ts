@@ -94,6 +94,12 @@ const TAG_DATA_VALUE_KINDS: Partial<Record<string, L5XOrderedTagDataValue['kind'
   AlarmConfig: 'alarmConfig',
 };
 
+/**
+ * The path of a child element. A template string would keep each of its pieces in memory, for every element.
+ * This path keeps two: the path of the parent, which its children share, and the last step.
+ */
+export const childPath = (parent: string, name: string, position: number): string => parent + ['/', name, '[', position, ']'].join('');
+
 const hidden = (node: XmlNode, key: symbol, value: unknown) => Object.defineProperty(node, key, { value });
 
 /** Group the children of every element by name, and list the elements and the protected content. */
@@ -124,7 +130,7 @@ export function groupXml(root: XmlElement, content: string): Pick<DecodedXml, 'x
       }
       const count = (counts.get(child.name) ?? 0) + 1;
       counts.set(child.name, count);
-      const value = group(child, `${sourcePath}/${child.name}[${count}]`, sourcePath);
+      const value = group(child, childPath(sourcePath, child.name, count), sourcePath);
       if (count === 1) setOwn(node, child.name, value);
       else if (count === 2) setOwn(node, child.name, [node[child.name], value]);
       else (node[child.name] as unknown[]).push(value);
