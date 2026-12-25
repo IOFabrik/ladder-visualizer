@@ -75,10 +75,7 @@ export type {
 } from './diff';
 
 // Ladder layout
-export {
-  buildInlineDiffRungLayout, calculateInlineDiffRungMinWidth, calculateMinDiagramWidth, calculateRungLayouts,
-  MIN_RUNG_HEIGHT, RAIL_VISUAL_WIDTH,
-} from './layout';
+export { buildRungModel, layoutRung } from './layout';
 
 // React components
 export {

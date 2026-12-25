@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { boundRung } from '../bound-rung';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
-import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
+import { InlineDiffRung } from '../../src/components/svg/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
 import type { RLLAOIDefinition, RLLResolutionContext } from '../../src/rll';
 import type { NormalizedRung } from '../../src/types';
