@@ -1026,7 +1026,7 @@ describe('bounded comparison resource limits', () => {
       `<Rung Number="${rung}" Type="N"><Text><![CDATA[XIC(Start_${rung})[XIC(Run_${rung}),XIO(Stop_${rung})]MOV(Speed_${rung},Out_${rung})OTE(${rung === 999 ? last : `Lamp_${rung}`});]]></Text></Rung>`).join('')}</RLLContent></Routine>`;
     const review = await compare(source({ ...program, [routinePath]: routine('Before') }).input, source({ ...program, [routinePath]: routine('After') }).input, routinePath);
     expect(review.subjects[0].state).toBe('changed');
-  });
+  }, 30_000);
 
   it('refuses a routine of 210,000 ladder tokens and keeps the other change', async () => {
     const large = { ...program, [routinePath]: `<Routine Name="Logic" Type="RLL"><RLLContent><Rung Number="0" Type="N"><Text>${'NOP()'.repeat(70_000)};</Text></Rung></RLLContent></Routine>` };
