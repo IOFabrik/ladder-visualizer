@@ -1,3 +1,4 @@
+import { sameName } from '../names';
 import { RLL_BUILT_IN_DEFINITIONS } from './catalog.generated';
 import { getRLLControllerFamily as controllerFamily } from './controllers';
 import type {
@@ -22,7 +23,7 @@ function softwareMajor(revision?: string): number | undefined {
 }
 
 function matchesType(type: string, documented: string): boolean {
-  return type === documented || (type === 'STRING' && documented === 'String type');
+  return sameName(type, documented) || (sameName(type, 'STRING') && documented === 'String type');
 }
 
 export function getApplicableRLLDefinitions(context?: RLLResolutionContext): readonly RLLInstructionDefinition[] {
@@ -132,7 +133,7 @@ export function resolveRLLInstruction(
 ): RLLInstructionBinding {
   let operands = rawOperands(instruction);
   const diagnostics: RLLDiagnostic[] = [];
-  const aois = context?.aois?.filter((aoi) => aoi.name === instruction.mnemonic) ?? [];
+  const aois = context?.aois?.filter((aoi) => sameName(aoi.name, instruction.mnemonic)) ?? [];
   if (aois.length > 1) return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning',
     message: `Several source AOI definitions match ${instruction.mnemonic}; raw arguments are preserved.` }]);
   const sourceAOI = aois.length === 1;
@@ -145,7 +146,7 @@ export function resolveRLLInstruction(
   if (!signatures.length) {
     return finish(instruction, operands, [{ code: 'RLL_AMBIGUOUS_SIGNATURE', severity: 'warning', message: `No applicable reviewed ${instruction.mnemonic} signature is established by the available metadata and exported operand type.` }], definition);
   }
-  if (sourceAOI && knownFirstType && knownFirstType !== aois[0].name) {
+  if (sourceAOI && knownFirstType && !sameName(knownFirstType, aois[0].name)) {
     return finish(instruction, operands, [{ code: 'RLL_AOI_SIGNATURE_UNRESOLVED', severity: 'warning', sourceIndex: 0,
       message: `The exported instance type does not match AOI ${aois[0].name}.` }], definition);
   }

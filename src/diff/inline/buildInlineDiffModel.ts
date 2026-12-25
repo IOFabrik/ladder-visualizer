@@ -1,7 +1,7 @@
 import type { RungDiff } from '../types';
 import type { NormalizedRung, RungElement, BranchGroup, Instruction } from '../../types';
 import { isBranchGroup } from '../../types';
-import { matchRungElements } from './matchRungElements';
+import { elementLogic, matchRungElements } from './matchRungElements';
 import { classifyInstructionChange } from './classifyInstructionChange';
 import { alignSequence, logicEditCost, logicTokens } from '../sequence-alignment';
 import type {
@@ -57,10 +57,8 @@ function deriveBranchState(legs: InlineDiffBranchLeg[]): InlineDiffState {
 
 /** Pair legs by their logic, so that an inserted or deleted leg leaves its neighbours alone. */
 function alignLegs(oldLegs: RungElement[][], newLegs: RungElement[][]) {
-  const logic = (leg: RungElement[]): unknown[] => leg.map((element) =>
-    isBranchGroup(element) ? element.branches.map(logic) : [element.mnemonic, ...element.operands]);
   const describe = (leg: RungElement[]) => {
-    const text = JSON.stringify(logic(leg));
+    const text = leg.map(elementLogic).join();
     return { text, tokens: logicTokens(text) };
   };
   const before = oldLegs.map(describe), after = newLegs.map(describe);

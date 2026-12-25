@@ -4,6 +4,7 @@ import { collectPropertyNumericWarnings } from '../l5x/l5x-property-warnings';
 import { ensureArray, type L5XAddOnInstruction, type L5XContent, type L5XModule, type L5XProgram, type L5XTask } from '../l5x/l5x-types';
 import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewIndex, ExplodedPreviewPropertyEntry, ExplodedPreviewPropertyKind, VerifiedExplodedPreviewSource } from './index-exploded-preview';
+import { assignmentAgrees, nameKey, sameName } from '../../names';
 import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { classifyPath } from './v2/layout';
@@ -89,24 +90,17 @@ function assignmentDiagnostics(entry: ExplodedPreviewPropertyEntry, context: Exp
     diagnostics.push({ code: 'UNAVAILABLE_PREVIEW_TASK_CONTEXT', path: entry.sourcePath, message: 'Task and program assignments could not be checked. Inspect the captured originals.' });
     return;
   }
-  const task = context.tasks.find(task => task.name === entry.name);
-  const relevant = new Set(entry.kind === 'program' ? [entry.name] : [
-    ...(task?.scheduledProgramNames ?? []), ...context.programs.filter(program => program.executingTaskName === entry.name).map(program => program.name),
-  ]);
-  for (const program of context.programs.filter(program => {
-    if (!relevant.has(program.name) || program.executingTaskName === undefined || context.tasks.length === 0) return false;
-    const assignments = context.tasks.flatMap(task => task.scheduledProgramNames.filter(name => name === program.name).map(() => task.name));
-    return assignments.length !== 1 || assignments[0] !== program.executingTaskName
-      || context.programs.filter(item => item.name === program.name).length !== 1
-      || context.tasks.filter(task => task.name === program.executingTaskName).length !== 1;
-  })) {
+  const task = context.tasks.find(task => sameName(task.name, entry.name));
+  const scheduled = new Map((task?.scheduledProgramNames ?? []).map(name => [nameKey(name), name]));
+  for (const program of context.programs.filter(program => (entry.kind === 'program' ? sameName(program.name, entry.name)
+    : scheduled.has(nameKey(program.name)) || sameName(program.executingTaskName, entry.name))
+    && program.executingTaskName !== undefined && context.tasks.length > 0 && !assignmentAgrees(program, context.programs, context.tasks))) {
     diagnostics.push({ code: 'INCONSISTENT_TASK_ASSIGNMENT', path: entry.sourcePath,
       message: `Program ${program.name} declares task ${program.executingTaskName}; its exported schedule does not uniquely agree.` });
   }
-  if (entry.kind === 'task') for (const name of new Set(task?.scheduledProgramNames ?? [])) {
-    if (!context.programs.some(program => program.name === name)) diagnostics.push({ code: 'MISSING_TASK_PROGRAM', path: entry.sourcePath, message: `Task ${entry.name} schedules missing program ${name}.` });
-    const assignments = context.tasks.flatMap(task => task.scheduledProgramNames.filter(program => program === name).map(() => task.name));
-    if (assignments.length > 1) diagnostics.push({ code: 'DUPLICATE_TASK_PROGRAM_REFERENCE', path: entry.sourcePath, message: `Program ${name} is scheduled more than once.` });
+  if (entry.kind === 'task') for (const name of scheduled.values()) {
+    if (!context.programs.some(program => sameName(program.name, name))) diagnostics.push({ code: 'MISSING_TASK_PROGRAM', path: entry.sourcePath, message: `Task ${entry.name} schedules missing program ${name}.` });
+    if (context.tasks.flatMap(task => task.scheduledProgramNames).filter(program => sameName(program, name)).length > 1) diagnostics.push({ code: 'DUPLICATE_TASK_PROGRAM_REFERENCE', path: entry.sourcePath, message: `Program ${name} is scheduled more than once.` });
   }
 }
 

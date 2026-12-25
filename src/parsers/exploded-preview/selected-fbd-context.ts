@@ -1,3 +1,4 @@
+import { nameKey } from '../../names';
 import { normalizeRoutine } from '../l5x/l5x-to-normalized';
 import { ensureArray, type L5XAddOnInstruction, type L5XParameter, type L5XRoutine, type L5XTagData } from '../l5x/l5x-types';
 import { readXml, type XmlNode } from '../l5x/read-xml';
@@ -16,7 +17,7 @@ export async function selectedFBDContext(
   inventory: ReadonlyMap<string, PreviewFile>, operation: PreviewOperation, diagnostics: PreviewDiagnostic[],
 ): Promise<FBDContext> {
   const sheets = ensureArray(ensureArray(routine.FBDContent)[0]?.Sheet);
-  const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => aoi['@_Name']))
+  const calledAOIs = new Set(sheets.flatMap(sheet => ensureArray(sheet.AddOnInstruction).map(aoi => nameKey(aoi['@_Name'])))
     .filter(name => name !== undefined));
   const aoiDefinitions = new Map<string, L5XAddOnInstruction>();
   for (const aoi of calledPreviewAOIs(index, calledAOIs, diagnostics, 'FBD')) {
@@ -28,7 +29,7 @@ export async function selectedFBDContext(
     }
     const parameters = interfaceParameters
       .map(parameter => Object.fromEntries(Object.entries(parameter.attributes).map(([key, value]) => [`@_${key}`, value])) as unknown as L5XParameter);
-    aoiDefinitions.set(aoi.name, { '@_Name': aoi.name, Parameters: { Parameter: parameters } });
+    aoiDefinitions.set(nameKey(aoi.name), { '@_Name': aoi.name, Parameters: { Parameter: parameters } });
   }
 
   const readSchema = async (declaration: ExplodedPreviewDeclaration): Promise<L5XTagData[]> => {
@@ -82,17 +83,17 @@ export async function selectedFBDContext(
   const ownScope: FBDContext['blockOperandScopes'][number] = new Map();
   const controllerScope: FBDContext['blockOperandScopes'][number] = new Map();
   const unavailableScope = hasUnavailableOwnerDeclarations(index, owner, owner.kind === 'aoi' ? 'localTag' : undefined);
-  const operands = new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => block['@_Operand'])));
+  const operands = new Set(sheets.flatMap(sheet => ensureArray(sheet.Block).map(block => nameKey(block['@_Operand']))));
   if (unavailableScope && [...operands].some(operand => operand !== undefined)) diagnostics.push({
     code: 'UNAVAILABLE_PREVIEW_FBD_SCOPE', path: owner.sourcePath,
     message: 'The owning declaration metadata is incomplete. Block operands remain unresolved instead of using another scope.',
   });
   for (const operand of operands) {
     if (operand === undefined || unavailableScope) continue;
-    const own = index.declarations.filter(item => item.name === operand && item.ownerPath === owner.sourcePath
+    const own = index.declarations.filter(item => nameKey(item.name) === operand && item.ownerPath === owner.sourcePath
       && (item.kind === 'localTag' || owner.kind === 'program' && item.kind === 'tag'));
     const candidates = own.length ? own : owner.kind === 'program'
-      ? index.declarations.filter(item => item.name === operand && item.scope === 'controller' && item.kind === 'tag') : [];
+      ? index.declarations.filter(item => nameKey(item.name) === operand && item.scope === 'controller' && item.kind === 'tag') : [];
     const scope = own.length || owner.kind === 'aoi' ? ownScope : controllerScope;
     // Retain ambiguous or unreadable declarations so they cannot expose an
     // identically named declaration from a lower scope.

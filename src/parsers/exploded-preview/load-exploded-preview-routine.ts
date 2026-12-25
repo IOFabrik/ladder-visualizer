@@ -1,4 +1,5 @@
 import { createPredefinedDataType } from '../../data-types/predefined';
+import { nameKey } from '../../names';
 import type { NormalizedDataType, NormalizedRoutine, PlcDocument, PlcSourceElement } from '../../types/normalized';
 import { resolveRLLInstruction, type RLLAOIDefinition, type RLLAOIParameter, type RLLResolutionContext } from '../../rll';
 import { bindRoutineInstructions } from '../bind-instructions';
@@ -49,7 +50,6 @@ export interface ExplodedPreviewRoutineResult {
 }
 
 const referencePath = /^(?:Program:([A-Za-z_][A-Za-z_0-9]*)\.)?([A-Za-z_][A-Za-z_0-9]*(?::[A-Za-z_0-9]+)*)((?:\.(?:[A-Za-z_][A-Za-z_0-9]*|[0-9]+))*)$/i;
-const nameKey = (name: string) => name.toUpperCase();
 const literalWord = /^(?:true|false|null|nan|infinity)$/i;
 const bitContainer = /^(?:U?SINT|U?INT|U?DINT|U?LINT)$/i;
 const systemBooleanOperand = /^S:(?:FS|Z|V|N|C)$/i;

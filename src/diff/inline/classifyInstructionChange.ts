@@ -1,4 +1,5 @@
 import type { Instruction } from '../../types';
+import { sameLogic, sameName } from '../../names';
 import { getInstructionBinding, isContactOrCoil } from '../../rll/instructionPresentation';
 import type { InlineDiffState, InlineOperandTextChange, InlineTextChange } from './types';
 
@@ -32,11 +33,11 @@ export function classifyInstructionChange(
   newInstruction: Instruction,
 ): InstructionChangeClassification {
   const sides = { oldInstruction, newInstruction };
-  const sameShape = oldInstruction.mnemonic === newInstruction.mnemonic
+  const sameShape = sameName(oldInstruction.mnemonic, newInstruction.mnemonic)
     && oldInstruction.operands.length === newInstruction.operands.length;
   const changes = sameShape ? newInstruction.operands.flatMap<InlineOperandTextChange>((newText, operandIndex) => {
     const oldText = oldInstruction.operands[operandIndex];
-    return oldText === newText ? [] : [{ operandIndex, change: { oldText, newText } }];
+    return sameLogic(oldText, newText) ? [] : [{ operandIndex, change: { oldText, newText } }];
   }) : [];
   if (sameShape && !changes.length) {
     return { ...sides, state: 'unchanged', instruction: newInstruction, hasStructuralChange: false, hasTextOnlyChange: false };
@@ -48,7 +49,7 @@ export function classifyInstructionChange(
   const reordered = !single && changes.some(({ change }) => oldTexts.has(change.newText));
   // Compare bindings only after exact source equality. Catalog enrichment alone
   // must never create a logical edit, but a real edit must preserve both mappings.
-  if (!sameShape || bindingMapping(oldInstruction) !== bindingMapping(newInstruction)
+  if (!sameShape || !sameName(bindingMapping(oldInstruction), bindingMapping(newInstruction))
     || !single && (contactOrCoil || reordered)) {
     return { ...sides, state: 'replaced', hasStructuralChange: true, hasTextOnlyChange: false };
   }

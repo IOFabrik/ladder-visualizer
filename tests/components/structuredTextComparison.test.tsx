@@ -34,6 +34,12 @@ describe('public Structured Text comparison', () => {
     expect(sideCode(reverse, 'previous', 50).closest('tr')?.dataset.change).toBe('removed');
   });
 
+  it('does not mark a line that differs only in the case of names', () => {
+    const previous = lines('Count := 1; // One', "Text := 'on';", '(* Pump', 'on *)', 'Old();');
+    const current = lines('COUNT := 1; // One', "Text := 'ON';", '(* Pump', 'ON *)', 'New();');
+    expect(rows(render(previous, current)).map(row => row.dataset.change)).toEqual(['unchanged', 'modified', 'unchanged', 'modified', 'modified']);
+  });
+
   it('preserves captured source order even when source numbers repeat or decrease', () => {
     const previous = Object.freeze([Object.freeze({ number: 90, text: 'First();' }), Object.freeze({ number: 4, text: 'Second();' }), Object.freeze({ number: 4, text: 'Third();' })]);
     const root = render(previous, previous);

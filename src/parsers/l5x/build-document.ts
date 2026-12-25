@@ -22,6 +22,7 @@ import {
   type L5XArray,
   type L5XArrayMember,
 } from './l5x-types';
+import { nameKey, sameName } from '../../names';
 import { l5xToNormalized } from './l5x-to-normalized';
 import { l5xToDocument, L5XDocumentError, L5X_TARGET_TYPES } from './l5x-document';
 import type { DecodedXml } from './read-xml';
@@ -583,8 +584,8 @@ function collectTaskWarnings(
   const warnings: ParseWarning[] = [];
   const rawTasks = ensureArray(xml.RSLogix5000Content.Controller.Tasks?.Task);
   const rawPrograms = ensureArray(xml.RSLogix5000Content.Controller.Programs?.Program);
-  const programsByName = new Map(controller.programs.map((program) => [program.name, program]));
-  const taskNames = new Set(controller.tasks.map((task) => task.name));
+  const programsByName = new Map(controller.programs.map((program) => [nameKey(program.name), program]));
+  const taskNames = new Set(controller.tasks.map((task) => nameKey(task.name)));
   const scheduledByTask = new Map<string, Set<string>>();
   const schedulingTaskByProgram = new Map<string, string>();
   const taskSideContradictions = new Set<string>();
@@ -610,32 +611,33 @@ function collectTaskWarnings(
     const scheduled = ensureArray(task.ScheduledPrograms?.ScheduledProgram);
     const seen = new Set<string>();
     const scheduledNames = new Set<string>();
-    scheduledByTask.set(taskName, scheduledNames);
+    scheduledByTask.set(nameKey(taskName), scheduledNames);
 
     scheduled.forEach((reference, referenceIndex) => {
       const programName = reference['@_Name'];
+      const programKey = nameKey(programName);
       const path = `/RSLogix5000Content/Controller[1]/Tasks[1]/Task[${taskIndex + 1}]/ScheduledPrograms[1]/ScheduledProgram[${referenceIndex + 1}]/@Name`;
-      if (seen.has(programName)) {
+      if (seen.has(programKey)) {
         warnings.push(createParseWarning(
           `Task ${taskName} schedules program ${programName} more than once.`,
           { code: 'DUPLICATE_TASK_PROGRAM_REFERENCE', location: { path } }
         ));
         return;
       }
-      seen.add(programName);
-      scheduledNames.add(programName);
+      seen.add(programKey);
+      scheduledNames.add(programKey);
 
-      const priorTaskName = schedulingTaskByProgram.get(programName);
-      if (priorTaskName !== undefined && priorTaskName !== taskName) {
+      const priorTaskName = schedulingTaskByProgram.get(programKey);
+      if (priorTaskName !== undefined && !sameName(priorTaskName, taskName)) {
         warnings.push(createParseWarning(
           `Program ${programName} is scheduled by both task ${priorTaskName} and task ${taskName}.`,
           { code: 'DUPLICATE_TASK_PROGRAM_REFERENCE', location: { path } }
         ));
       } else if (priorTaskName === undefined) {
-        schedulingTaskByProgram.set(programName, taskName);
+        schedulingTaskByProgram.set(programKey, taskName);
       }
 
-      const program = programsByName.get(programName);
+      const program = programsByName.get(programKey);
       if (!program) {
         warnings.push(createParseWarning(
           `Task ${taskName} schedules missing program ${programName}.`,
@@ -643,12 +645,12 @@ function collectTaskWarnings(
         ));
         return;
       }
-      if (program.executingTaskName && program.executingTaskName !== taskName) {
+      if (program.executingTaskName && !sameName(program.executingTaskName, taskName)) {
         warnings.push(createParseWarning(
           `Task ${taskName} schedules program ${programName}, but the program declares ${program.executingTaskName} as its executing task.`,
           { code: 'CONTRADICTORY_TASK_PROGRAM_RELATIONSHIP', location: { path } }
         ));
-        taskSideContradictions.add(programName);
+        taskSideContradictions.add(programKey);
       }
     });
   });
@@ -659,7 +661,7 @@ function collectTaskWarnings(
     const program = controller.programs[programIndex];
     if (!program?.executingTaskName) return;
     const path = `/RSLogix5000Content/Controller[1]/Programs[1]/Program[${programIndex + 1}]/@ExecutingTaskName`;
-    if (!taskNames.has(program.executingTaskName)) {
+    if (!taskNames.has(nameKey(program.executingTaskName))) {
       warnings.push(createParseWarning(
         `Program ${program.name} declares missing executing task ${program.executingTaskName}.`,
         { code: 'MISSING_EXECUTING_TASK', location: { path } }
@@ -667,8 +669,8 @@ function collectTaskWarnings(
       return;
     }
     if (
-      !taskSideContradictions.has(program.name) &&
-      !scheduledByTask.get(program.executingTaskName)?.has(program.name)
+      !taskSideContradictions.has(nameKey(program.name)) &&
+      !scheduledByTask.get(nameKey(program.executingTaskName))?.has(nameKey(program.name))
     ) {
       warnings.push(createParseWarning(
         `Program ${program.name} declares executing task ${program.executingTaskName}, but that task does not schedule the program.`,

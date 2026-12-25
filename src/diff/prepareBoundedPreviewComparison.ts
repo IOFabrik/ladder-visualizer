@@ -8,6 +8,7 @@ import { completeAOIParameters } from '../parsers/exploded-preview/selected-owne
 import { DEFAULT_PARSER_RESOURCE_LIMITS, createSourceSizeError, inspectXmlResources, type ParserResourceLimits } from '../parsers/resource-guards';
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
+import { nameKey, sameName } from '../names';
 import { documentIndex, groupBy } from '../source-elements';
 import { compareRoutineSources } from './compareRoutineSources';
 import { declarationOrder, diffDataTypes, diffEntity, taskOwnsProgramDeclaration } from './diffControllers';
@@ -117,10 +118,12 @@ interface Revision extends BoundedPreviewRevision, ReturnType<typeof itemLookups
   source?: VerifiedExplodedPreviewSource;
   /** Every loader receives this one list, so its paths are checked once. */
   readonly entries: readonly PreviewSourceEntry[];
-  /** Every captured file by canonical path. Its entry keeps the path that the source knows. */
+  /** Every captured file by the key of its path. Its entry keeps the path that the source knows. */
   readonly files: ReadonlyMap<string, PreviewSourceEntry>;
 }
 const canonical = (path: string) => canonicalPreviewPath(path) ?? path;
+/** A file is named after its entity, so a path ignores letter case too. The index rejects paths that differ only in case. */
+const pathKey = (path: string) => nameKey(canonical(path));
 
 async function waitForSource<T>(action: () => Promise<T>, path: string, signal?: AbortSignal): Promise<T> {
   const operation = createPreviewOperation({ signal });
@@ -147,7 +150,7 @@ async function revision(input: BoundedPreviewRevisionInput, side: string, limits
   check(false, signal);
   const source = signal ? input.source.withSignal?.(signal) ?? input.source : input.source;
   const entries = Object.freeze(source.entries.map(({ path, sizeBytes }) => Object.freeze({ path, sizeBytes })));
-  const files = new Map(entries.map(entry => [canonical(entry.path), entry]));
+  const files = new Map(entries.map(entry => [pathKey(entry.path), entry]));
   // Non-PLC siblings remain physical subjects and exact originals. They cannot
   // prevent supported metadata from supplying the independent navigation tree.
   // The caller already holds every byte, so a large project has no total limit.
@@ -170,7 +173,7 @@ async function revision(input: BoundedPreviewRevisionInput, side: string, limits
   }
   const represented = new Set(items.flatMap(itemPaths));
   const unnamed = new Set(index.diagnostics.filter(issue => issue.code === 'UNAVAILABLE_PREVIEW_ENTITY_IDENTITY').map(issue => issue.path));
-  for (const path of files.keys()) {
+  for (const path of entries.map(entry => canonical(entry.path))) {
     if (represented.has(path) || ['manifest', 'attributes', 'options'].includes(classifyPath(path).entry.role)) continue;
     add('file', path, unnamed.has(path) ? 'Unnamed entry' : path.split('/').pop() ?? path, { type: 'file' });
   }
@@ -188,7 +191,7 @@ function identity(item: BoundedPreviewItem, owner: ExplodedPreviewOwner | undefi
   if (item.selection.type === 'properties' && !item.selection.entry.attributes.Name) return undefined;
   if (item.selection.type === 'routine' && item.selection.owner.nameAvailable === false) return undefined;
   if (owner && owner.nameAvailable === false) return undefined;
-  return JSON.stringify([item.kind, owner ? [owner.kind, owner.name] : null, item.name,
+  return JSON.stringify([item.kind, owner ? [owner.kind, nameKey(owner.name)] : null, nameKey(item.name),
     item.selection.type === 'declaration' ? item.selection.entry.scope : null]);
 }
 const itemPaths = ({ path, selection }: BoundedPreviewItem) => [...new Set([path, ...(selection.type === 'routine'
@@ -198,7 +201,7 @@ function itemLookups(items: readonly BoundedPreviewItem[], index?: ExplodedPrevi
   const keys = new Map(items.map(item => [item, identity(item, item.ownerPath === undefined ? undefined : owners.get(item.ownerPath))]));
   return {
     byId: new Map(items.map(item => [item.id, item])),
-    byPath: new Map([...groupBy(items.flatMap(item => itemPaths(item).map(path => ({ path, item }))), row => row.path)]
+    byPath: new Map([...groupBy(items.flatMap(item => itemPaths(item).map(path => ({ path, item }))), row => pathKey(row.path))]
       .map(([path, rows]) => [path, rows.map(row => row.item)])),
     keys, byKey: groupBy(items.filter(item => keys.get(item)), item => keys.get(item)!),
   };
@@ -208,7 +211,7 @@ function itemLookups(items: readonly BoundedPreviewItem[], index?: ExplodedPrevi
 async function sourceStatus(previous: Revision, current: Revision, oldPath: string, path: string, signal?: AbortSignal): Promise<BoundedPreviewSubject['source']> {
   check(false, signal);
   if (previous.state === 'unavailable' || current.state === 'unavailable') return 'unavailable';
-  const before = previous.files.get(oldPath), after = current.files.get(path);
+  const before = previous.files.get(pathKey(oldPath)), after = current.files.get(pathKey(path));
   if (!before || !after) return before === after ? 'identical' : 'different';
   if (before.sizeBytes !== after.sizeBytes) return 'different';
   const oldSource = signal ? previous.source!.withSignal?.(signal) ?? previous.source! : previous.source!;
@@ -294,9 +297,9 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
     let routineDiff = compared.diff;
     const sidecars = [...before?.structuredTextSources ?? [], ...after?.structuredTextSources ?? []];
     if (sidecars.length && routineDiff) {
-      const descriptor = physicalPaths.has(current?.item.path ?? previous!.item.path);
+      const descriptor = physicalPaths.has(pathKey(current?.item.path ?? previous!.item.path));
       const sidecarLabels = new Set(sidecars.map(source => source.onlineEditType));
-      const selectedLabels = new Set(sidecars.filter(source => physicalPaths.has(source.path)).map(source => source.onlineEditType));
+      const selectedLabels = new Set(sidecars.filter(source => physicalPaths.has(pathKey(source.path))).map(source => source.onlineEditType));
       const edits = (routineDiff.editComparisons ?? (!compared.available ? compared.editComparisons : undefined))?.filter(edit => selectedLabels.has(edit.onlineEditType)
         || descriptor && !sidecarLabels.has(edit.onlineEditType));
       const propertyChanges = descriptor ? routineDiff.propertyChanges : undefined;
@@ -387,7 +390,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     const after = subject?.after ?? (key ? current.byKey.get(key) ?? [] : selectedNew ? [selectedNew] : []);
     const physicalSubjects = subject ? [subject] : [...subjects.values()].filter(candidate =>
       candidate.before.some(item => item === selectedOld) || candidate.after.some(item => item === selectedNew));
-    const physicalPaths = new Set(physicalSubjects.map(physical => physical.file.path));
+    const physicalPaths = new Set(physicalSubjects.map(physical => pathKey(physical.file.path)));
     const contextOnly = !subject && physicalSubjects.length === 0 && previous.state !== 'absent' && current.state !== 'absent';
     const relevantPaths = new Set([...before, ...after].flatMap(item => [item.path, ...(item.ownerPath ? [item.ownerPath] : [])]));
     const diagnostics: BoundedPreviewDiagnostic[] = [previous, current].flatMap((revision, position) => revision.diagnostics.filter(issue =>
@@ -401,7 +404,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
     let activeRevision: BoundedPreviewDiagnostic['revision'] = 'shared';
     let unavailable = previous.state === 'unavailable' || current.state === 'unavailable' || subject?.valid === false
       || physicalSubjects.some(physical => physical.source === 'unavailable');
-    const counterpartKnown = (revision: Revision, path: string) => revision.state === 'absent' || revision.state === 'present' && !revision.files.has(path);
+    const counterpartKnown = (revision: Revision, path: string) => revision.state === 'absent' || revision.state === 'present' && !revision.files.has(pathKey(path));
     const used = new Set<BoundedPreviewItem>(), beforeItems = new Set(before), afterItems = new Set(after);
     const countObjects = objectBudget(nodeLimit);
     try {
@@ -416,7 +419,7 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
         used.add(item); if (match) used.add(match);
         const oldItem = old ? item : match, newItem = old ? match : item;
         const path = old ? subject?.file.path ?? item.path : subject?.file.oldPath ?? subject?.file.path ?? item.path;
-        const scopeUnavailable = other.diagnostics.some(issue => issue.path === path &&
+        const scopeUnavailable = other.diagnostics.some(issue => sameName(issue.path, path) &&
           /(?:INVALID_PREVIEW_METADATA|UNAVAILABLE_PREVIEW_(?:DECLARATION_SCOPE|OWNER_IDENTITY|ENTITY_IDENTITY))/.test(issue.code));
         const missingUnknown = !match && !counterpartKnown(other, path) && (scopeUnavailable
           || (old ? after : before).some(candidate => candidate.selection.type === 'file' || candidate.kind === 'protected'));
@@ -481,11 +484,11 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
       const file = Object.freeze({ ...record }), id = JSON.stringify(['subject', captureIdentity, position, file.path]), oldPath = file.oldPath ?? file.path;
       const valid = canonicalPreviewPath(file.path) === file.path && canonicalPreviewPath(oldPath) === oldPath
         && (!['renamed', 'copied'].includes(file.status) || !!file.oldPath);
-      const before = valid ? [...previous.byPath.get(oldPath) ?? []] : [], after = valid ? [...current.byPath.get(file.path) ?? []] : [];
+      const before = valid ? [...previous.byPath.get(pathKey(oldPath)) ?? []] : [], after = valid ? [...current.byPath.get(pathKey(file.path)) ?? []] : [];
       const physical = (path: string, side: string): BoundedPreviewItem => ({ id: JSON.stringify([side, 'file', path]), kind: 'file', path,
         name: path.split('/').pop() ?? path, selection: { type: 'file' } });
-      if (valid && !before.length && previous.files.has(oldPath)) before.push(physical(oldPath, 'previous'));
-      if (valid && !after.length && current.files.has(file.path)) after.push(physical(file.path, 'current'));
+      if (valid && !before.length && previous.files.has(pathKey(oldPath))) before.push(physical(oldPath, 'previous'));
+      if (valid && !after.length && current.files.has(pathKey(file.path))) after.push(physical(file.path, 'current'));
       const source = valid ? await serial(() => sourceStatus(previous, current, oldPath, file.path, signal)) : 'unavailable';
       subjects.set(id, { file, source, before, after, valid });
       const prepared = await serial(() => detail(id));

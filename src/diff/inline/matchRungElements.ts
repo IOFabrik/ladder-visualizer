@@ -1,3 +1,4 @@
+import { logicKey } from '../../names';
 import type { RungElement } from '../../types';
 import { isBranchGroup } from '../../types';
 
@@ -12,54 +13,22 @@ export interface InlineDiffElementMatch {
   newIndex?: number;
 }
 
-function instructionsExactlyEqual(oldElement: RungElement, newElement: RungElement): boolean {
-  if (isBranchGroup(oldElement) || isBranchGroup(newElement)) {
-    return false;
-  }
-
-  return (
-    oldElement.mnemonic === newElement.mnemonic &&
-    oldElement.operands.length === newElement.operands.length &&
-    oldElement.operands.every((operand, index) => operand === newElement.operands[index])
-  );
-}
-
-function elementsExactlyEqual(oldElement: RungElement, newElement: RungElement): boolean {
-  if (isBranchGroup(oldElement) !== isBranchGroup(newElement)) {
-    return false;
-  }
-
-  if (!isBranchGroup(oldElement) && !isBranchGroup(newElement)) {
-    return instructionsExactlyEqual(oldElement, newElement);
-  }
-
-  if (!isBranchGroup(oldElement) || !isBranchGroup(newElement)) {
-    return false;
-  }
-
-  if (oldElement.branches.length !== newElement.branches.length) {
-    return false;
-  }
-
-  return oldElement.branches.every((oldLeg, legIndex) => {
-    const newLeg = newElement.branches[legIndex];
-    if (!newLeg || oldLeg.length !== newLeg.length) {
-      return false;
-    }
-
-    return oldLeg.every((oldLegElement, elementIndex) => elementsExactlyEqual(oldLegElement, newLeg[elementIndex]));
-  });
+/** The logic of an element as text. It is equal when only the case of names differs. */
+export function elementLogic(element: RungElement): string {
+  return JSON.stringify(isBranchGroup(element) ? element.branches.map(leg => leg.map(elementLogic))
+    : [element.mnemonic, ...element.operands].map(logicKey));
 }
 
 function buildExactMatchAnchors(
   oldElements: RungElement[],
   newElements: RungElement[],
 ): Array<{ oldIndex: number; newIndex: number }> {
+  const oldLogic = oldElements.map(elementLogic), newLogic = newElements.map(elementLogic);
   const table = Array.from({ length: oldElements.length + 1 }, () => Array<number>(newElements.length + 1).fill(0));
 
   for (let oldIndex = oldElements.length - 1; oldIndex >= 0; oldIndex -= 1) {
     for (let newIndex = newElements.length - 1; newIndex >= 0; newIndex -= 1) {
-      if (elementsExactlyEqual(oldElements[oldIndex], newElements[newIndex])) {
+      if (oldLogic[oldIndex] === newLogic[newIndex]) {
         table[oldIndex][newIndex] = table[oldIndex + 1][newIndex + 1] + 1;
         continue;
       }
@@ -73,7 +42,7 @@ function buildExactMatchAnchors(
   let newIndex = 0;
 
   while (oldIndex < oldElements.length && newIndex < newElements.length) {
-    if (elementsExactlyEqual(oldElements[oldIndex], newElements[newIndex])) {
+    if (oldLogic[oldIndex] === newLogic[newIndex]) {
       anchors.push({ oldIndex, newIndex });
       oldIndex += 1;
       newIndex += 1;

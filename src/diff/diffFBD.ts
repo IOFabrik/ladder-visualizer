@@ -6,6 +6,7 @@ import type {
   NormalizedFBDAttachment,
   PlcVendorFragment,
 } from '../types';
+import { logicKey } from '../names';
 import type { ChangeKind, PropertyChange } from './types';
 
 export type FBDChangeCategory = 'logic' | 'presentation' | 'unknown';
@@ -57,17 +58,18 @@ function numericId(value: string | undefined): string | undefined {
 function sheetId(sheet: NormalizedFBDSheet): string | undefined {
   return sheet.number.source === 'declared' ? numericId(sheet.number.value) : undefined;
 }
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+/** Text of a value that is equal when only the case of names differs. `exact` and the text of a text box keep their case. */
+function stable(value: unknown, exact = false): string {
+  if (Array.isArray(value)) return `[${value.map(item => stable(item, exact)).join(',')}]`;
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
     return `{${Object.keys(record)
       .filter((key) => record[key] !== undefined)
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${stable(record[key])}`)
+      .map((key) => `${JSON.stringify(key)}:${stable(record[key], exact || key === 'text')}`)
       .join(',')}}`;
   }
-  return JSON.stringify(value) ?? 'undefined';
+  return JSON.stringify(typeof value === 'string' && !exact ? logicKey(value) : value) ?? 'undefined';
 }
 
 function category(path: string, presentationOnly: boolean): FBDChangeCategory {
@@ -91,7 +93,8 @@ function properties(
   presentationOnly = false,
   path = ''
 ): FBDPropertyChange[] {
-  if (stable(oldValue) === stable(newValue)) return [];
+  const exact = presentationOnly || path === 'text';
+  if (stable(oldValue, exact) === stable(newValue, exact)) return [];
   if (oldValue && newValue && typeof oldValue === 'object' && typeof newValue === 'object') {
     if (Array.isArray(oldValue) && Array.isArray(newValue) && oldValue.length === newValue.length) {
       return oldValue.flatMap((value, index) =>
