@@ -1,4 +1,4 @@
-/** RLL metadata is independent of React, parser models and the legacy registry. */
+/** RLL metadata is independent of React and of the parser models. */
 export type RLLCategory = 'input' | 'output' | 'compare' | 'math' | 'timer' | 'counter' | 'aoi' | 'other';
 export type RLLSymbolType = 'contact' | 'coil' | 'box';
 export type RLLBindingStatus = 'resolved' | 'partial' | 'unavailable';
@@ -14,13 +14,10 @@ export interface RLLSourceInstruction {
   sourceSpan?: RLLSourceSpan;
 }
 
-export interface RLLProvenance {
-  kind: 'exported-aoi' | 'caller';
-  reference: string;
-  field?: string;
-}
+/** The catalog generator still writes this list, always empty. Nothing reads it. */
+interface CatalogEntry { provenance?: readonly never[] }
 
-export interface RLLOperandDefinition {
+export interface RLLOperandDefinition extends CatalogEntry {
   id: string;
   label: string;
   description?: string;
@@ -35,12 +32,11 @@ export interface RLLOperandDefinition {
   role?: RLLRole;
   access?: RLLAccess;
   member?: string;
-  provenance: readonly RLLProvenance[];
 }
 
 /** A reviewed serialization rule; table row order alone never creates one. */
-export interface RLLSignature {
-  kind: 'fixed' | 'jsr' | 'variadic' | 'timer' | 'presentation' | 'unresolved';
+export interface RLLSignature extends CatalogEntry {
+  kind: 'fixed' | 'jsr' | 'variadic' | 'timer' | 'unresolved';
   operands: readonly RLLOperandDefinition[];
   minimum: number;
   maximum: number;
@@ -48,10 +44,9 @@ export interface RLLSignature {
   boundPositions?: readonly number[];
   /** A known exported first-operand type can distinguish structure variants. */
   firstOperandTypes?: readonly string[];
-  provenance: readonly RLLProvenance[];
 }
 
-export interface RLLInstructionDefinition {
+export interface RLLInstructionDefinition extends CatalogEntry {
   id: string;
   mnemonic: string;
   displayName: string;
@@ -60,10 +55,9 @@ export interface RLLInstructionDefinition {
   category: RLLCategory;
   symbolType: RLLSymbolType;
   softwareMajor?: number;
-  /** Exact supported controller family identifiers; absent only for source-defined/caller metadata. */
+  /** Exact supported controller family identifiers; absent only for Add-On Instructions of the source. */
   controllerFamilies?: readonly string[];
   signatures: readonly RLLSignature[];
-  provenance: readonly RLLProvenance[];
 }
 
 export interface RLLAOIParameter {
@@ -84,10 +78,6 @@ export interface RLLResolutionContext {
   softwareRevision?: string;
   processorType?: string;
   aois?: readonly RLLAOIDefinition[];
-  /** Caller declarations are explicit metadata, never inferred bundled availability. */
-  customDefinitions?: readonly RLLInstructionDefinition[];
-  /** An explicit registry inventory, including [], overrides bundled lookup. */
-  builtInDefinitions?: readonly RLLInstructionDefinition[];
   lookupOperandType?: (operand: string, sourceIndex: number) => string | undefined;
 }
 
@@ -101,7 +91,6 @@ export interface RLLBoundOperand {
   role?: RLLRole;
   access?: RLLAccess;
   memberReference?: string;
-  provenance: readonly RLLProvenance[];
 }
 
 export interface RLLPresentationRow {
@@ -124,8 +113,6 @@ export interface RLLDiagnostic {
   message: string;
   severity: 'warning' | 'info';
   reason?: 'missing-version' | 'unsupported-version' | 'missing-controller' | 'unsupported-controller' | 'unknown-instruction' | 'unsupported-context';
-  candidateDefinitionIds?: readonly string[];
-  provenance?: readonly RLLProvenance[];
   sourceIndex?: number;
   span?: RLLSourceSpan;
 }
@@ -136,5 +123,4 @@ export interface RLLInstructionBinding {
   operands: readonly RLLBoundOperand[];
   presentation: RLLPresentation;
   diagnostics: readonly RLLDiagnostic[];
-  provenance: readonly RLLProvenance[];
 }

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { boundRung } from '../bound-rung';
 import { VirtualizedLadderDiagram } from '../../src/components/svg/VirtualizedLadderDiagram';
-import { InlineDiffRung } from '../../src/components/svg/diff/InlineDiffRung';
+import { InlineDiffRung } from '../../src/components/svg/InlineDiffRung';
 import { buildInlineDiffModel } from '../../src/diff';
 import type { RLLAOIDefinition, RLLResolutionContext } from '../../src/rll';
 import type { NormalizedRung } from '../../src/types';
@@ -119,6 +119,5 @@ describe('actual v34 SDK RLL call evidence', () => {
     expect(rung.instructions.find(item => item.mnemonic === 'T_LES')!.binding!.operands.map(operand => operand.label)).toEqual(['Instance', 'Ref_DT1', 'Ref_DT2']);
     const output = rung.instructions.find(item => item.mnemonic === 'OTE')!;
     expect(output.binding!.presentation.symbolType).toBe('coil');
-    expect(result.context).toBeDefined();
   });
 });

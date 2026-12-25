@@ -1,91 +1,46 @@
-import { withVerifiedRLLBinding } from '../fixtures/rllContext';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { InlineDiffRung } from '../../src/components';
 import { buildInlineDiffModel } from '../../src/diff';
-import {
-  BRANCH_CONNECTOR_OFFSET,
-  RAIL_VISUAL_WIDTH,
-  RUNG_NUMBER_WIDTH,
-  buildInlineDiffRungLayout,
-  calculateInlineDiffRungMinWidth,
-} from '../../src/layout';
-import type {
-  BranchGroup,
-  Instruction,
-  NormalizedRung,
-  RungElement,
-} from '../../src/types';
-import { createInstructionRegistry, registerAOI } from '../../src/types';
+import { buildRungModel, layoutRung } from '../../src/layout';
+import type { LadderDiagramTheme, NormalizedRung } from '../../src/types';
+import { boundRung } from '../bound-rung';
+import { verifiedRLLContext } from '../fixtures/rllContext';
 import { parseController } from '../parse-controller';
 
-function instruction(
-  mnemonic: string,
-  category: Instruction['category'],
-  operands: string[],
-): Instruction {
-  return withVerifiedRLLBinding({ mnemonic, category, operands });
-}
-
-function branch(...branches: BranchGroup['branches']): BranchGroup {
-  return {
-    type: 'branch',
-    branches,
-  };
-}
-
-function flattenInstructions(elements: RungElement[]): Instruction[] {
-  const instructions: Instruction[] = [];
-
-  for (const element of elements) {
-    if ('type' in element && element.type === 'branch') {
-      for (const leg of element.branches) {
-        instructions.push(...flattenInstructions(leg));
-      }
-      continue;
-    }
-
-    instructions.push(element);
-  }
-
-  return instructions;
-}
-
-function rung(number: number, elements: RungElement[], comment?: string): NormalizedRung {
-  return {
-    number,
-    raw: `rung-${number}`,
-    comment,
-    elements,
-    instructions: flattenInstructions(elements),
-  };
-}
+const rung = (raw: string, comment?: string): NormalizedRung => ({ ...boundRung(raw, verifiedRLLContext, 31), comment });
+const draw = (before: NormalizedRung | undefined, after: NormalizedRung | undefined, theme?: LadderDiagramTheme) =>
+  renderToStaticMarkup(<InlineDiffRung model={buildInlineDiffModel({ oldRung: before, newRung: after })} theme={theme} />);
+/** Drawn instructions in reading order, with the state that colors them. */
+const drawn = (markup: string) => [...markup.matchAll(/data-mnemonic="(\w+)" data-state="([\w-]+)"/g)].map(match => `${match[1]} ${match[2]}`);
+const count = (markup: string, text: string) => markup.split(text).length - 1;
+/** Text of the old and the new version of one changed label, operand or comment. */
+const changedText = (markup: string) => [...markup.matchAll(/data-inline-diff-text-row="(old|new)"[^>]*>(.*?)<\/text>/g)]
+  .map(match => [match[1], match[2].replace(/<[^>]*>/g, '')]);
 
 describe('InlineDiffRung', () => {
-  it('renders AOI labels from an explicit controller context', () => {
-    const instructionRegistry = createInstructionRegistry();
-    registerAOI(instructionRegistry, {
-      name: 'ContextAOI',
-      parameters: [{ name: 'Context-Specific Input', usage: 'Input', required: true, visible: true }],
-    });
-    const model = buildInlineDiffModel({
-      newRung: rung(29, [{ mnemonic: 'ContextAOI', category: 'aoi', operands: ['AOI_Instance', 'InputTag'] }]),
-    });
-
-    const markup = renderToStaticMarkup(
-      <InlineDiffRung model={model} instructionContext={{ instructionRegistry }} />,
-    );
-
-    expect(markup).toContain('Context-Specific Input');
+  it.each([['added', '#0a0'], ['removed', '#a00']] as const)('washes a whole %s rung in its own color', (state, color) => {
+    const theme = { diffRungAddedWash: '#0a0', diffRungRemovedWash: '#a00' };
+    const source = rung('XIC(Start)OTE(Run);');
+    const wash = (markup: string) => markup.match(/<rect[^>]*rung-wash[^>]*>/)?.[0];
+    const comparison = state === 'added' ? draw(undefined, source, theme) : draw(source, undefined, theme);
+    expect(wash(comparison)).toContain(color);
+    expect(drawn(comparison)).toEqual([`XIC ${state}`, `OTE ${state}`]);
+    const single = renderToStaticMarkup(<InlineDiffRung model={buildRungModel(source, state)} theme={theme} />);
+    expect(single).toContain(`data-inline-diff-rung="31" data-state="${state}"`);
+    expect(wash(single)).toContain(color);
+    expect(drawn(single)).toEqual(['XIC unchanged', 'OTE unchanged']);
   });
 
-  it.each([['added', 'newRung'], ['removed', 'oldRung']] as const)('washes a whole %s rung in its own colour', (state, side) => {
-    const model = buildInlineDiffModel({ [side]: rung(3, [instruction('XIC', 'contact', ['Start'])]) });
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} theme={{ diffRungAddedWash: '#0a0', diffRungRemovedWash: '#a00' }} />);
-    expect(markup.match(/<rect[^>]*inline-diff-rung-wash[^>]*>/)?.[0]).toContain(state === 'added' ? '#0a0' : '#a00');
+  it('is as high as its layout at the width it gets', () => {
+    const model = buildRungModel(rung('XIC(Start)OTE(Run);', 'Check the guard before the drive starts. '.repeat(12)), 'added');
+    for (const width of [400, 1200]) {
+      const markup = renderToStaticMarkup(<InlineDiffRung model={model} width={width} />);
+      expect(markup).toContain(`<svg width="${width}" height="${layoutRung(model, width - 30).height}"`);
+    }
   });
 
-  it('retains both parsed AOI bindings in replacement segments despite a conflicting fallback context', () => {
+  it('retains both parsed AOI bindings in replacement segments', () => {
     const source = (parameter: string, usage: 'Input' | 'Output', operand: string) => `
       <RSLogix5000Content TargetName="Fixture" TargetType="Controller" SoftwareRevision="34.01">
         <Controller Name="Fixture" ProcessorType="1756-L73">
@@ -112,7 +67,6 @@ describe('InlineDiffRung', () => {
     const newRung = current.data!.programs[0].routines[0].rungs[0];
     const newInstruction = newRung.instructions[0];
     const newBinding = newInstruction.binding;
-    expect(previous.context?.instructionRegistry).not.toBe(current.context?.instructionRegistry);
     expect(oldInstruction.mnemonic).toBe(newInstruction.mnemonic);
     expect(oldInstruction.operands).toEqual(['Instance', 'OldOperand']);
     expect(newInstruction.operands).toEqual(['Instance', 'NewOperand']);
@@ -132,13 +86,9 @@ describe('InlineDiffRung', () => {
     expect(model.hasStructuralChanges).toBe(true);
     expect(model.hasTextOnlyChanges).toBe(false);
 
-    const wrongRegistry = createInstructionRegistry();
-    registerAOI(wrongRegistry, { name: 'ContextAOI', parameters: [
-      { name: 'WrongFallback', usage: 'InOut', required: true, visible: true },
-    ] });
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} instructionContext={{ instructionRegistry: wrongRegistry }} />);
-    const oldIndex = markup.indexOf('data-inline-diff-segment="old"');
-    const newIndex = markup.indexOf('data-inline-diff-segment="new"');
+    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
+    const oldIndex = markup.indexOf('data-mnemonic="ContextAOI" data-state="removed"');
+    const newIndex = markup.indexOf('data-mnemonic="ContextAOI" data-state="added"');
     expect(oldIndex).toBeGreaterThanOrEqual(0);
     expect(newIndex).toBeGreaterThan(oldIndex);
     const oldSegment = markup.slice(oldIndex, newIndex);
@@ -151,424 +101,69 @@ describe('InlineDiffRung', () => {
     expect(newSegment).toContain('NewOperand');
     expect(newSegment).not.toContain('OldInput');
     expect(newSegment).not.toContain('OldOperand');
-    expect(markup).not.toContain('WrongFallback');
     expect(oldInstruction.binding).toBe(oldBinding);
     expect(newInstruction.binding).toBe(newBinding);
   });
 
-  it('renders a whole-rung wash for added rungs without invalid SVG coordinates', () => {
-    const model = buildInlineDiffModel({
-      newRung: rung(30, [
-        instruction('XIC', 'input', ['StartPB']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-inline-diff-rung="30"');
-    expect(markup).toContain('data-state="added"');
-    expect(markup).toContain('class="inline-diff-rung-wash"');
-    expect(markup).not.toContain('NaN');
+  it('draws a replaced instruction before its replacement', () => {
+    expect(drawn(draw(rung('XIC(Start)OTE(Run);'), rung('XIO(Start)OTE(Run);'))))
+      .toEqual(['XIC removed', 'XIO added', 'OTE unchanged']);
   });
 
-  it('renders replacement pairs in old-then-new reading order on the same rung surface', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(31, [
-        instruction('XIC', 'input', ['StartPB']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-      newRung: rung(31, [
-        instruction('XIO', 'input', ['StartPB']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-    const oldIndex = markup.indexOf('data-inline-diff-segment="old"');
-    const newIndex = markup.indexOf('data-inline-diff-segment="new"');
-
-    expect(oldIndex).toBeGreaterThanOrEqual(0);
-    expect(newIndex).toBeGreaterThan(oldIndex);
-    expect(markup).toContain('data-state="removed"');
-    expect(markup).toContain('data-state="added"');
+  it('tints only an added or a removed instruction', () => {
+    const short = rung('XIC(Start)OTE(Run);'), long = rung('XIC(Start)XIC(Override)OTE(Run);');
+    const theme = { diffAddedFillColor: '#0a0', diffRemovedFillColor: '#a00' };
+    const added = draw(short, long, theme), removed = draw(long, short, theme);
+    expect(drawn(added)).toEqual(['XIC unchanged', 'XIC added', 'OTE unchanged']);
+    expect(drawn(removed)).toEqual(['XIC unchanged', 'XIC removed', 'OTE unchanged']);
+    expect([count(added, 'fill="#0a0" class="change-tint"'), count(removed, 'fill="#a00" class="change-tint"')]).toEqual([1, 1]);
   });
 
-  it('renders a mid-rung added instruction as a single green-tinted instruction node', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(31, [
-        instruction('XIC', 'input', ['StartPB']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-      newRung: rung(31, [
-        instruction('XIC', 'input', ['StartPB']),
-        instruction('XIC', 'input', ['Override']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-inline-diff-node="instruction" data-state="added"');
-    expect(markup).not.toContain('data-inline-diff-segment="old"');
+  it('tints an added branch leg and keeps connectors and leg wires in their own colors', () => {
+    const theme = { branchConnectorColor: '#913f7a', wireColor: '#147a91', diffAddedFillColor: '#d7f5dd', diffAddedBorderColor: '#0f9d58' };
+    const markup = draw(rung('[XIC(A),[XIC(B),XIC(C)]]OTE(Run);'), rung('[XIC(A),[XIC(B),XIC(C)],OTE(Alarm)]OTE(Run);'), theme);
+    expect(markup).toContain('class="branch-leg" data-state="added"');
+    expect(count(markup, 'fill="#d7f5dd" class="change-tint"')).toBe(2);
+    expect(count(markup, 'stroke="#913f7a" class="branch-connector"')).toBe(4);
+    expect(count(markup, 'class="branch-connector"')).toBe(4);
+    expect(count(markup, 'stroke="#147a91" class="wire"')).toBeGreaterThan(5);
+    expect(markup).not.toMatch(/NaN|change-tint"[^>]*stroke=/);
   });
 
-  it('renders a mid-rung removed instruction as a single red-tinted instruction node', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(31, [
-        instruction('XIC', 'input', ['StartPB']),
-        instruction('XIC', 'input', ['Override']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-      newRung: rung(31, [
-        instruction('XIC', 'input', ['StartPB']),
-        instruction('OTE', 'output', ['MotorRun']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-inline-diff-node="instruction" data-state="removed"');
-    expect(markup).not.toContain('data-inline-diff-segment="new"');
+  it('draws unchanged boxes in the box colors and added boxes in the change color', () => {
+    const theme = { boxBorderColor: '#112233', boxTextColor: '#abcdef', boxBgColor: '#f5f5dc', diffAddedBorderColor: '#0f9d58' };
+    const source = rung('EQU(One,Two);');
+    const plain = draw(source, source, theme), added = draw(undefined, source, theme);
+    expect(plain).toMatch(/<rect[^>]*fill="#f5f5dc" stroke="#112233"/);
+    expect(plain).toContain('fill="#abcdef"');
+    expect(added).toMatch(/<rect[^>]*fill="transparent" stroke="#0f9d58"/);
+    expect(added).not.toContain('#112233');
   });
 
-  it('precomputes nested branch geometry so rendering does not emit NaN connector coordinates', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(32, [
-        branch(
-          [instruction('XIC', 'input', ['AutoMode'])],
-          [branch([instruction('XIC', 'input', ['ManualMode'])], [instruction('XIC', 'input', ['RemoteMode'])])],
-        ),
-        instruction('OTE', 'output', ['RunCommand']),
-      ]),
-      newRung: rung(32, [
-        branch(
-          [instruction('XIC', 'input', ['AutoMode'])],
-          [branch([instruction('XIC', 'input', ['ManualMode'])], [instruction('XIC', 'input', ['RemoteMode'])])],
-          [instruction('OTE', 'output', ['AlarmLatch'])],
-        ),
-        instruction('OTE', 'output', ['RunCommand']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('class="branch-connector"');
-    expect(markup).toContain('class="inline-diff-leg-tint"');
-    expect(markup).not.toContain('NaN');
-  });
-
-  it('keeps empty added branch legs as full measured geometry in the adapter output', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(33, [branch([instruction('XIC', 'input', ['AutoMode'])], [])]),
-      newRung: rung(33, [branch([instruction('XIC', 'input', ['AutoMode'])], [], [])]),
-    });
-    const minWidth = calculateInlineDiffRungMinWidth(model);
-    const layout = buildInlineDiffRungLayout(model, {
-      leftRailX: RUNG_NUMBER_WIDTH + RAIL_VISUAL_WIDTH,
-      rightRailX: minWidth - RAIL_VISUAL_WIDTH,
-    });
-    const branchLayout = layout.lines[0].conditions[0];
-
-    expect(branchLayout.kind).toBe('branch');
-    if (branchLayout.kind !== 'branch') {
-      throw new Error('expected branch layout');
-    }
-
-    expect(branchLayout.legs).toHaveLength(3);
-    expect(branchLayout.legs[2]).toMatchObject({
-      state: 'added',
-      isEmpty: true,
-    });
-    expect(branchLayout.legs[2].contentStartX).toBe(branchLayout.legs[2].contentEndX);
-    expect(branchLayout.legs[2].height).toBeGreaterThan(0);
-  });
-
-  it('sizes branch containers from measured diff leg content for replacement pairs', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(34, [
-        branch(
-          [instruction('XIC', 'input', ['StartPB'])],
-          [instruction('XIC', 'input', ['SealIn'])],
-        ),
-      ]),
-      newRung: rung(34, [
-        branch(
-          [instruction('XIO', 'input', ['StartPB'])],
-          [instruction('XIC', 'input', ['SealIn'])],
-        ),
-      ]),
-    });
-    const minWidth = calculateInlineDiffRungMinWidth(model);
-    const layout = buildInlineDiffRungLayout(model, {
-      leftRailX: RUNG_NUMBER_WIDTH + RAIL_VISUAL_WIDTH,
-      rightRailX: minWidth - RAIL_VISUAL_WIDTH,
-    });
-    const branchLayout = layout.lines[0].conditions[0];
-
-    expect(branchLayout.kind).toBe('branch');
-    if (branchLayout.kind !== 'branch') {
-      throw new Error('expected branch layout');
-    }
-
-    const widestLeg = branchLayout.legs.reduce((widest, leg) => {
-      return leg.contentWidth > widest.contentWidth ? leg : widest;
-    }, branchLayout.legs[0]);
-
-    expect(branchLayout.connectorRightX - branchLayout.connectorLeftX).toBe(
-      widestLeg.contentWidth + 2 * BRANCH_CONNECTOR_OFFSET,
-    );
-    expect(widestLeg.contentEndX).toBe(branchLayout.connectorRightX - BRANCH_CONNECTOR_OFFSET);
-    expect(branchLayout.legs[0].contentWidth).toBeGreaterThan(branchLayout.legs[1].contentWidth);
-  });
-
-  it('keeps unchanged boxed instructions on the normal box text color contract', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(35, [
-        instruction('EQU', 'compare', ['SourceA', 'SourceB']),
-        instruction('OTE', 'output', ['RunCmd']),
-      ]),
-      newRung: rung(35, [
-        instruction('EQU', 'compare', ['SourceA', 'SourceB']),
-        instruction('OTE', 'output', ['RunCmd']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(
-      <InlineDiffRung
-        model={model}
-        theme={{
-          boxBorderColor: '#112233',
-          boxTextColor: '#abcdef',
-          boxBgColor: '#f5f5dc',
-        }}
-      />,
-    );
-
-    expect(markup).toContain('stroke="#112233"');
-    expect(markup).toContain('fill="#abcdef"');
-  });
-
-  it('renders unchanged rung comments as plain SVG text at the top of the diff rung', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(37, [instruction('XIC', 'input', ['StartPB'])], 'Cooker #1\nDrop To Drop Tub'),
-      newRung: rung(37, [instruction('XIC', 'input', ['StartPB'])], 'Cooker #1\nDrop To Drop Tub'),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-rung-comment="true"');
-    expect(markup).toContain('Cooker #1');
-    expect(markup).toContain('Drop To Drop ');
-    expect(markup).toContain('Tub');
-  });
-
-  it('keeps unchanged branch leg wires on wireColor instead of branch connector color', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(36, [
-        branch(
-          [instruction('XIC', 'input', ['AutoMode'])],
-          [instruction('XIC', 'input', ['ManualMode'])],
-        ),
-        instruction('OTE', 'output', ['RunCommand']),
-      ]),
-      newRung: rung(36, [
-        branch(
-          [instruction('XIC', 'input', ['AutoMode'])],
-          [instruction('XIC', 'input', ['ManualMode'])],
-        ),
-        instruction('OTE', 'output', ['RunCommand']),
-      ]),
-    });
-
-    const connectorColor = '#913f7a';
-    const wireColor = '#147a91';
-    const markup = renderToStaticMarkup(
-      <InlineDiffRung
-        model={model}
-        theme={{
-          branchConnectorColor: connectorColor,
-          wireColor,
-        }}
-      />,
-    );
-
-    expect(markup.match(new RegExp(`stroke="${connectorColor}"`, 'g')) ?? []).toHaveLength(2);
-    expect((markup.match(new RegExp(`stroke="${wireColor}"`, 'g')) ?? []).length).toBeGreaterThan(2);
-  });
-
-  it('renders compact contact label diffs without falling back to old and new paired segments', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(37, [
-        instruction('XIC', 'input', ['Local:1:I.Data.0']),
-        instruction('OTE', 'output', ['RunCmd']),
-      ]),
-      newRung: rung(37, [
-        instruction('XIC', 'input', ['Local:2:I.Data.1']),
-        instruction('OTE', 'output', ['RunCmd']),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
+  it.each(['XIC(Local:1:I.Data.0)OTE(Run);', '[OTE(Local:1:I.Data.0),OTE(Run)];'])('shows both labels of a changed contact or coil in %s', before => {
+    const markup = draw(rung(before), rung(before.replace(':1:I.Data.0', ':2:I.Data.1')));
     expect(markup).toContain('data-inline-diff-native-text="label"');
-    expect(markup).toContain('data-inline-diff-text-row="old"');
-    expect(markup).toContain('data-inline-diff-text-row="new"');
-    expect(markup).not.toContain('data-inline-diff-text-change="label"');
-    expect(markup).not.toContain('data-inline-diff-segment="old"');
-    expect(markup).not.toContain('data-inline-diff-segment="new"');
-    expect(markup).toContain('Local:1:I.Data.0');
-    expect(markup).toContain('Local:2:I.Data.1');
-    expect(markup).not.toContain('instruction-address');
-    expect(markup).toContain('text-decoration="line-through"');
+    expect(changedText(markup)).toEqual([['old', 'Local:1:I.Data.0'], ['new', 'Local:2:I.Data.1']]);
+    expect(count(markup, 'text-decoration="line-through"')).toBe(1);
+    expect(drawn(markup).filter(entry => /added|removed/.test(entry))).toEqual([]);
   });
 
-  it('renders full box operand diffs inside the changed row without instruction-local disclosure', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(38, [instruction('MOV', 'math', ['MotorStartPermissiveSignal', 'DestTag'])]),
-      newRung: rung(38, [instruction('MOV', 'math', ['MotorStartPermissiveBypassSignal', 'DestTag'])]),
-      maxLength: 12,
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-inline-diff-native-text="operand"');
-    expect(markup).toContain('data-inline-diff-text-row="old"');
-    expect(markup).toContain('data-inline-diff-text-row="new"');
-    expect(markup).not.toContain('data-inline-diff-text-change="operand"');
-    expect(markup).toContain('MotorStartPermissiveSignal');
-    expect(markup).toContain('MotorStartPermissiveBypassSignal');
-    expect(markup).not.toContain('MotorStar...');
-    expect(markup).not.toContain('<title>Old: MotorStartPermissiveSignal\nNew: MotorStartPermissiveBypassSignal</title>');
-    expect(markup).not.toContain('data-inline-diff-segment="old"');
-    expect(markup).not.toContain('data-inline-diff-segment="new"');
-    expect(markup).not.toContain('-&gt;');
+  it('shows both values of every changed box operand in its own row', () => {
+    const markup = draw(rung('MUL(MotorSpeedSource,ScaleFactorA,Dest);'), rung('MUL(MotorSpeedFallback,ScaleFactorB,Dest);'));
+    expect(drawn(markup)).toEqual(['MUL text-modified']);
+    for (const index of [0, 1]) expect(markup).toContain(`data-inline-diff-native-text="operand" data-inline-diff-operand-index="${index}"`);
+    expect(markup).not.toContain('data-inline-diff-operand-index="2"');
+    expect(changedText(markup)).toEqual([
+      ['old', 'MotorSpeedSource'], ['new', 'MotorSpeedFallback'], ['old', 'ScaleFactorA'], ['new', 'ScaleFactorB'],
+    ]);
   });
 
-  it('renders each changed box operand row in place for stable multi-operand text diffs', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(38, [instruction('CPT', 'math', ['MotorSpeedSource', 'ScaleFactorA', 'DestTag'])]),
-      newRung: rung(38, [instruction('CPT', 'math', ['MotorSpeedFallback', 'ScaleFactorB', 'DestTag'])]),
-      maxLength: 8,
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-inline-diff-node="instruction" data-state="text-modified"');
-    expect(markup).toContain('data-inline-diff-native-text="operand" data-inline-diff-operand-index="0"');
-    expect(markup).toContain('data-inline-diff-native-text="operand" data-inline-diff-operand-index="1"');
-    expect(markup).toContain('MotorSpeedSource');
-    expect(markup).toContain('MotorSpeedFallback');
-    expect(markup).toContain('ScaleFactorA');
-    expect(markup).toContain('ScaleFactorB');
-    expect(markup).not.toContain('MotorSpe...');
-    expect(markup).not.toContain('ScaleFac...');
-    expect(markup).not.toContain('data-inline-diff-segment="old"');
-    expect(markup).not.toContain('data-inline-diff-segment="new"');
-  });
-
-  it('keeps the native box outline while removing the outer tint stroke for added box instructions', () => {
-    const tintFillColor = '#d7f5dd';
-    const boxBorderColor = '#0f9d58';
-    const model = buildInlineDiffModel({
-      newRung: rung(39, [instruction('MOV', 'math', ['SourceTag', 'DestTag'])]),
-    });
-
-    const markup = renderToStaticMarkup(
-      <InlineDiffRung
-        model={model}
-        theme={{
-          diffAddedFillColor: tintFillColor,
-          diffAddedBorderColor: boxBorderColor,
-        }}
-      />,
-    );
-
-    expect(markup).toContain(`fill="${tintFillColor}"`);
-    expect(markup).not.toMatch(/<rect[^>]*class="inline-diff-segment-tint"[^>]*stroke=/);
-    expect(markup).toMatch(new RegExp(`<rect[^>]*stroke="${boxBorderColor}"`));
-  });
-
-  it('keeps full branch highlights as fill-only without diff-colored connector rails or tint strokes', () => {
-    const connectorColor = '#335577';
-    const wireColor = '#557799';
-    const tintFillColor = '#d7f5dd';
-    const diffBorderColor = '#0f9d58';
-    const model = buildInlineDiffModel({
-      newRung: rung(40, [
-        branch(
-          [instruction('XIC', 'input', ['AutoMode'])],
-          [instruction('XIC', 'input', ['ManualMode'])],
-        ),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(
-      <InlineDiffRung
-        model={model}
-        theme={{
-          branchConnectorColor: connectorColor,
-          wireColor,
-          diffAddedFillColor: tintFillColor,
-          diffAddedBorderColor: diffBorderColor,
-        }}
-      />,
-    );
-
-    expect(markup).toContain(`fill="${tintFillColor}"`);
-    expect(markup).not.toMatch(/<rect[^>]*class="inline-diff-leg-tint"[^>]*stroke=/);
-    expect((markup.match(/class="branch-connector"/g) ?? [])).toHaveLength(2);
-    expect((markup.match(new RegExp(`class="branch-connector"`, 'g')) ?? [])).toHaveLength(2);
-    expect((markup.match(new RegExp(`stroke="${connectorColor}"`, 'g')) ?? []).length).toBeGreaterThanOrEqual(2);
-    expect(markup).not.toContain(`class="branch-connector"></line><line x1="159" y1="43" x2="159" y2="86" stroke="${diffBorderColor}"`);
-    expect((markup.match(new RegExp(`stroke="${wireColor}"`, 'g')) ?? []).length).toBeGreaterThan(1);
-  });
-
-  it('renders changed comments as native stacked old and new text above the diff rung content', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(39, [instruction('XIC', 'input', ['StartPB'])], 'Original permissive comment'),
-      newRung: rung(39, [instruction('XIC', 'input', ['StartPB'])], 'Updated permissive comment for operators'),
-      maxLength: 16,
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-rung-comment="true"');
-    expect(markup).toContain('data-inline-diff-native-text="comment"');
-    expect(markup).toContain('data-inline-diff-text-row="old"');
-    expect(markup).toContain('data-inline-diff-text-row="new"');
-    expect(markup).toContain('Original ');
-    expect(markup).toContain('comment');
-    expect(markup).toContain('Updated ');
-    expect(markup).toContain('operators');
-    expect(markup).toContain('text-decoration="line-through"');
-    expect(markup).not.toContain('data-inline-diff-text-change="comment"');
-  });
-
-  it('renders branch-contained coil label diffs without falling back to paired segments', () => {
-    const model = buildInlineDiffModel({
-      oldRung: rung(40, [
-        branch(
-          [instruction('OTE', 'output', ['Local:3:O.Data.0'])],
-          [instruction('OTE', 'output', ['RunCmd'])],
-        ),
-      ]),
-      newRung: rung(40, [
-        branch(
-          [instruction('OTE', 'output', ['Local:4:O.Data.1'])],
-          [instruction('OTE', 'output', ['RunCmd'])],
-        ),
-      ]),
-    });
-
-    const markup = renderToStaticMarkup(<InlineDiffRung model={model} />);
-
-    expect(markup).toContain('data-inline-diff-native-text="label"');
-    expect(markup).toContain('data-inline-diff-text-row="old"');
-    expect(markup).toContain('data-inline-diff-text-row="new"');
-    expect(markup).not.toContain('data-inline-diff-text-change="label"');
-    expect(markup).not.toContain('instruction-address');
-    expect(markup).not.toContain('data-inline-diff-segment="old"');
-    expect(markup).not.toContain('data-inline-diff-segment="new"');
+  it('draws an unchanged comment once and a changed comment as old and new text', () => {
+    const same = draw(rung('XIC(A);', 'Cooker #1'), rung('XIC(A);', 'Cooker #1'));
+    expect(same).toMatch(/data-rung-comment="true"><text[^>]*><tspan[^>]*>Cooker #1</);
+    expect(changedText(same)).toEqual([]);
+    const changed = draw(rung('XIC(A);', 'Old note'), rung('XIC(A);', 'New note'));
+    expect(changed).toContain('data-rung-comment="true" data-inline-diff-native-text="comment"');
+    expect(changedText(changed)).toEqual([['old', 'Old note'], ['new', 'New note']]);
   });
 });

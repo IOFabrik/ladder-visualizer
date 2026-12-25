@@ -393,26 +393,6 @@ describe('L5X target-aware document contract', () => {
     });
   });
 
-  it('keeps document results and AOI context isolated', () => {
-    const first = parseDocumentString(read('aoi-v35'), 'l5x');
-    const second = parseDocumentString(
-      read('aoi-v35').replace('Name="In"', 'Name="OtherInput"'),
-      'l5x'
-    );
-    expect(first.context?.instructionRegistry).not.toBe(second.context?.instructionRegistry);
-    expect(first.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual([
-      'Instance',
-      'In',
-    ]);
-    expect(second.context?.instructionRegistry.getParameterLabels('FixtureAOI')).toEqual([
-      'Instance',
-      'OtherInput',
-    ]);
-    expect(first.context?.instructionRegistry.getResolutionContext().aois?.[0].parameters.map(parameter => parameter.name))
-      .toContain('Out');
-    expect(first.data).not.toBe(second.data);
-  });
-
   it('preserves malformed XML, cancellation, timeout, entity and byte/node/depth guards', () => {
     expect(parseDocumentString(read('malformed-truncated-v35'), 'l5x').errors?.[0]?.code).toBe(
       'INVALID_XML'

@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FBDDiagram } from '../../src/components';
-import { DARK_THEME, DEFAULT_THEME } from '../../src/types';
 import '../../src/styles/index.css';
 import levelControlFixture from '../fixtures/l5x/fbd-level-control-v35.L5X?raw';
 import elementFixture from '../fixtures/l5x/fbd-render-elements-v35.L5X?raw';
@@ -27,19 +26,17 @@ const body = fixture === 'benchmark'
 
 const sheetIndex = Number(query.get('sheet') ?? '0');
 const dark = query.get('theme') === 'dark';
-const theme = dark ? DARK_THEME : DEFAULT_THEME;
 const onlyRenderVisibleElements = query.get('cull') === '1';
 const renderStartedAt = performance.now();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <div id="stage" style={{ background: theme.bgPrimary }}>
+    <div id="stage" className={dark ? 'ladder-visualizer-dark' : ''} style={{ background: 'var(--lv-bg-primary)' }}>
       <FBDDiagram
         body={body}
         sheetIndex={sheetIndex}
         width={1240}
         height={780}
-        theme={theme}
         onlyRenderVisibleElements={onlyRenderVisibleElements}
       />
     </div>

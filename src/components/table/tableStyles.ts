@@ -1,35 +1,6 @@
 import type React from 'react';
-import { tableDefaults, uiDefaults } from '../../styles/cssDefaults';
 
-/**
- * Shared styles for all table components.
- * Windows .NET DataGridView inspired look and feel.
- * 
- * All colors use CSS custom properties for theming support.
- * Override these in your CSS:
- * 
- * ```css
- * :root {
- *   --table-header-bg: linear-gradient(180deg, #f7f8fa 0%, #e3e7eb 100%);
- *   --table-header-text: #1e1e1e;
- *   --table-header-border: #a0a0a0;
- *   --table-header-border-right: #d0d0d0;
- *   --table-cell-bg: #ffffff;
- *   --table-cell-text: #1e1e1e;
- *   --table-cell-border: #e0e0e0;
- *   --table-cell-border-right: #e8e8e8;
- *   --table-row-alt-bg: #f5f5f5;
- *   --table-row-hover-bg: #cce8ff;
- *   --table-filter-bg: #ffffff;
- *   --table-filter-border: #7a7a7a;
- *   --table-filter-text: #1e1e1e;
- *   --table-count-text: #444444;
- *   --table-container-border: #a0a0a0;
- *   --lv-font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
- * }
- * ```
- */
-
+/** Shared table styles. The colors come from styles/variables.css. */
 export const tableStyles = {
   /** Wrapper style for the entire table component - takes full parent height */
   wrapper: {
@@ -44,14 +15,14 @@ export const tableStyles = {
   header: {
     padding: '6px 8px',
     textAlign: 'left' as const,
-    background: `var(--table-header-bg, ${tableDefaults.headerBg})`,
-    borderBottom: `1px solid var(--table-header-border, ${tableDefaults.headerBorder})`,
-    borderRight: `1px solid var(--table-header-border-right, ${tableDefaults.headerBorderRight})`,
+    background: 'var(--table-header-bg)',
+    borderBottom: '1px solid var(--table-header-border)',
+    borderRight: '1px solid var(--table-header-border-right)',
     fontWeight: 600,
     fontSize: '12px',
-    fontFamily: `var(--lv-font-family, ${uiDefaults.fontFamily})`,
+    fontFamily: 'var(--lv-font-family)',
     userSelect: 'none' as const,
-    color: `var(--table-header-text, ${tableDefaults.headerText})`,
+    color: 'var(--table-header-text)',
     whiteSpace: 'nowrap' as const,
   } satisfies React.CSSProperties,
 
@@ -72,17 +43,17 @@ export const tableStyles = {
   /** Table body cell style - Windows grid cell */
   cell: {
     padding: '4px 8px',
-    borderBottom: `1px solid var(--table-cell-border, ${tableDefaults.cellBorder})`,
-    borderRight: `1px solid var(--table-cell-border-right, ${tableDefaults.cellBorderRight})`,
+    borderBottom: '1px solid var(--table-cell-border)',
+    borderRight: '1px solid var(--table-cell-border-right)',
     fontSize: '12px',
-    fontFamily: `var(--lv-font-family, ${uiDefaults.fontFamily})`,
-    color: `var(--table-cell-text, ${tableDefaults.cellText})`,
-    backgroundColor: `var(--table-cell-bg, ${tableDefaults.cellBg})`,
+    fontFamily: 'var(--lv-font-family)',
+    color: 'var(--table-cell-text)',
+    backgroundColor: 'var(--table-cell-bg)',
   } satisfies React.CSSProperties,
 
   /** Monospace cell style (for code-like values) - now uses default font */
   monoCell: {
-    fontFamily: `var(--lv-font-mono, var(--lv-font-family, ${uiDefaults.fontFamily}))`,
+    fontFamily: 'var(--lv-font-mono)',
   } satisfies React.CSSProperties,
 
   /** Filter input style - Windows textbox */
@@ -90,12 +61,12 @@ export const tableStyles = {
     padding: '4px 8px',
     width: '100%',
     maxWidth: '250px',
-    border: `1px solid var(--table-filter-border, ${tableDefaults.filterBorder})`,
+    border: '1px solid var(--table-filter-border)',
     borderRadius: '0px',
     fontSize: '12px',
-    fontFamily: `var(--lv-font-family, ${uiDefaults.fontFamily})`,
-    backgroundColor: `var(--table-filter-bg, ${tableDefaults.filterBg})`,
-    color: `var(--table-filter-text, ${tableDefaults.filterText})`,
+    fontFamily: 'var(--lv-font-family)',
+    backgroundColor: 'var(--table-filter-bg)',
+    color: 'var(--table-filter-text)',
   } satisfies React.CSSProperties,
 
   /** Filter container style */
@@ -109,9 +80,9 @@ export const tableStyles = {
 
   /** Count text style */
   countText: {
-    color: `var(--table-count-text, ${tableDefaults.countText})`,
+    color: 'var(--table-count-text)',
     fontSize: '12px',
-    fontFamily: `var(--lv-font-family, ${uiDefaults.fontFamily})`,
+    fontFamily: 'var(--lv-font-family)',
   } satisfies React.CSSProperties,
 
   /** Table container style - Windows DataGridView border with scroll */
@@ -119,8 +90,8 @@ export const tableStyles = {
     flex: 1,
     overflowY: 'auto' as const,
     overflowX: 'auto' as const,
-    border: `1px solid var(--table-container-border, ${tableDefaults.containerBorder})`,
-    backgroundColor: `var(--table-cell-bg, ${tableDefaults.cellBg})`,
+    border: '1px solid var(--table-container-border)',
+    backgroundColor: 'var(--table-cell-bg)',
     minHeight: 0,
   } satisfies React.CSSProperties,
 
@@ -129,6 +100,6 @@ export const tableStyles = {
     width: '100%',
     borderCollapse: 'collapse' as const,
     fontSize: '12px',
-    backgroundColor: `var(--table-cell-bg, ${tableDefaults.cellBg})`,
+    backgroundColor: 'var(--table-cell-bg)',
   } satisfies React.CSSProperties,
 };
