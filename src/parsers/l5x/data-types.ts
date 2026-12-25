@@ -112,24 +112,21 @@ export function buildDataTypeCatalog(
   modules: NormalizedModule[]
 ): NormalizedDataType[] {
   const catalog = new Map<string, NormalizedDataType>();
-  const order: string[] = [];
+  // Many tags can have one type, so the places that use it are collected once.
+  const origins = new Map<string, Set<string>>();
 
   const addType = (incoming: NormalizedDataType): void => {
     if (!incoming.name) return;
     const existing = catalog.get(incoming.name);
     if (!existing) {
       catalog.set(incoming.name, incoming);
-      order.push(incoming.name);
       return;
     }
 
-    const provenance = Array.from(
-      new Set([...(existing.provenance ?? []), ...(incoming.provenance ?? [])])
-    );
-    if (existing.resolution === 'Declared' || incoming.resolution === 'Unresolved') {
-      catalog.set(incoming.name, { ...existing, provenance });
-      return;
-    }
+    const used = origins.get(incoming.name) ?? new Set(existing.provenance);
+    origins.set(incoming.name, used);
+    incoming.provenance?.forEach((origin) => used.add(origin));
+    if (existing.resolution === 'Declared' || incoming.resolution === 'Unresolved') return;
 
     const members = [...existing.members];
     let conflict = existing.resolution === 'Conflict';
@@ -149,7 +146,6 @@ export function buildDataTypeCatalog(
     catalog.set(incoming.name, {
       ...existing,
       members,
-      provenance,
       resolution: conflict ? 'Conflict' : 'Inferred',
     });
   };
@@ -272,7 +268,8 @@ export function buildDataTypeCatalog(
     }
   }
 
-  return withPredefinedDataTypes(order.map((name) => catalog.get(name)!));
+  return withPredefinedDataTypes([...catalog].map(([name, type]) =>
+    origins.has(name) ? { ...type, provenance: [...origins.get(name)!] } : type));
 }
 
 function inferMembersFromDecoratedValue(
