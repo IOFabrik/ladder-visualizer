@@ -49,6 +49,17 @@ describe('RLL presentation across layout and rendering', () => {
     }
   });
 
+  it('binds, draws and compares the arguments after an empty argument in their own places', () => {
+    const [before, after] = ['JSR(Sub,1,,Result);', 'JSR(Sub,1,Input,Result);'].map(text => boundRung(text, verifiedRLLContext));
+    const rows = getInstructionBinding(before.instructions[0]).presentation.rows;
+    expect(rows.map(row => row.value)).toEqual(['Sub', '1', '', 'Result']);
+    expect(rows.map(row => row.label)).toEqual(getInstructionBinding(after.instructions[0]).presentation.rows.map(row => row.label));
+    const markup = renderToStaticMarkup(<VirtualizedLadderDiagram rungs={[before]} />);
+    expect(markup.match(/data-rll-source-index="\d"/g)).toHaveLength(4);
+    const comparison = renderToStaticMarkup(<InlineDiffRung model={buildInlineDiffModel({ oldRung: before, newRung: after })} />);
+    expect(comparison.match(/data-inline-diff-operand-index="\d"/g)).toEqual(['data-inline-diff-operand-index="2"']);
+  });
+
   it('puts no question mark on a contact or coil whose operand a version leaves unresolved', () => {
     const source = boundRung('XIC(StartPB)OTE(Run);', { softwareRevision: '38.00', processorType: '1756-L85E' });
     expect(source.instructions[0].binding?.status).toBe('partial');
