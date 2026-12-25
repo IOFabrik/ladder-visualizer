@@ -6,9 +6,8 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { buildFBDFlowModel, FBDDiagram } from '../../src/components/fbd/FBDDiagram';
-import { buildFBDSheetLayout } from '../../src/layout';
-import { DEFAULT_THEME, type NormalizedFBDBody } from '../../src/types';
+import { FBDDiagram } from '../../src/components/fbd/FBDDiagram';
+import type { NormalizedFBDBody } from '../../src/types';
 import { withFunctionElement } from '../fixtures/fbdRenderElements';
 import { parseController } from '../parse-controller';
 
@@ -44,22 +43,17 @@ beforeAll(() => {
   };
 });
 
-function flowModel(body: NormalizedFBDBody, sheetIndex = 0) {
-  return buildFBDFlowModel(buildFBDSheetLayout(body.sheets[sheetIndex]), DEFAULT_THEME);
-}
+const count = (markup: string, className: string) => markup.split(`class="${className}"`).length - 1;
 
 describe('FBDDiagram', () => {
   it('renders sheet topology through the real parser result with wires below elements', () => {
     const body = levelControlBody();
     const markup = renderToStaticMarkup(createElement(FBDDiagram, { body, sheetIndex: 0 }));
-    const model = flowModel(body);
 
     expect(markup.match(/class="fbd-element fbd-element-block"/g)).toHaveLength(7);
     expect(markup.match(/class="fbd-port-pin /g)?.length).toBeGreaterThan(0);
-    expect(model.edges.filter((edge) => edge.className === 'fbd-connection fbd-connection-wire')).toHaveLength(8);
-    expect(model.edges.filter((edge) => edge.className === 'fbd-connection fbd-connection-feedback-wire')).toHaveLength(2);
-    expect(model.edges.filter((edge) => edge.style?.strokeDasharray !== undefined)).toHaveLength(0);
-    expect(model.edges.filter((edge) => edge.data && 'endpoints' in edge.data)).toHaveLength(0);
+    expect(count(markup, 'fbd-connection fbd-connection-wire')).toBe(8);
+    expect(count(markup, 'fbd-connection fbd-connection-feedback-wire')).toBe(2);
     expect(markup).toContain('StorageArray');
     expect(markup).toContain('DEDT_01array');
     const rendered = document.createElement('div');
@@ -71,7 +65,7 @@ describe('FBDDiagram', () => {
     expect(rendered.querySelector('.fbd-instruction-subtitle[aria-label="DEDT_01"]')?.getAttribute('aria-label')).toBe('DEDT_01');
     expect(markup).toContain('fill="color-mix(in srgb, var(--ladder-rung-number-bg) 50%, var(--ladder-box-bg-color))"');
     expect(markup).toContain('data-connector-relationship-count="1"');
-    expect(markup).toContain('class="react-flow');
+    expect(markup.indexOf('fbd-connection')).toBeLessThan(markup.indexOf('fbd-element'));
   });
 
   it('renders the second sheet and accepts a theme color', () => {
@@ -83,10 +77,9 @@ describe('FBDDiagram', () => {
       width: 900,
       height: 600,
     }));
-    const model = flowModel(body, 1);
 
     expect(markup.match(/class="fbd-element fbd-element-block"/g)).toHaveLength(2);
-    expect(model.edges.filter((edge) => edge.className === 'fbd-connection fbd-connection-wire')).toHaveLength(3);
+    expect(count(markup, 'fbd-connection fbd-connection-wire')).toBe(3);
     expect(markup).toContain('background:#1e1e1e');
     expect(markup).toContain('width:900px');
     expect(markup).toContain('height:600px');
@@ -129,14 +122,9 @@ describe('FBDDiagram', () => {
     expect(markup).not.toContain('SourceCustomTwo');
     expect(markup).not.toContain('TankAgitator');
 
-    expect(markup.match(/react-flow__controls-zoomin/g)).toHaveLength(1);
-    expect(markup.match(/react-flow__controls-zoomout/g)).toHaveLength(1);
-    expect(markup.match(/react-flow__controls-fitview/g)).toHaveLength(1);
     expect(markup).toContain('aria-label="Zoom In"');
     expect(markup).toContain('aria-label="Zoom Out"');
     expect(markup).toContain('aria-label="Fit View"');
-    expect(markup).not.toContain('react-flow__controls-interactive');
-    expect(markup).not.toContain('Toggle Interactivity');
   });
 
   it('activates and focuses tabs with arrow, Home, and End keys', async () => {
@@ -319,7 +307,7 @@ describe('FBDDiagram', () => {
     const styles = readFileSync(join(__dirname, '../../src/styles/index.css'), 'utf8');
 
     expect(styles).toContain('.fbd-sheet-tab:focus-visible');
-    expect(styles).toContain('.react-flow__controls-button:focus-visible');
+    expect(styles).toContain('.fbd-control:focus-visible');
     expect(styles).toContain('@media (prefers-reduced-motion: reduce)');
     expect(styles).toContain('animation-duration: 0.01ms !important');
   });
@@ -333,7 +321,7 @@ describe('FBDDiagram', () => {
     expect(markup.match(/class="fbd-element fbd-element-reference"/g)).toHaveLength(2);
     expect(markup).toContain('data-terminal-type="input"');
     expect(markup).toContain('data-terminal-type="output"');
-    expect(flowModel(body).edges.filter((edge) => edge.className === 'fbd-connection fbd-connection-wire')).toHaveLength(1);
+    expect(count(markup, 'fbd-connection fbd-connection-wire')).toBe(1);
   });
 
   it('renders function, AOI, routine-control, wrapped text, attachment, and placeholder families', () => {
@@ -347,7 +335,7 @@ describe('FBDDiagram', () => {
     expect(markup.match(/class="fbd-element fbd-element-routine-control"/g)).toHaveLength(3);
     expect(markup).toContain('class="fbd-element fbd-element-text-box"');
     expect(markup).toContain('class="fbd-element fbd-element-placeholder"');
-    expect(flowModel(body).edges.filter((edge) => edge.className === 'fbd-attachment')).toHaveLength(1);
+    expect(count(markup, 'fbd-attachment')).toBe(1);
     expect(markup).toContain('data-attachment-count="1"');
     expect(markup).toContain('State');
     expect(markup).toContain('ValveState');

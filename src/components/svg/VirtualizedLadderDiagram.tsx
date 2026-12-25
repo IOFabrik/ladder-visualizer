@@ -97,7 +97,6 @@ export interface VirtualizedLadderDiagramProps {
   overscan?: number;
   /** Colors to override. The other colors come from the variables in styles/variables.css. */
   theme?: LadderDiagramTheme;
-  /** Instruction metadata returned by the parser for controller-specific AOIs */
   /** Select an original rung from its accessible number cell, including empty rungs. */
   onRungSelect?: (rung: NormalizedRung, rungIndex: number) => void;
 }

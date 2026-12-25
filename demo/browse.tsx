@@ -11,7 +11,7 @@ const fill = { width: '100%', height: '100%' };
 export function RoutineView({ routine }: { routine: NormalizedRoutine }) {
   if (routine.type === 'RLL') return <VirtualizedLadderDiagram routine={routine} style={fill} />;
   if (routine.type === 'ST') return <StructuredTextViewer routine={routine} style={fill} />;
-  if (routine.type === 'FBD' && routine.fbd) return <FBDDiagram body={routine.fbd} width="100%" height="100%" showControls />;
+  if (routine.type === 'FBD' && routine.fbd) return <FBDDiagram body={routine.fbd} width="100%" height="100%" />;
   return <RawRoutineViewer routine={routine} style={fill} />;
 }
 

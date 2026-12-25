@@ -9,8 +9,6 @@ licenses.
   <https://github.com/TanStack/virtual>
 - `@tanstack/virtual-core` 3.13.18, MIT License,
   <https://github.com/TanStack/virtual>
-- `@xyflow/react` 12.12.0 — MIT License —
-  <https://github.com/xyflow/xyflow>
 - `react` 18.x (peer dependency) — MIT License —
   <https://github.com/facebook/react>
 - `react-dom` 18.x (peer dependency) — MIT License —

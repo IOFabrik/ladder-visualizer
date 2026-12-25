@@ -26,7 +26,6 @@ const body = fixture === 'benchmark'
 
 const sheetIndex = Number(query.get('sheet') ?? '0');
 const dark = query.get('theme') === 'dark';
-const onlyRenderVisibleElements = query.get('cull') === '1';
 const renderStartedAt = performance.now();
 
 createRoot(document.getElementById('root')!).render(
@@ -37,7 +36,6 @@ createRoot(document.getElementById('root')!).render(
         sheetIndex={sheetIndex}
         width={1240}
         height={780}
-        onlyRenderVisibleElements={onlyRenderVisibleElements}
       />
     </div>
   </StrictMode>
@@ -45,7 +43,7 @@ createRoot(document.getElementById('root')!).render(
 
 if (fixture === 'benchmark') {
   const markReady = () => {
-    if (document.querySelectorAll('.react-flow__node').length === 150) {
+    if (document.querySelectorAll('.fbd-element').length === 150) {
       document.documentElement.dataset.fbdRenderMs = String(performance.now() - renderStartedAt);
       document.documentElement.dataset.fbdReady = 'true';
       return;

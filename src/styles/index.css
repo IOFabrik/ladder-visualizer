@@ -17,7 +17,6 @@
  * or define your own variables.
  */
 
-@import '@xyflow/react/dist/base.css';
 @import './variables.css';
 
 /* ST comparison keeps original line numbers and each revision's syntax state. */
@@ -196,7 +195,7 @@
   outline-offset: -2px;
 }
 
-/* Function Block Diagram (React Flow) */
+/* Function block diagrams */
 .fbd-routine {
   display: flex;
   min-width: 64px;
@@ -276,86 +275,97 @@
   line-height: 1.4;
 }
 
-.fbd-react-flow {
+.fbd-viewport {
   position: relative;
   min-width: 64px;
   min-height: 64px;
   flex: 1 1 auto;
   overflow: hidden;
-  color: var(--fbd-text);
-  background: var(--fbd-background);
 }
 
-.fbd-react-flow .react-flow {
-  background: var(--fbd-background);
+.fbd-sheet {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.fbd-react-flow .react-flow__node-fbdElement {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  cursor: default;
+.fbd-sheet.dragging {
+  cursor: grabbing;
+}
+
+.fbd-grid path {
+  opacity: 0.28;
+  stroke: var(--fbd-border-subtle);
+  stroke-dasharray: 4 8;
 }
 
 .fbd-element {
-  position: relative;
-  box-sizing: border-box;
   font-size: 11px;
 }
 
-.fbd-element-artwork {
-  display: block;
-  overflow: visible;
-}
-
-.fbd-react-flow .react-flow__edge-path {
+.fbd-connection,
+.fbd-attachment {
   fill: none;
   opacity: 0.72;
   shape-rendering: geometricPrecision;
 }
 
-.fbd-react-flow .react-flow__background-pattern.lines {
-  opacity: 0.28;
-  stroke-dasharray: 4 8;
-}
-
-.fbd-react-flow .react-flow__edge-interaction {
-  pointer-events: none;
-}
-
-.fbd-react-flow .react-flow__controls {
+.fbd-controls {
+  position: absolute;
+  bottom: 15px;
+  left: 15px;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--fbd-border);
   border-radius: 6px;
-  box-shadow: none;
 }
 
-.fbd-react-flow .react-flow__controls-button {
+.fbd-control {
+  width: 26px;
+  height: 26px;
+  padding: 7px;
   color: var(--fbd-text);
   background: var(--fbd-background);
-  border-color: var(--fbd-border);
+  border: 0;
+  cursor: pointer;
 }
 
-.fbd-react-flow .react-flow__controls-button:hover {
+.fbd-control + .fbd-control {
+  border-top: 1px solid var(--fbd-border);
+}
+
+.fbd-control svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.fbd-control:hover {
   background: var(--fbd-surface);
+}
+
+.fbd-control:disabled {
+  cursor: default;
+}
+
+.fbd-control:disabled svg {
+  opacity: 0.4;
 }
 
 .fbd-sheet-tab:focus-visible,
 .fbd-sheet-panel:focus-visible,
-.fbd-react-flow .react-flow__controls-button:focus-visible {
+.fbd-control:focus-visible {
   position: relative;
   z-index: 2;
   outline: 3px solid var(--fbd-focus);
   outline-offset: -3px;
-}
-
-.fbd-react-flow .react-flow__attribution {
-  background: transparent;
-}
-
-.fbd-react-flow .react-flow__minimap {
-  background: var(--fbd-background);
-  border: 1px solid var(--fbd-border);
 }
 
 .fbd-diagram-failed {
