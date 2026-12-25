@@ -2,9 +2,8 @@
 import type {
   NormalizedController, NormalizedAOI, NormalizedDataType, NormalizedProgram, NormalizedRoutine,
 } from '../types/normalized';
-import { isBranchGroup, type Instruction, type RungElement } from '../types/instructions';
 import { indexByName, nameKey, sameName } from '../names';
-import { resolveRLLInstruction, type RLLInstructionBinding, type RLLResolutionContext } from '../rll';
+import { resolveRLLInstruction, type RLLResolutionContext } from '../rll';
 
 /** Source software version is distinct from the controller firmware revision. */
 function resolutionContext(controller: NormalizedController): RLLResolutionContext {
@@ -61,26 +60,12 @@ function operandTypeLookup(
   };
 }
 
-/** Bind every representation of each instruction with the selected owner's resolution context. */
+/** Bind each instruction with the selected owner's resolution context. The elements of a rung hold the same instructions. */
 export function bindRoutineInstructions(routine: NormalizedRoutine, resolution: RLLResolutionContext): void {
   if (routine.type !== 'RLL') return;
-  for (const rung of routine.rungs) {
-    const bindings = new Map<string, RLLInstructionBinding>();
-    const bind = (instruction: Instruction) => {
-      const key = JSON.stringify([instruction.mnemonic, instruction.operands, instruction.sourceSpan]);
-      const binding: RLLInstructionBinding = bindings.get(key) ?? resolveRLLInstruction(instruction, resolution);
-      bindings.set(key, binding);
-      instruction.binding = binding;
-      instruction.category = binding.presentation.category;
-    };
-    const walk = (elements: RungElement[]) => {
-      for (const element of elements) {
-        if (isBranchGroup(element)) for (const leg of element.branches) walk(leg);
-        else bind(element);
-      }
-    };
-    walk(rung.elements);
-    for (const instruction of rung.instructions) bind(instruction);
+  for (const rung of routine.rungs) for (const instruction of rung.instructions) {
+    instruction.binding = resolveRLLInstruction(instruction, resolution);
+    instruction.category = instruction.binding.presentation.category;
   }
 }
 
