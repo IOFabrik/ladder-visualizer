@@ -48,7 +48,7 @@ describe('lazy module I/O schemas', () => {
     expect(reads.map(item => item.path)).toEqual([routine]);
   });
 
-  it('streams and strips the referenced original module when no projection adapter exists', async () => {
+  it('reads only the referenced original module when no projection adapter exists', async () => {
     const {source, reads} = fixture();
     const index = await indexExplodedPreview(source);
     reads.length = 0;
@@ -56,9 +56,7 @@ describe('lazy module I/O schemas', () => {
     expect(result.diagnostics).toEqual([]);
     expect(result.references.map(item => item.dataType)).toEqual(['BOOL', 'INT', 'DINT', 'BOOL', 'DINT', 'REAL']);
     expect(reads.some(item => item.path === unrelated)).toBe(false);
-    const chunks = reads.filter(item => item.path === modulePath);
-    expect(chunks.length).toBeGreaterThan(1);
-    expect(Math.max(...chunks.map(item => item.length))).toBeLessThanOrEqual(16 * 1024);
+    expect(reads.filter(item => item.path === modulePath)).toHaveLength(1);
   });
 
   it('leaves duplicated generated tag names unresolved without reading any schema', async () => {

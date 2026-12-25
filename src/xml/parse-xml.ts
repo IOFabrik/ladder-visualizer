@@ -23,6 +23,8 @@ export interface XmlDocument {
   root: XmlElement;
   /** Encoding that the XML declaration names. */
   encoding?: string;
+  /** Number of elements. */
+  nodes: number;
 }
 
 export interface XmlLimits {
@@ -74,9 +76,12 @@ export function setOwn(object: Record<string, unknown>, name: string, value: unk
 /**
  * Read one XML 1.0 document with namespaces, in one pass. Document type
  * declarations are refused, so only the five predefined entities exist.
- * `check` runs at regular intervals and can throw to stop the work.
+ * `check` runs at regular intervals and can throw to stop the work. When
+ * `endAt` accepts an element, reading ends after its opening tag, so the
+ * source can also be the first part of a file.
  */
-export function parseXml(source: string, limits: XmlLimits, check: () => void = () => {}): XmlDocument {
+export function parseXml(source: string, limits: XmlLimits, check: () => void = () => {},
+  endAt?: (element: XmlElement, depth: number) => boolean): XmlDocument {
   let at = source.charCodeAt(0) === 0xFEFF ? 1 : 0;
   let nodes = 0;
   let root: XmlElement | undefined;
@@ -121,6 +126,7 @@ export function parseXml(source: string, limits: XmlLimits, check: () => void = 
   if (invalid >= 0) stop('The text contains a character that XML does not allow.', invalid);
   const declaration = DECLARATION.exec(source.slice(at, at + MAX_DECLARATION));
   if (declaration) at += declaration[0].length;
+  const encoding = declaration?.[1] ?? declaration?.[2];
 
   while (at < source.length) {
     const parent = stack[stack.length - 1];
@@ -228,11 +234,12 @@ export function parseXml(source: string, limits: XmlLimits, check: () => void = 
     const element: XmlElement = { name, uri: namespaceOf(name, start, false), attributes, children: [], start, end: at };
     if (parent) parent.element.children.push(element);
     else root = element;
+    if (endAt?.(element, stack.length)) return { root: root!, encoding, nodes };
     if (selfClosing) scope = outerScope;
     else stack.push({ element, hasText: false, outerScope });
   }
   if (stack.length) stop(`The element ${stack[stack.length - 1].element.name} is not closed.`, source.length);
-  return { root: root ?? stop('There is no root element.', source.length), encoding: declaration?.[1] ?? declaration?.[2] };
+  return { root: root ?? stop('There is no root element.', source.length), encoding, nodes };
 }
 
 /** Every element from `root` down, in the order of the file. */

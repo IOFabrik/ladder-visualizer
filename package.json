@@ -71,6 +71,7 @@
     "eslint": "^8.56.0",
     "jsdom": "^27.4.0",
     "prettier": "^3.1.0",
+    "saxes": "6.0.0",
     "tsup": "^8.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",
@@ -78,7 +79,6 @@
   },
   "dependencies": {
     "@tanstack/react-virtual": "3.13.18",
-    "@xyflow/react": "^12.12.0",
-    "saxes": "6.0.0"
+    "@xyflow/react": "^12.12.0"
   }
 }

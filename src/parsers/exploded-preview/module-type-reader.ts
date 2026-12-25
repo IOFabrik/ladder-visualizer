@@ -4,7 +4,8 @@ import type { L5XModule } from '../l5x/l5x-types';
 import type { ExplodedPreviewDeclaration, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import type { PreviewDiagnostic, PreviewFile } from './inventory';
 import { PreviewOperationError, type PreviewOperation } from './operation';
-import { readModuleSchema } from './module-schema';
+
+const maxSchemaBytes = 256 * 1024;
 
 /** One selected operation shares bounded schema reads across all required module type providers. */
 export function createModuleTypeReader(
@@ -22,7 +23,17 @@ export function createModuleTypeReader(
     const entry = inventory.get(path);
     if (!entry || !declaration.moduleTag) return undefined;
     try {
-      const { data } = operation.decodeXml(await readModuleSchema(source, entry, operation), path);
+      const { supplierPath, sizeBytes } = entry;
+      const { readXmlSchema } = source;
+      if (!readXmlSchema) operation.chargeBytes(sizeBytes, path);
+      const bytes = await operation.wait(() => readXmlSchema
+        ? readXmlSchema.call(source, supplierPath, maxSchemaBytes)
+        : source.readBytes(supplierPath, { offset: 0, length: sizeBytes }), path);
+      if (!(bytes instanceof Uint8Array) || (readXmlSchema ? !bytes.length || bytes.length > maxSchemaBytes : bytes.length !== sizeBytes)) {
+        throw new Error('The preview adapter returned an unexpected module length.');
+      }
+      if (readXmlSchema) operation.chargeBytes(bytes.length, path);
+      const { data } = operation.decodeXml(bytes, path);
       operation.check(path);
       const module = data?.xml.Module as L5XModule | undefined;
       if (module?.['@_Name'] !== declaration.moduleTag.moduleName) throw new Error('The module schema does not match its declaration.');

@@ -1,9 +1,9 @@
-import { SaxesParser, type SaxesTagNS } from 'saxes';
+import { parseXml, XmlError, type XmlElement } from '../../xml/parse-xml';
 import type { NormalizedModule, NormalizedRoutineType } from '../../types';
 import { normalizeModule } from '../l5x/modules';
 import type { L5XModule, L5XPort } from '../l5x/l5x-types';
 import { previewInventory, type PreviewDiagnostic, type PreviewSourceEntry } from './inventory';
-import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
+import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { classifyPath, optionsPath, readPreviewV2Options, type PreviewLayoutEntry } from './v2/layout';
 import { trimSpaces } from '../l5x/read-xml';
 import { compareProducerNames } from './producer-names';
@@ -134,187 +134,101 @@ export interface ExplodedPreviewIndex {
 export type IndexExplodedPreviewOptions = PreviewOperationOptions;
 
 type Attributes = Readonly<Record<string, string>>;
-interface Metadata {
-  get(path: string): readonly Attributes[] | undefined;
-  readonly moduleTags: readonly ExplodedPreviewDeclaration[];
-  readonly moduleTopology?: NormalizedModule;
-  readonly moduleTopologyIssue?: true;
-  readonly unavailableDeclarations?: boolean;
-  readonly moduleAddressIssue?: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS' | 'INVALID_PREVIEW_MODULE_ADDRESS';
-}
 type LayoutFile = PreviewLayoutEntry & { readonly sizeBytes: number; readonly supplierPath: string };
-type ReadRange = (entry: LayoutFile, offset: number, length: number) => Promise<Uint8Array>;
-type ReadHeader = (entry: LayoutFile, maxBytes: number) => Promise<Uint8Array>;
-type ReadMetadataProjection = (entry: LayoutFile, selectedPaths: readonly string[], maxBytes: number) => Promise<Uint8Array>;
 
 const maxHeaderBytes = 16 * 1024;
+const headerChunkBytes = 256;
 const maxMetadataProjectionBytes = 256 * 1024;
 const routineTypes = new Set<string>(['RLL', 'ST', 'FBD', 'SFC', 'Typeless', 'External', 'Encrypted']);
 const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
-const rootReadComplete = Symbol('root read complete');
-const attributesOf = (tag: SaxesTagNS): Attributes => Object.freeze(Object.fromEntries(Object.values(tag.attributes)
-  .filter(attribute => !attribute.uri).map(attribute => [attribute.local, trimSpaces(attribute.value)])));
+
+/** The attributes without a namespace, as the loaders compare them. */
+const attributesOf = (element: XmlElement): Attributes => Object.freeze(Object.fromEntries(Object.entries(element.attributes)
+  .filter(([name]) => name !== 'xmlns' && !name.includes(':')).map(([name, value]) => [name, trimSpaces(value)])));
+const childElements = (element: XmlElement) => element.children.filter((child): child is XmlElement => 'name' in child);
+/** The elements without a namespace at a path below `element`. */
+const elementsAt = (element: XmlElement, path: string): XmlElement[] => path.split('/').reduce((parents, name) =>
+  parents.flatMap(parent => childElements(parent).filter(child => child.name === name && !child.uri)), [element]);
+const attributesAt = (element: XmlElement | undefined, path: string): Attributes[] => element ? elementsAt(element, path).map(attributesOf) : [];
+
 class ProtectedDefinitionError extends Error {
   constructor(root: string, readonly attributes: Attributes) { super(`Expected an unqualified ${root} XML element.`); }
 }
 
-/** Read XML events without building trees or normalizing values. An empty selection reads only the root start tag. */
-async function readMetadata(
-  read: ReadRange, readHeader: ReadHeader | undefined, readProjection: ReadMetadataProjection | undefined, operation: PreviewOperation,
-  entry: LayoutFile, root: string, paths: readonly string[], stopAt?: string,
-): Promise<Metadata> {
-  const headerOnly = paths.length === 0;
-  const chunkSize = stopAt !== undefined ? 256 : 16 * 1024;
-  const end = stopAt !== undefined ? Math.min(entry.sizeBytes, maxHeaderBytes) : entry.sizeBytes;
-  const selected = new Map<string, Attributes[]>(['', ...paths].map(path => [path, []]));
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  const parser = new SaxesParser({ xmlns: true });
-  const stack: string[] = [];
-  const attributeStack: Attributes[] = [];
-  const moduleTags: ExplodedPreviewDeclaration[] = [];
-  const modulePorts: L5XPort[] = [];
-  let modulePortsSeen = false;
-  const declarationCollections = new Map(Object.keys(ownerDeclarations).map(path => path.split('/') as [string, string]));
-  const inspectOwnerDeclarations = (root === 'Program' || root === 'AddOnInstructionDefinition') && paths.some(path => path in ownerDeclarations);
-  // Existing projections already retain these ancestors of the selected declarations.
-  if (inspectOwnerDeclarations) for (const collection of declarationCollections.keys()) selected.set(collection, []);
-  let unavailableDeclarations = false;
-  let moduleTag: { depth: number; attributes: Attributes; metadata: NonNullable<ExplodedPreviewDeclaration['moduleTag']>; types: Set<string> } | undefined;
-  parser.on('doctype', () => { throw new Error('XML document type declarations are unsupported.'); });
-  parser.on('xmldecl', ({ version, encoding }) => {
-    if (version !== '1.0' || (encoding && !/^utf-8$/i.test(encoding))) {
-      throw new Error('Preview metadata requires UTF-8 XML 1.0.');
-    }
+/** The children that the index understands, by element name. The content below null is not examined. */
+type Shape = ReadonlyMap<string, Shape | null>;
+const shape = (children: Record<string, Shape | null>): Shape => new Map(Object.entries(children));
+const taskShape = shape({ ScheduledPrograms: shape({ ScheduledProgram: shape({}) }) });
+const moduleShape = shape({ Ports: shape({ Port: shape({ Bus: shape({}) }) }) });
+const ownerShape = shape({ Tags: shape({ Tag: null }), Parameters: shape({ Parameter: null }), LocalTags: shape({ LocalTag: null }) });
+const protectedElements = new Set(['EncodedData', 'EncryptedData', 'ExternalContent']);
+
+/** Whether the index can read all content on the paths of a shape. The root can also hold other elements. */
+function matchesShape(element: XmlElement, expected: Shape, isRoot = true): boolean {
+  return element.children.every(child => {
+    if ('text' in child) return !/[^ \t\r\n]/.test(child.text);
+    const name = child.name.slice(child.name.indexOf(':') + 1);
+    const inner = expected.get(name);
+    if (inner === undefined) return isRoot && !protectedElements.has(name);
+    return !child.uri && (inner === null || matchesShape(child, inner, false));
   });
-  parser.on('opentag', tag => {
-    operation.chargeNodes(1, entry.path);
-    if (stack.length >= operation.limits.maxXmlDepth) throw new Error('Preview metadata exceeds the XML depth limit.');
-    if (stack.length === 0 && !tag.uri && tag.local === 'EncodedData') throw new ProtectedDefinitionError(root, attributesOf(tag));
-    if (stack.length === 0 && (tag.local !== root || tag.uri)) throw new Error(`Expected an unqualified ${root} XML element.`);
-    if (root === 'Module' && paths.includes('Ports/Port/Bus') && stack.length) {
-      const parentPath = stack.slice(1).join('/');
-      if (stack.length === 1 && (['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local)
-        || tag.local === 'Ports' && (tag.uri || modulePortsSeen))
-        || parentPath === 'Ports' && (tag.local !== 'Port' || tag.uri)
-        || parentPath === 'Ports/Port' && (tag.local !== 'Bus' || tag.uri || !!modulePorts[modulePorts.length - 1]?.Bus)
-        || parentPath === 'Ports/Port/Bus') throw new Error('Module topology metadata contains unsupported content.');
-      if (stack.length === 1 && tag.local === 'Ports') modulePortsSeen = true;
-    }
-    if (root === 'Task' && paths.includes('ScheduledPrograms/ScheduledProgram') && stack.length) {
-      const parentPath = stack.slice(1).join('/');
-      if (stack.length === 1 && (tag.local === 'ScheduledPrograms' && tag.uri || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))
-        || parentPath === 'ScheduledPrograms' && (tag.local !== 'ScheduledProgram' || tag.uri)
-        || parentPath === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unsupported content.');
-    }
-    if (inspectOwnerDeclarations) {
-      if (stack.length === 1 && (declarationCollections.has(tag.local) && tag.uri
-        || ['EncodedData', 'EncryptedData', 'ExternalContent'].includes(tag.local))) unavailableDeclarations = true;
-      const expectedDeclaration = stack.length === 2 ? declarationCollections.get(stack[1]) : undefined;
-      if (expectedDeclaration && (tag.local !== expectedDeclaration || tag.uri)) unavailableDeclarations = true;
-    }
-    stack.push(tag.uri ? `{${tag.uri}}${tag.local}` : tag.local);
-    const path = stack.slice(1).join('/');
-    const attributes = attributesOf(tag);
-    attributeStack.push(attributes);
-    const matches = selected.get(path);
-    if (matches) matches.push(attributes);
-    if (root === 'Module') {
-      if (path === 'Ports/Port') modulePorts.push(Object.fromEntries(Object.entries(attributes).map(([key, value]) => [`@_${key}`, value])) as unknown as L5XPort);
-      if (path === 'Ports/Port/Bus') modulePorts[modulePorts.length - 1].Bus = Object.fromEntries(Object.entries(attributes).map(([key, value]) => [`@_${key}`, value]));
-      const direction = path === 'Communications/ConfigTag' ? 'C'
-        : path === 'Communications/Connections/Connection/InputTag' ? 'I'
-          : path === 'Communications/Connections/Connection/OutputTag' ? 'O' : undefined;
-      const moduleName = attributeStack[0].Name;
-      if (direction && moduleName) {
-        const connection = direction === 'C' ? undefined : attributeStack[attributeStack.length - 2];
-        const suffix = attributes.Suffix ?? connection?.[direction === 'I' ? 'InputTagSuffix' : 'OutputTagSuffix'] ?? direction;
-        moduleTag = { depth: stack.length, attributes, types: new Set(), metadata: {
-          moduleName, direction, suffix, ...(connection?.Name ? { connectionName: connection.Name } : {}),
-        } };
-      } else if (moduleTag && (tag.local === 'Structure' || tag.local === 'Array') && stack.length === moduleTag.depth + 2
-        && attributeStack[attributeStack.length - 2].Format === 'Decorated' && attributes.DataType) {
-        moduleTag.types.add(attributes.DataType);
-      }
-    }
-    if (path === stopAt) throw rootReadComplete;
-  });
-  parser.on('closetag', () => {
-    if (moduleTag?.depth === stack.length) {
-      const { metadata, attributes, types } = moduleTag;
-      const dataType = attributes.DataType ?? (types.size === 1 ? [...types][0] : undefined);
-      const item = declaration({ ...attributes, Name: `${metadata.moduleName}:${metadata.suffix}`, ...(dataType ? { DataType: dataType } : {}) }, 'tag', entry.path, undefined, true);
-      if (item) moduleTags.push(Object.freeze({ ...item, moduleTag: Object.freeze(metadata) }));
-      moduleTag = undefined;
-    }
-    stack.pop();
-    attributeStack.pop();
-  });
-  const scheduleText = (text: string) => {
-    if (inspectOwnerDeclarations && (stack.length === 1 || stack.length === 2 && declarationCollections.has(stack[1]))
-      && /[^ \t\r\n]/.test(text)) unavailableDeclarations = true;
-    if (root === 'Module' && paths.includes('Ports/Port/Bus') && stack.length && /[^ \t\r\n]/.test(text)) {
-      const path = stack.slice(1).join('/');
-      if (!path || path === 'Ports' || path === 'Ports/Port' || path === 'Ports/Port/Bus') throw new Error('Module topology metadata contains unavailable text.');
-    }
-    if (root !== 'Task' || !paths.includes('ScheduledPrograms/ScheduledProgram') || !stack.length || !/[^ \t\r\n]/.test(text)) return;
-    const path = stack.slice(1).join('/');
-    if (!path || path === 'ScheduledPrograms' || path === 'ScheduledPrograms/ScheduledProgram') throw new Error('Task schedule metadata contains unavailable text.');
+}
+
+/** Name, type and connection of every I/O tag of a module, in the order of the file. */
+function readModuleTags(module: XmlElement, sourcePath: string): ExplodedPreviewDeclaration[] {
+  const moduleName = attributesOf(module).Name;
+  if (!moduleName) return [];
+  const read = (element: XmlElement, direction: 'I' | 'O' | 'C', connection?: Attributes) => {
+    const attributes = attributesOf(element);
+    const suffix = attributes.Suffix ?? connection?.[direction === 'I' ? 'InputTagSuffix' : 'OutputTagSuffix'] ?? direction;
+    const types = new Set(childElements(element).filter(data => attributesOf(data).Format === 'Decorated').flatMap(childElements)
+      .filter(value => value.name === 'Structure' || value.name === 'Array').map(value => attributesOf(value).DataType).filter(Boolean));
+    const dataType = attributes.DataType ?? (types.size === 1 ? [...types][0] : undefined);
+    const item = declaration({ ...attributes, Name: `${moduleName}:${suffix}`, ...(dataType ? { DataType: dataType } : {}) }, 'tag', sourcePath, undefined, true);
+    return item ? [Object.freeze({ ...item, moduleTag: Object.freeze({ moduleName, direction, suffix, ...(connection?.Name ? { connectionName: connection.Name } : {}) }) })] : [];
   };
-  parser.on('text', scheduleText);
-  parser.on('cdata', scheduleText);
-  try {
-    if (readProjection && stopAt === undefined && paths.length > 0) {
-      parser.write(decoder.decode(await readProjection(entry, paths, maxMetadataProjectionBytes))).close();
-    } else if (headerOnly && readHeader) {
-      parser.write(decoder.decode(await readHeader(entry, end)));
-      throw new Error('The XML header is missing an opening tag.');
-    } else {
-      for (let offset = 0; offset < end; offset += chunkSize) {
-        const bytes = await read(entry, offset, Math.min(chunkSize, end - offset));
-        parser.write(decoder.decode(bytes, { stream: true }));
-      }
-      if (end !== entry.sizeBytes) throw new Error(`Preview metadata exceeds the ${maxHeaderBytes} byte header limit.`);
-      parser.write(decoder.decode()).close();
-    }
-  } catch (error) {
-    if (error !== rootReadComplete) throw error;
-  }
-  let moduleAddressIssue: Metadata['moduleAddressIssue'];
-  let tags: readonly ExplodedPreviewDeclaration[] = moduleTags;
-  if (root === 'Module' && moduleTags.length) {
-    const ports = (selected.get('Ports/Port') ?? []).filter(port => /^(?:true|1|yes)$/i.test(port.Upstream ?? '')
-      && /^(?:ICP|Compact|Backplane)$/i.test(port.Type ?? ''));
-    if (ports.length > 1) moduleAddressIssue = 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS';
-    else if (ports.length === 1) {
-      const parent = selected.get('')?.[0]?.ParentModule;
-      const address = ports[0].Address ?? '';
-      if (!parent || !/^\d+$/.test(address) || !Number.isSafeInteger(Number(address))) moduleAddressIssue = 'INVALID_PREVIEW_MODULE_ADDRESS';
-      else tags = moduleTags.map(item => {
-        const name = `${parent}:${Number(address)}:${item.moduleTag!.suffix}`;
-        return Object.freeze({ ...item, name, attributes: Object.freeze({ ...item.attributes, Name: name }) });
-      });
-    }
-    if (moduleAddressIssue) tags = [];
-  }
-  const moduleHeader = root === 'Module' && paths.includes('Ports/Port/Bus') ? selected.get('')?.[0] : undefined;
-  const unsigned = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) <= 65535;
-  const portIds = modulePorts.filter(port => port['@_Id'] !== undefined).map(port => Number(port['@_Id']));
-  const validTopology = new Set(portIds).size === portIds.length
-    && (!moduleHeader?.ParentModPortId || unsigned(moduleHeader.ParentModPortId)) && modulePorts.every(port =>
-    (port['@_Id'] === undefined ? port.Bus === undefined : unsigned(port['@_Id'])) && (port.Bus?.['@_Size'] === undefined || unsigned(port.Bus['@_Size']))
-    && (!/^(?:ICP|.*BACKPLANE.*)$/i.test(port['@_Type']) || !port['@_Address'] || unsigned(port['@_Address'])));
-  const moduleTopology = moduleHeader?.Name && validTopology ? normalizeModule({
-    ...Object.fromEntries(Object.entries(moduleHeader).map(([key, value]) => [`@_${key}`, value])),
-    Ports: { Port: modulePorts },
-  } as unknown as L5XModule, 0) : undefined;
-  if (moduleTopology) {
-    moduleTopology.ports.forEach(Object.freeze);
-    Object.freeze(moduleTopology.ports);
-    Object.freeze(moduleTopology.connections);
-    Object.freeze(moduleTopology);
-  }
-  return { get: path => selected.get(path), moduleTags: tags, unavailableDeclarations,
-    ...(moduleTopology ? { moduleTopology } : {}), ...(!validTopology ? { moduleTopologyIssue: true as const } : {}), ...(moduleAddressIssue ? { moduleAddressIssue } : {}) };
+  return [...elementsAt(module, 'Communications/ConfigTag').flatMap(element => read(element, 'C')),
+    ...elementsAt(module, 'Communications/Connections/Connection').flatMap(connection => childElements(connection).filter(child => !child.uri)
+      .flatMap(child => child.name === 'InputTag' ? read(child, 'I', attributesOf(connection))
+        : child.name === 'OutputTag' ? read(child, 'O', attributesOf(connection)) : []))];
+}
+
+/** Name the I/O tags of a module in a chassis by its slot, as the controller does. */
+function addressModuleTags(module: XmlElement, tags: readonly ExplodedPreviewDeclaration[]):
+  { tags: readonly ExplodedPreviewDeclaration[]; issue?: string } {
+  const ports = attributesAt(module, 'Ports/Port').filter(port => /^(?:true|1|yes)$/i.test(port.Upstream ?? '')
+    && /^(?:ICP|Compact|Backplane)$/i.test(port.Type ?? ''));
+  if (!tags.length || !ports.length) return { tags };
+  if (ports.length > 1) return { tags: [], issue: 'AMBIGUOUS_PREVIEW_MODULE_ADDRESS' };
+  const parent = attributesOf(module).ParentModule, address = ports[0].Address ?? '';
+  if (!parent || !/^\d+$/.test(address) || !Number.isSafeInteger(Number(address))) return { tags: [], issue: 'INVALID_PREVIEW_MODULE_ADDRESS' };
+  return { tags: tags.map(item => {
+    const name = `${parent}:${Number(address)}:${item.moduleTag!.suffix}`;
+    return Object.freeze({ ...item, name, attributes: Object.freeze({ ...item.attributes, Name: name }) });
+  }) };
+}
+
+const isUnsigned = (value: string) => /^\d+$/.test(value) && Number(value) <= 65535;
+const prefixed = (attributes: Attributes) => Object.fromEntries(Object.entries(attributes).map(([name, value]) => [`@_${name}`, value]));
+
+/** The place of a module in the hierarchy. Its numbers can be unusable, and then only `isValid` is false. */
+function readModuleTopology(module: XmlElement, id: number): { topology?: NormalizedModule; isValid: boolean } {
+  const header = attributesOf(module);
+  const ports = elementsAt(module, 'Ports/Port').map(port => {
+    const bus = elementsAt(port, 'Bus')[0];
+    return { ...prefixed(attributesOf(port)), ...(bus ? { Bus: prefixed(attributesOf(bus)) } : {}) } as unknown as L5XPort;
+  });
+  const ids = ports.filter(port => port['@_Id'] !== undefined).map(port => Number(port['@_Id']));
+  const isValid = new Set(ids).size === ids.length && (!header.ParentModPortId || isUnsigned(header.ParentModPortId))
+    && ports.every(port => (port['@_Id'] === undefined ? port.Bus === undefined : isUnsigned(port['@_Id']))
+      && (port.Bus?.['@_Size'] === undefined || isUnsigned(port.Bus['@_Size']))
+      && (!/^(?:ICP|.*BACKPLANE.*)$/i.test(port['@_Type']) || !port['@_Address'] || isUnsigned(port['@_Address'])));
+  if (!isValid || !header.Name) return { isValid };
+  const topology = normalizeModule({ ...prefixed(header), Ports: { Port: ports } } as unknown as L5XModule, id);
+  topology.ports.forEach(Object.freeze);
+  Object.freeze(topology.ports);
+  Object.freeze(topology.connections);
+  return { topology: Object.freeze(topology), isValid };
 }
 
 const ownerDeclarations = {
@@ -327,12 +241,12 @@ const motionMetadataPaths = ['Data', 'Data/AxisParameters', 'Data/CoordinateSyst
 const motionKind = (dataType?: string): NonNullable<ExplodedPreviewDeclaration['motion']>['kind'] | undefined =>
   dataType?.toUpperCase() === 'MOTION_GROUP' ? 'group' : dataType?.toUpperCase() === 'COORDINATE_SYSTEM' ? 'coordinateSystem'
     : /^AXIS_/i.test(dataType ?? '') ? 'axis' : undefined;
-function withMotion(item: ExplodedPreviewDeclaration, metadata: Metadata | undefined): ExplodedPreviewDeclaration {
+function withMotion(item: ExplodedPreviewDeclaration, tag: XmlElement | undefined): ExplodedPreviewDeclaration {
   const kind = item.scope === 'controller' && item.kind === 'tag' ? motionKind(item.dataType) : undefined;
   if (!kind) return item;
-  const parameters = metadata?.get(kind === 'axis' ? 'Data/AxisParameters' : kind === 'coordinateSystem' ? 'Data/CoordinateSystemParameters' : 'Data/MotionGroupParameters') ?? [];
+  const parameters = attributesAt(tag, kind === 'axis' ? 'Data/AxisParameters' : kind === 'coordinateSystem' ? 'Data/CoordinateSystemParameters' : 'Data/MotionGroupParameters');
   const format = kind === 'axis' ? 'Axis' : kind === 'coordinateSystem' ? 'CoordinateSystem' : 'MotionGroup';
-  const data = metadata?.get('Data')?.filter(item => item.Format === format) ?? [];
+  const data = attributesAt(tag, 'Data').filter(item => item.Format === format);
   const attribute = kind === 'coordinateSystem' ? 'MotionGroupInstance' : 'MotionGroup';
   const groupName = kind !== 'group' && data.length === 1 && parameters.length === 1 ? parameters[0][attribute] : undefined;
   const membership = groupName === undefined ? 'unavailable' : groupName.trim() ? 'named' : 'ungrouped';
@@ -378,38 +292,61 @@ export async function indexExplodedPreview(
     });
   };
 
-  const read: ReadRange = async ({ path, supplierPath }, offset, length) => {
+  const readRange = async ({ path, supplierPath }: LayoutFile, offset: number, length: number): Promise<Uint8Array> => {
     operation.chargeBytes(length, path);
     const bytes = await operation.wait(() => source.readBytes(supplierPath, { offset, length }), path);
     if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length) throw new Error('The preview adapter returned an unexpected byte range.');
     return bytes;
   };
-  const readXmlHeader = source.readXmlHeader?.bind(source);
-  const readHeader: ReadHeader | undefined = readXmlHeader && (async ({ path, supplierPath }, limit) => {
-    const bytes = await operation.wait(() => readXmlHeader(supplierPath, limit), path);
-    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > limit) {
-      throw new Error('The preview adapter returned an invalid XML header length.');
-    }
+  const readProjection = async ({ path }: LayoutFile, maxBytes: number, project: () => Promise<Uint8Array>): Promise<Uint8Array> => {
+    const bytes = await operation.wait(project, path);
+    if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > maxBytes) throw new Error('The preview adapter returned an invalid XML length.');
     operation.chargeBytes(bytes.byteLength, path);
     return bytes;
-  });
-  const readXmlMetadata = source.readXmlMetadata?.bind(source);
-  const readProjection: ReadMetadataProjection | undefined = readXmlMetadata && (async ({ path, supplierPath }, selectedPaths, maxBytes) => {
-    const bytes = await operation.wait(() => readXmlMetadata(supplierPath, selectedPaths, maxBytes), path);
-    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
-      throw new Error('The preview adapter returned an invalid XML metadata length.');
+  };
+  const utf8 = () => new TextDecoder('utf-8', { fatal: true });
+  const parse = (text: string, { path }: LayoutFile, endAt?: Parameters<typeof parseXml>[3]): XmlElement => {
+    const { root, encoding, nodes } = parseXml(text, {
+      maxNodes: operation.limits.maxXmlNodes - operation.usage.xmlNodes, maxDepth: operation.limits.maxXmlDepth,
+    }, () => operation.check(path), endAt);
+    if (encoding && !/^utf-8$/i.test(encoding)) throw new Error('Preview metadata requires UTF-8 XML 1.0.');
+    operation.chargeNodes(nodes, path);
+    return root;
+  };
+  /** Read a file only up to the opening tag of its root, or of the child `endAt` of the root. */
+  const readHeader = async (entry: LayoutFile, root: string, endAt?: string): Promise<XmlElement> => {
+    const limit = Math.min(entry.sizeBytes, maxHeaderBytes);
+    const isEnd = (element: XmlElement, depth: number) => depth === 0 ? !endAt || element.name !== root : depth === 1 && element.name === endAt && !element.uri;
+    if (!endAt && source.readXmlHeader) {
+      return parse(utf8().decode(await readProjection(entry, limit, () => source.readXmlHeader!(entry.supplierPath, limit))), entry, isEnd);
     }
-    operation.chargeBytes(bytes.byteLength, path);
-    return bytes;
-  });
-  const metadata = async (entry: LayoutFile, root: string, paths: readonly string[] = [], stopAt = paths.length === 0 ? '' : undefined) => {
+    const decoder = utf8();
+    let text = '';
+    for (let offset = 0; ; offset += headerChunkBytes) {
+      text += decoder.decode(await readRange(entry, offset, Math.min(headerChunkBytes, limit - offset)), { stream: true });
+      try { return parse(text, entry, isEnd); }
+      catch (error) {
+        // The text can end inside a tag.
+        if (offset + headerChunkBytes >= limit || !(error instanceof XmlError) || error.code !== 'INVALID') throw error;
+      }
+    }
+  };
+  const readTree = async (entry: LayoutFile, paths: readonly string[]): Promise<XmlElement> => parse(utf8().decode(source.readXmlMetadata
+    ? await readProjection(entry, maxMetadataProjectionBytes, () => source.readXmlMetadata!(entry.supplierPath, paths, maxMetadataProjectionBytes))
+    : await readRange(entry, 0, entry.sizeBytes)), entry);
+  /** The root element of a file. Without paths, only its opening tag is read. */
+  const metadata = async (entry: LayoutFile, root: string, paths?: readonly string[]): Promise<XmlElement | undefined> => {
     try {
-      const result = await readMetadata(read, readHeader, readProjection, operation, entry, root, paths, stopAt);
-      if (result.unavailableDeclarations) report('UNAVAILABLE_PREVIEW_DECLARATION_SCOPE', entry.path,
-        'The owner contains unsupported declaration metadata. Its declaration scope cannot establish missing names.');
-      return result;
+      const element = paths ? await readTree(entry, paths) : await readHeader(entry, root, root === 'RSLogix5000Content' ? 'Controller' : undefined);
+      if (element.name === 'EncodedData' && !element.uri) throw new ProtectedDefinitionError(root, attributesOf(element));
+      if (element.name !== root || element.uri) throw new Error(`Expected an unqualified ${root} XML element.`);
+      if (root === 'Task' && !matchesShape(element, taskShape)) throw new Error('Task schedule metadata contains unsupported content.');
+      if (root === 'Module' && (!matchesShape(element, moduleShape) || elementsAt(element, 'Ports').length > 1
+        || elementsAt(element, 'Ports/Port').some(port => elementsAt(port, 'Bus').length > 1))) throw new Error('Module topology metadata contains unsupported content.');
+      return element;
     } catch (error) {
       if (error instanceof PreviewOperationError) throw error;
+      if (error instanceof XmlError) operation.chargeNodes(error.nodes + (error.code === 'NODES' ? 1 : 0), entry.path);
       if (error instanceof ProtectedDefinitionError) protectedDefinitions.set(entry.path, error.attributes);
       report('INVALID_PREVIEW_METADATA', entry.path, error instanceof Error ? error.message : 'The preview metadata could not be read.');
       return undefined;
@@ -460,7 +397,7 @@ export async function indexExplodedPreview(
       return finish();
     }
     let optionsBytes: Uint8Array | undefined;
-    try { optionsBytes = await read(config, 0, config.sizeBytes); }
+    try { optionsBytes = await readRange(config, 0, config.sizeBytes); }
     catch (error) { if (error instanceof PreviewOperationError) throw error; }
     if (!readPreviewV2Options(optionsBytes, operation, config.path, diagnostics)) return finish();
 
@@ -469,16 +406,16 @@ export async function indexExplodedPreview(
       report('MISSING_PREVIEW_SKELETON', 'RSLogix5000Content/RSLogix5000Content.xml', 'The v2 layout requires a controller skeleton.');
       return finish();
     }
-    const project = await metadata(skeleton, 'RSLogix5000Content', ['Controller'], 'Controller');
+    const project = await metadata(skeleton, 'RSLogix5000Content');
     if (!project) return finish();
-    const controller = project.get('Controller')?.[0];
+    const [controller] = attributesAt(project, 'Controller');
     if (!controller) {
       report('MISSING_PREVIEW_CONTROLLER', skeleton.path, 'The preview skeleton is missing the controller metadata.');
       return finish();
     }
-    const attributes = project.get('')?.[0];
-    controllerName = controller.Name || attributes?.TargetName;
-    softwareRevision = attributes?.SoftwareRevision;
+    const attributes = attributesOf(project);
+    controllerName = controller.Name || attributes.TargetName;
+    softwareRevision = attributes.SoftwareRevision;
     processorType = controller.ProcessorType;
     propertyEntries.push(Object.freeze({ kind: 'controller', name: controllerName || 'Controller', sourcePath: skeleton.path, attributes: controller }));
 
@@ -490,7 +427,7 @@ export async function indexExplodedPreview(
       if (entry.collection === 'Tasks') return metadata(entry, 'Task', ['ScheduledPrograms/ScheduledProgram']);
       if (entry.collection === 'Modules') return metadata(entry, 'Module', moduleMetadataPaths);
       const header = await metadata(entry, entry.collection === 'Tags' ? 'Tag' : 'DataType');
-      if (entry.collection === 'Tags' && !entry.owner && motionKind(header?.get('')?.[0]?.DataType)) {
+      if (entry.collection === 'Tags' && !entry.owner && motionKind(header && attributesOf(header).DataType)) {
         return await metadata(entry, 'Tag', motionMetadataPaths) ?? header;
       }
       return header;
@@ -503,11 +440,13 @@ export async function indexExplodedPreview(
       report('UNAVAILABLE_PREVIEW_ENTITY_IDENTITY', path, 'The preview metadata does not establish a logical entity name. Inspect its original file.');
     };
     const rootAttributes = (entry: LayoutFile) => {
-      const attributes = byPath.get(entry.path)?.get('')?.[0];
+      const element = byPath.get(entry.path);
+      const attributes = element && attributesOf(element);
       if (attributes && !attributes.Name && entry.role !== 'descriptor') reportUnavailableIdentity(entry.path);
       return attributes;
     };
     const ownerGroups = new Map<string, LayoutFile[]>();
+    let moduleCount = 0;
     for (const entry of files) {
       operation.check(entry.path);
       const attributes = rootAttributes(entry);
@@ -517,7 +456,7 @@ export async function indexExplodedPreview(
         ownerGroups.set(entry.owner.directory, group);
       } else if (entry.collection === 'Tasks') {
         propertyEntries.push(Object.freeze({ kind: 'task', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}) }));
-        const schedules = byPath.get(entry.path)?.get('ScheduledPrograms/ScheduledProgram') ?? [];
+        const schedules = attributesAt(byPath.get(entry.path), 'ScheduledPrograms/ScheduledProgram');
         if (schedules.some(row => !row.Name)) report('UNAVAILABLE_PREVIEW_TASK_CONTEXT', entry.path, 'A scheduled program has no available exported name. Task assignment metadata cannot establish unique ownership.');
         if (attributes?.Name) tasks.push(Object.freeze({ name: attributes.Name, sourcePath: entry.path,
           scheduledPrograms: Object.freeze(schedules.map(row => row.Name).filter(Boolean)) }));
@@ -526,12 +465,15 @@ export async function indexExplodedPreview(
         if (item) declarations.push(withMotion(item, byPath.get(entry.path)));
       } else if (entry.collection === 'Modules') {
         const module = byPath.get(entry.path);
-        if (module?.moduleTopologyIssue) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported or ambiguous numeric metadata. Inspect its captured original.');
-        const moduleTopology = module?.moduleTopology && Object.freeze({ ...module.moduleTopology, id: propertyEntries.filter(entry => entry.kind === 'module').length });
+        const { topology, isValid } = module ? readModuleTopology(module, moduleCount) : { topology: undefined, isValid: true };
+        moduleCount++;
+        if (!isValid) report('UNAVAILABLE_PREVIEW_MODULE_TOPOLOGY', entry.path, 'The module topology contains unsupported or ambiguous numeric metadata. Inspect its captured original.');
         propertyEntries.push(Object.freeze({ kind: 'module', name: attributes?.Name || stem(entry.path), sourcePath: entry.path, attributes: attributes ?? Object.freeze({}),
-          ...(moduleTopology ? { moduleTopology } : {}) }));
-        if (module?.moduleAddressIssue) report(module.moduleAddressIssue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
-        declarations.push(...(module?.moduleTags ?? []));
+          ...(topology ? { moduleTopology: topology } : {}) }));
+        if (!module) continue;
+        const { tags, issue } = addressModuleTags(module, readModuleTags(module, entry.path));
+        if (issue) report(issue, entry.path, 'The module requires one unambiguous upstream chassis address to resolve its I/O tags.');
+        declarations.push(...tags);
       }
     }
     for (const [directory, entries] of ownerGroups) {
@@ -597,10 +539,13 @@ export async function indexExplodedPreview(
           ...(sources?.length === 1 ? { structuredTextPath: sources[0].path } : {}),
         });
       });
-      const ownerMetadata = byPath.get(descriptor.path);
+      const ownerElement = byPath.get(descriptor.path);
+      const isReadable = !!ownerElement && matchesShape(ownerElement, ownerShape);
+      if (ownerElement && !isReadable) report('UNAVAILABLE_PREVIEW_DECLARATION_SCOPE', descriptor.path,
+        'The owner contains unsupported declaration metadata. Its declaration scope cannot establish missing names.');
       let unavailableDeclarationIdentities: Set<OwnerDeclarationKind> | undefined;
       for (const [path, kind] of Object.entries(ownerDeclarations)) {
-        for (const attributes of ownerMetadata?.get(path) ?? []) {
+        for (const attributes of attributesAt(ownerElement, path)) {
           const item = declaration(attributes, kind, descriptor.path, owner, true);
           if (item) declarations.push(item);
           else {
@@ -616,9 +561,9 @@ export async function indexExplodedPreview(
           if (item) declarations.push(item);
         }
       }
-      const declarationCollections = ownerMetadata && !ownerMetadata.unavailableDeclarations
+      const declarationCollections = isReadable
         ? Object.freeze((['tag', 'parameter', 'localTag'] as const).filter(kind =>
-          (ownerMetadata.get(kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags')?.length ?? 0) > 0))
+          elementsAt(ownerElement, kind === 'tag' ? 'Tags' : kind === 'parameter' ? 'Parameters' : 'LocalTags').length))
         : undefined;
       (kind === 'program' ? programs : aois).push(Object.freeze({ ...owner, routines: Object.freeze(routineEntries), declarationCollections,
         ...(unavailableDeclarationIdentities ? { unavailableDeclarationIdentities: Object.freeze([...unavailableDeclarationIdentities]) } : {}),
