@@ -10,8 +10,7 @@ import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage,
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
 import { documentIndex, groupBy } from '../source-elements';
 import { compareRoutineSources } from './compareRoutineSources';
-import { diffProperties } from './matching';
-import { declarationOrder, diffControllerInfo, diffDataTypes, taskOwnsProgramDeclaration } from './diffControllers';
+import { declarationOrder, diffDataTypes, diffEntity, taskOwnsProgramDeclaration } from './diffControllers';
 import type { ChangeKind, CorrespondenceIssue, DataTypeDiff, GitPreviewFileChange, PropertyChange, RoutineDiff } from './types';
 
 /** Inputs belong to one immutable, verified capture. Projections never replace originals. */
@@ -317,19 +316,15 @@ function compare(previous: BoundedPreviewValue | undefined, current: BoundedPrev
       ...(dataTypeDiff ? { changeKind: dataTypeDiff.kind } : {}) }, ...(correspondence.length
       ? { unavailable: 'These captured data type members do not establish unique available counterparts.' } : {}) };
   }
-  const before = valueModel(previous) as Record<string, unknown> | undefined, after = valueModel(current) as Record<string, unknown> | undefined;
   const verifiedTaskAssignments = [previous, current].every(value => {
     const model = value?.properties?.model, context = value?.properties?.assignmentContext;
     return model?.kind === 'program' && context?.available
       && taskOwnsProgramDeclaration(model.value, context.programs, context.tasks);
   });
-  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(key => !['id', 'category', 'resolution', 'provenance'].includes(key)
-    && !(verifiedTaskAssignments && key === 'executingTaskName'));
-  const oldProperties = previous?.properties?.model, newProperties = current?.properties?.model;
-  const changes = oldProperties?.kind === 'controller' || newProperties?.kind === 'controller'
-    ? diffControllerInfo(oldProperties?.kind === 'controller' ? oldProperties.value : undefined,
-      newProperties?.kind === 'controller' ? newProperties.value : undefined).changes
-    : diffProperties(before ?? {}, after ?? {}, keys);
+  const oldModel = oldDeclaration ?? previous?.properties?.model, newModel = newDeclaration ?? current?.properties?.model;
+  // Both sides have the same kind, because the kind is part of the identity that pairs them.
+  const changes = diffEntity((oldModel ?? newModel)!.kind, oldModel?.value, newModel?.value)
+    .filter(change => !(verifiedTaskAssignments && change.property === 'executingTaskName'));
   const oldParameters = aoiParameterHeaders(previous, previousIndex), newParameters = aoiParameterHeaders(current, currentIndex);
   if (oldParameters && newParameters) changes.push(...declarationOrder(oldParameters, newParameters, 'parameterOrder'));
   return { entry: { previous, current, changes, ...(changes.length || changeKind !== 'modified' ? { changeKind } : {}) } };

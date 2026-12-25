@@ -4,8 +4,8 @@ import { diffFBD, type FBDDirectSources } from './diffFBD';
 import { diffProperties, matchEntities } from './matching';
 import { alignSequence, exactSequenceAnchors, logicEditCost, logicTokens, minimumEditCost } from './sequence-alignment';
 
-const ROUTINE_PROPS = ['description', 'type'];
-const RUNG_PROPS = ['comment', 'type'];
+const ROUTINE_PROPS: readonly (keyof NormalizedRoutine)[] = ['description', 'type'];
+const RUNG_PROPS: readonly (keyof NormalizedRung)[] = ['comment', 'type'];
 type RungAlignment = NonNullable<RoutineDiff['rungAlignment']>;
 
 /** Compare every routine of one program or AOI. */
@@ -31,8 +31,7 @@ function diffRoutine(oldRoutine: NormalizedRoutine | undefined, newRoutine: Norm
 export function diffRoutineHeader(
   oldRoutine: NormalizedRoutine | undefined, newRoutine: NormalizedRoutine | undefined, properties = ROUTINE_PROPS,
 ): RoutineDiff {
-  const propertyChanges = oldRoutine && newRoutine ? diffProperties(
-    oldRoutine as unknown as Record<string, unknown>, newRoutine as unknown as Record<string, unknown>, properties) : [];
+  const propertyChanges = oldRoutine && newRoutine ? diffProperties(oldRoutine, newRoutine, properties) : [];
   return {
     name: (oldRoutine ?? newRoutine)!.name,
     kind: oldRoutine ? newRoutine ? 'modified' : 'removed' : 'added',
@@ -133,11 +132,7 @@ function diffRungs(alignment: RungAlignment): RungDiff[] {
     }
     // Compare rung raw text (the canonical representation of the logic)
     const rawChanged = oldItem.raw !== newItem.raw;
-    const propertyChanges = diffProperties(
-      oldItem as unknown as Record<string, unknown>,
-      newItem as unknown as Record<string, unknown>,
-      RUNG_PROPS,
-    );
+    const propertyChanges = diffProperties(oldItem, newItem, RUNG_PROPS);
 
     if (rawChanged || propertyChanges.length > 0) {
       diffs.push({

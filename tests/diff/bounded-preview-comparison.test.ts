@@ -114,6 +114,26 @@ describe('bounded immutable preview comparison', () => {
     } finally { review.dispose(); }
   });
 
+  it.each([
+    { kind: 'modules', path: `${root}/Modules/Rack.xml`, fields: ['catalogNumber', 'slot', 'ports'],
+      xml: (edited: boolean) => `<Module Name="Rack" CatalogNumber="${edited ? '1756-OB16' : '1756-IB16'}" ParentModule="Local" ParentModPortId="1"><Ports><Port Id="1" Type="ICP" Address="${edited ? 3 : 2}" Upstream="true"/></Ports></Module>` },
+    { kind: 'aois', path: aoiPath, fields: ['editedDate', 'editedBy'],
+      xml: (edited: boolean) => `<AddOnInstructionDefinition Name="A" Revision="1.0" EditedDate="2024-01-0${edited ? 2 : 1}T00:00:00.000Z" EditedBy="${edited ? 'Second' : 'First'}"/>` },
+  ] as const)('reports exactly the exported fields of $kind that changed, as an L5X comparison does', async ({ kind, path, fields, xml }) => {
+    const collection = kind === 'aois' ? 'AddOnInstructionDefinitions' : 'Modules';
+    const l5x = (edited: boolean) => ({ state: 'present' as const,
+      source: `<RSLogix5000Content SchemaRevision="1.0" SoftwareRevision="34.01" TargetName="C" TargetType="Controller" ContainsContext="false"><Controller Use="Target" Name="C"><${collection}>${xml(edited)}</${collection}></Controller></RSLogix5000Content>` });
+    const [expected] = api.diffDocuments(l5x(false), l5x(true)).typed![kind];
+    const review = await prepare(present(source({ [path]: xml(false) }).input), present(source({ [path]: xml(true) }).input), [file(path)]);
+    try {
+      const [{ changes, changeKind }] = (await review.resolve(review.subjects[0].id)).entries;
+      expect(changeKind).toBe('modified');
+      expect(changes).toEqual(expected.propertyChanges);
+      // Derived values, such as the category of a module, are not changes of their own.
+      expect(changes.map(change => change.property)).toEqual(fields);
+    } finally { review.dispose(); }
+  });
+
   it.each(['previous', 'current'] as const)('retains an unavailable %s revision across a controller name edit', async missing => {
     const path = `${root}/${root}.xml`;
     const old = source(), current = source({ [path]: old.files[path].replace('Name="C"', 'Name="Renamed"') });
