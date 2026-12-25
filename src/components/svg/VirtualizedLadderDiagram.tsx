@@ -108,17 +108,12 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
           <ContactSymbol 
             mnemonic={instruction.mnemonic} 
             color={colors.contactColor}
-            ncColor={colors.contactNCColor}
-            energizedColor={theme.energizedColor}
-            energizedFill={theme.energizedFill}
           />
         )}
         {symbolType === 'coil' && (
           <CoilSymbol 
             mnemonic={instruction.mnemonic}
             color={colors.coilColor}
-            energizedColor={theme.energizedColor}
-            energizedFill={theme.energizedFill}
           />
         )}
         {!isContactOrCoil && (
@@ -130,7 +125,6 @@ function InstructionLayoutRenderer({ layout }: { layout: InstructionLayout }) {
             borderColor={colors.boxBorderColor}
             bgColor={colors.boxBgColor}
             textColor={colors.boxTextColor}
-            energizedColor={theme.energizedColor}
           />
         )}
       </g>
@@ -674,7 +668,7 @@ export interface VirtualizedLadderDiagramProps {
   /** 
    * Theme colors for the ladder diagram.
    * Override specific colors or pass a complete theme object.
-   * If not provided, uses CSS custom properties with DEFAULT_THEME as fallback.
+   * The other colors come from the variables in styles/variables.css.
    */
   theme?: LadderDiagramTheme;
   /** Instruction metadata returned by the parser for controller-specific AOIs */

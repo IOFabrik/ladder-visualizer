@@ -124,10 +124,12 @@ single component has the same form.
   [exported attributes](docs/configuration-attributes.md) with
   `SourceAttributeInspector` or `ConfigurationTable`.
 
-Give virtualized tables a container with a bounded height. For dark mode,
-apply `ladder-visualizer-dark` to a parent element. You can also pass a partial
-`LadderDiagramTheme` to `VirtualizedLadderDiagram`.
-To customize individual colors, override the [CSS variables](src/styles/variables.css).
+Give virtualized tables a container with a bounded height.
+
+`src/styles/variables.css` defines every color. For dark mode, apply
+`ladder-visualizer-dark` to a parent element. To change a color, set its
+[CSS variable](src/styles/variables.css) in your own CSS. To change it in one
+diagram only, pass a partial `LadderDiagramTheme` as the `theme` property.
 
 ## Compare revisions
 

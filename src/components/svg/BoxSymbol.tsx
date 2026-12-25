@@ -3,18 +3,19 @@ import type { InstructionContext } from '../../types';
 import type { RLLInstructionBinding } from '../../rll';
 import { getInstructionBinding } from '../../rll/instructionPresentation';
 import { BOX_LINE_HEIGHT, BOX_CONNECTOR_LENGTH, calculateBoundBoxDimensions, getBoxRows } from '../../layout/boxLayout';
-import type { BoxThemeProps } from '../../types/theme';
-import { DEFAULT_THEME } from '../../types/theme';
 import { InstructionDiagnosticMarker } from './InstructionDiagnosticMarker';
 
 
 const LINE_HEIGHT = BOX_LINE_HEIGHT;
 const CONNECTOR_LENGTH = BOX_CONNECTOR_LENGTH;
 
-export interface BoxSymbolProps extends BoxThemeProps {
+export interface BoxSymbolProps {
   mnemonic: string;
   operands: string[];
-  energized?: boolean;
+  borderColor?: string;
+  bgColor?: string;
+  /** Defaults to the border color. */
+  textColor?: string;
   operandRowHeights?: number[];
   /** Expanded diff rows can require more width than the current raw argument text. */
   minimumWidth?: number;
@@ -41,20 +42,16 @@ export interface BoxSymbolProps extends BoxThemeProps {
  * 
  * @param mnemonic - Instruction mnemonic (e.g., 'TON', 'ADD', 'EQU')
  * @param operands - Array of operand values
- * @param energized - Whether the instruction is energized (active)
  * @param borderColor - Override border/stroke color (default: currentColor)
  * @param bgColor - Override background fill color (default: none)
  * @param textColor - Override text color (default: inherits from borderColor)
- * @param energizedColor - Override energized state stroke color (default: DEFAULT_THEME.energizedColor)
  */
 export function BoxSymbol({ 
   mnemonic, 
   operands = [], 
-  energized = false,
   borderColor = 'currentColor',
   bgColor,
   textColor,
-  energizedColor = DEFAULT_THEME.energizedColor,
   operandRowHeights,
   minimumWidth,
   instructionContext,
@@ -72,18 +69,17 @@ export function BoxSymbol({
   const centerY = dims.centerY;
   const separatorY = LINE_HEIGHT * 2 + 4;
 
-  const strokeColor = energized ? energizedColor : borderColor;
-  const fillColor = textColor || strokeColor;
+  const fillColor = textColor || borderColor;
 
   return (
-    <g className={`box-instruction box-${mnemonic.toLowerCase()} ${energized ? 'energized' : ''}`}>
+    <g className={`box-instruction box-${mnemonic.toLowerCase()}`}>
       {/* Left connector */}
       <line
         x1="0"
         y1={centerY}
         x2={CONNECTOR_LENGTH}
         y2={centerY}
-        stroke={strokeColor}
+        stroke={borderColor}
         strokeWidth="1"
       />
 
@@ -94,7 +90,7 @@ export function BoxSymbol({
         width={boxWidth}
         height={boxHeight}
         fill={bgColor || 'none'}
-        stroke={strokeColor}
+        stroke={borderColor}
         strokeWidth="1"
       />
 
@@ -127,7 +123,7 @@ export function BoxSymbol({
         y1={separatorY}
         x2={CONNECTOR_LENGTH + boxWidth - 2}
         y2={separatorY}
-        stroke={strokeColor}
+        stroke={borderColor}
         strokeWidth="1"
       />
 
@@ -184,7 +180,7 @@ export function BoxSymbol({
         y1={centerY}
         x2={dims.width}
         y2={centerY}
-        stroke={strokeColor}
+        stroke={borderColor}
         strokeWidth="1"
       />
     </g>

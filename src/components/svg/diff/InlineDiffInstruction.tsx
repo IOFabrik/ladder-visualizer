@@ -167,17 +167,12 @@ function renderSegment(
           <ContactSymbol
             mnemonic={instruction.mnemonic}
             color={colors.contactColor}
-            ncColor={colors.contactNCColor}
-            energizedColor={theme.energizedColor}
-            energizedFill={theme.energizedFill}
           />
         )}
         {symbolType === 'coil' && (
           <CoilSymbol
             mnemonic={instruction.mnemonic}
             color={colors.coilColor}
-            energizedColor={theme.energizedColor}
-            energizedFill={theme.energizedFill}
           />
         )}
         {!isContactOrCoil && (
@@ -190,7 +185,6 @@ function renderSegment(
             borderColor={colors.boxBorderColor}
             bgColor={colors.boxBgColor}
             textColor={colors.boxTextColor}
-            energizedColor={theme.energizedColor}
             operandRowHeights={layout.state === 'text-modified' && effectiveOperandTextChanges.length > 0
               ? instruction.operands.map((_, index) => (
                   effectiveOperandTextChanges.some((operandTextChange) => operandTextChange.operandIndex === index)
