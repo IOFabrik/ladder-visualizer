@@ -40,8 +40,38 @@ describe('optional accessible rung selection', () => {
     const rungs = [{ ...rung, comment: 'Check the guard before the drive starts. '.repeat(12) }, { ...rung, number: 8, elements: wide, instructions: wide }];
     try {
       act(() => root.render(<VirtualizedLadderDiagram rungs={rungs} width={400} height={900} />));
-      const content = container.querySelector('.rung[data-rung-index="0"]')!, wire = content.querySelector('.rung-line line')!;
-      expect(Number(content.closest('svg')!.getAttribute('height'))).toBeGreaterThan(Number(wire.getAttribute('y1')));
+      const [first, second] = container.querySelectorAll<HTMLElement>('.rung');
+      const lines = first.querySelectorAll('tspan').length;
+      expect(lines).toBeGreaterThan(8);
+      expect(first.querySelector('svg')!.getAttribute('height')).toBe(String(lines * 16 + 8 + 80));
+      expect(second.style.top).toBe(first.style.height);
+    } finally { act(() => root.unmount()); }
+  });
+  it('follows its size after it was empty', () => {
+    let resize = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resize = callback; } observe() {} disconnect() {} });
+    const container = document.createElement('div'), root = createRoot(container);
+    try {
+      act(() => root.render(<VirtualizedLadderDiagram rungs={[]} />));
+      expect(container.textContent).toBe('No rungs to display');
+      act(() => root.render(<VirtualizedLadderDiagram rungs={[rung]} />));
+      Object.defineProperty(container.querySelector('.ladder-diagram-container'), 'clientWidth', { value: 640 });
+      act(() => resize());
+      expect(container.querySelector('.rung svg')!.getAttribute('width')).toBe('610');
+    } finally { act(() => root.unmount()); }
+  });
+  it('draws only the rungs in view', () => {
+    const container = document.createElement('div'), root = createRoot(container);
+    const rungs = Array.from({ length: 100 }, (_, number) => ({ ...rung, comment: undefined, number }));
+    const shown = () => [...container.querySelectorAll('.rung')].map(row => Number(row.getAttribute('data-rung-index')));
+    try {
+      act(() => root.render(<VirtualizedLadderDiagram rungs={rungs} width={400} height={200} overscan={1} />));
+      expect(shown()).toEqual([0, 1, 2, 3]);
+      const scroller = container.querySelector('.ladder-diagram-container')!;
+      act(() => { scroller.scrollTop = 4000; scroller.dispatchEvent(new Event('scroll')); });
+      expect(shown()).toEqual([48, 49, 50, 51, 52, 53]);
+      act(() => root.render(<VirtualizedLadderDiagram rungs={rungs.slice(0, 2)} width={400} height={200} overscan={1} />));
+      expect(shown()).toEqual([0, 1]);
     } finally { act(() => root.unmount()); }
   });
 });

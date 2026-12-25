@@ -2,7 +2,17 @@
 export const nameKey = <T extends string | undefined>(name: T): T => name?.toUpperCase() as T;
 
 export const sameName = (left: string | undefined, right: string | undefined): boolean =>
-  nameKey(left) === nameKey(right);
+  left === right || left?.length === right?.length && nameKey(left) === nameKey(right);
+
+/** The only item of each name, by `nameKey`. A name that occurs more than once has no item. */
+export function indexByName<T>(items: readonly T[], nameOf: (item: T) => string): ReadonlyMap<string, T | undefined> {
+  const index = new Map<string, T | undefined>();
+  for (const item of items) {
+    const key = nameKey(nameOf(item));
+    index.set(key, index.has(key) ? undefined : item);
+  }
+  return index;
+}
 
 // An unfinished comment or string keeps its case up to the end of the text.
 const textOrNames = /\(\*[\s\S]*?(?:\*\)|$)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|'(?:\$[\s\S]|[^'$])*(?:'|$)|[^('/]+|[\s\S]/g;

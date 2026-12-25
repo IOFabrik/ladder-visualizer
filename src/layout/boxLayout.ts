@@ -1,64 +1,47 @@
+import type { InlineOperandTextChange, InlineTextChange } from '../diff/inline';
 import type { RLLPresentation, RLLPresentationRow } from '../rll';
+import { textWidth } from './text';
 
 export const BOX_LINE_HEIGHT = 16;
 export const BOX_CONNECTOR_LENGTH = 10;
-export const BOX_CONTENT_TOP = BOX_LINE_HEIGHT * 2 + 8;
-const CHAR_WIDTH = 7;
-const PADDING = 10;
+const BOX_CONTENT_TOP = BOX_LINE_HEIGHT * 2 + 8;
+const CHANGED_ROW_HEIGHT = 30;
 const MEMBER_REFERENCE_HEIGHT = 14;
-
-export interface BoxDimensions {
-  width: number;
-  height: number;
-  centerY: number;
-}
+const PADDING = 10;
 
 export interface BoxRowLayout extends RLLPresentationRow {
-  rowTop: number;
-  rowHeight: number;
-  baselineY: number;
-  memberBaselineY?: number;
+  top: number;
+  /** Top of the line with the proven member reference. */
+  memberTop: number;
+  change?: InlineTextChange;
 }
 
-/** Row height overrides are keyed by source argument position, never display order. */
-export function getBoxRows(
-  presentation: RLLPresentation,
-  operandRowHeights?: readonly number[],
-): BoxRowLayout[] {
-  let rowTop = BOX_CONTENT_TOP;
-  return presentation.rows.map((row) => {
-    const valueHeight = Math.max(BOX_LINE_HEIGHT, operandRowHeights?.[row.sourceIndex] ?? BOX_LINE_HEIGHT);
-    const rowHeight = valueHeight + (row.memberReference ? MEMBER_REFERENCE_HEIGHT : 0);
-    const result: BoxRowLayout = {
-      ...row,
-      rowTop,
-      rowHeight,
-      baselineY: rowTop + 12,
-      memberBaselineY: row.memberReference ? rowTop + valueHeight + 10 : undefined,
-    };
-    rowTop += rowHeight;
-    return result;
-  });
+export interface BoxLayout {
+  width: number;
+  height: number;
+  rows: BoxRowLayout[];
 }
 
-export function calculateBoundBoxDimensions(
+/** Place the rows of a boxed instruction. A changed row shows its old value above its new value. */
+export function measureBox(
   mnemonic: string,
   presentation: RLLPresentation,
-  operandRowHeights?: readonly number[],
-): BoxDimensions {
-  let maxContentWidth = Math.max(presentation.displayName.length * CHAR_WIDTH, mnemonic.length * CHAR_WIDTH + 20);
-  for (const row of presentation.rows) {
-    maxContentWidth = Math.max(maxContentWidth, (row.label.length + row.value.length) * CHAR_WIDTH + 20);
-    if (row.memberReference) {
-      maxContentWidth = Math.max(maxContentWidth, row.memberReference.length * CHAR_WIDTH);
-    }
-  }
-  const rows = getBoxRows(presentation, operandRowHeights);
-  const contentHeight = Math.max(BOX_LINE_HEIGHT, rows.reduce((total, row) => total + row.rowHeight, 0)) + PADDING;
-  const height = BOX_CONTENT_TOP + contentHeight;
+  changes: readonly InlineOperandTextChange[] = [],
+): BoxLayout {
+  let top = BOX_CONTENT_TOP;
+  let content = Math.max(textWidth(presentation.displayName), textWidth(mnemonic) + 20);
+  const rows = presentation.rows.map((row): BoxRowLayout => {
+    const change = changes.find(({ operandIndex }) => operandIndex === row.sourceIndex)?.change;
+    const value = change ? Math.max(textWidth(change.oldText), textWidth(change.newText)) : textWidth(row.value);
+    content = Math.max(content, textWidth(row.label) + value + 20, textWidth(row.memberReference ?? ''));
+    const memberTop = top + (change ? CHANGED_ROW_HEIGHT : BOX_LINE_HEIGHT);
+    const placed = { ...row, top, memberTop, change };
+    top = memberTop + (row.memberReference ? MEMBER_REFERENCE_HEIGHT : 0);
+    return placed;
+  });
   return {
-    width: Math.max(120, maxContentWidth + PADDING * 2) + BOX_CONNECTOR_LENGTH * 2,
-    height,
-    centerY: height / 2,
+    width: Math.max(120, content + PADDING * 2) + BOX_CONNECTOR_LENGTH * 2,
+    height: Math.max(top, BOX_CONTENT_TOP + BOX_LINE_HEIGHT) + PADDING,
+    rows,
   };
 }

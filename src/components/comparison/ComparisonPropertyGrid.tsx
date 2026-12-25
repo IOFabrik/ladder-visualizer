@@ -1,6 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { PropertyChange } from '../../diff/types';
-import { ladderDefaults } from '../../styles/cssDefaults';
 import { tableStyles } from '../table/tableStyles';
 
 /** Missing values have different meanings from false, zero, null, and empty text. */
@@ -90,8 +89,8 @@ const styles: Record<string, CSSProperties> = {
   container: { minWidth: 0, overflowX: 'auto' },
   header: { ...tableStyles.header, whiteSpace: 'normal' },
   cell: { ...tableStyles.cell, verticalAlign: 'top', textAlign: 'left', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
-  previousChange: { backgroundColor: `var(--ladder-diff-removed-fill-color, ${ladderDefaults.diffRemovedFillColor})` },
-  currentChange: { backgroundColor: `var(--ladder-diff-added-fill-color, ${ladderDefaults.diffAddedFillColor})` },
+  previousChange: { backgroundColor: 'var(--ladder-diff-removed-fill-color)' },
+  currentChange: { backgroundColor: 'var(--ladder-diff-added-fill-color)' },
   list: { margin: 0, paddingInlineStart: '1.5em' },
   reveal: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: '4px' },
   revealButton: { font: 'inherit', color: 'inherit', background: 'transparent', border: tableStyles.cell.borderBottom,

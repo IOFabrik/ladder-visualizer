@@ -1,5 +1,6 @@
 /** Turns parsed L5X into the normalized controller. */
 
+import { indexByName } from '../../names';
 import type { L5XContent, L5XController } from './l5x-types';
 import { ensureArray, extractText } from './l5x-types';
 import type { NormalizedController, NormalizedControllerProperties } from '../../types/normalized';
@@ -25,7 +26,7 @@ export function l5xToNormalized(content: L5XContent): NormalizedController {
   const fbdContext: FBDNormalizationContext = {
     softwareRevision: root['@_SoftwareRevision'],
     processorType: controller['@_ProcessorType'],
-    aoiDefinitions: new Map(aoiSources.map((aoi) => [aoi['@_Name'], aoi])),
+    aoiDefinitions: indexByName(aoiSources, (aoi) => aoi['@_Name']),
     blockOperandScopes: [createFBDTagOperandScope(controller.Tags?.Tag)],
   };
   const tags = normalizeControllerTags(controller.Tags?.Tag);

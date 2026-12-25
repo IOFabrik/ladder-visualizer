@@ -1,4 +1,3 @@
-import type { InstructionContext } from '../types/instruction-registry';
 import type { ParseError, ParseWarning } from './parse-error';
 
 /** Studio 5000 exports are the only supported input. */
@@ -21,8 +20,6 @@ export interface ParseResult<T> {
   warnings?: ParseWarning[];
   /** Time taken to parse in milliseconds */
   parseTimeMs?: number;
-  /** Controller-scoped instruction metadata for rendering AOI calls */
-  context?: InstructionContext;
 }
 
 /**
@@ -32,7 +29,6 @@ export function createSuccessResult<T>(
   data: T,
   options?: {
     warnings?: ParseWarning[];
-    context?: InstructionContext;
     status?: Exclude<ParseStatus, 'failed'>;
   }
 ): ParseResult<T> {
@@ -41,7 +37,6 @@ export function createSuccessResult<T>(
     status: options?.status ?? 'complete',
     data,
     warnings: options?.warnings,
-    ...(options?.context ? { context: options.context } : {}),
   };
 }
 

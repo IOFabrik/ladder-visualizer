@@ -1,3 +1,4 @@
+import { nameKey } from '../../names';
 import type { L5XDataType, L5XDataTypes, L5XMember, L5XModule, L5XModules } from './l5x-types';
 import { ensureArray, extractText, parseBoolean } from './l5x-types';
 import type {
@@ -115,10 +116,17 @@ export function buildDataTypeCatalog(
   // Many tags can have one type, so the places that use it are collected once.
   const origins = new Map<string, Set<string>>();
 
-  const addType = (incoming: NormalizedDataType): void => {
-    if (!incoming.name) return;
+  const spellings = new Map<string, string>();
+
+  const addType = (type: NormalizedDataType): void => {
+    if (!type.name) return;
+    // A tag can write the name of its type in another letter case. Two declared types stay separate.
+    const key = nameKey(type.name);
+    const name = type.resolution === 'Declared' ? type.name : spellings.get(key) ?? type.name;
+    const incoming = name === type.name ? type : { ...type, name };
     const existing = catalog.get(incoming.name);
     if (!existing) {
+      if (!spellings.has(key)) spellings.set(key, name);
       catalog.set(incoming.name, incoming);
       return;
     }

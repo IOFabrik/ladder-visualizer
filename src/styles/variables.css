@@ -29,6 +29,8 @@
   
   /* Contact symbols */
   --ladder-contact-color: #333333;
+
+  /* Problems in a function block diagram */
   --ladder-contact-nc-color: #d32f2f;
   
   /* Coil symbols */
@@ -42,17 +44,12 @@
   /* Element label text */
   --ladder-label-color: #333333;
   --ladder-address-color: #666666;
-  
-  /* Energized state colors */
-  --ladder-energized-color: #00aa00;
-  --ladder-energized-fill: #90EE90;
 
   /* Inline diff colors */
   --ladder-diff-added-border-color: #2e7d32;
   --ladder-diff-added-fill-color: #e8f5e9;
   --ladder-diff-removed-border-color: #c62828;
   --ladder-diff-removed-fill-color: #ffebee;
-  --ladder-diff-text-modified-bg: #f5f5f5;
   --ladder-diff-old-text-color: #c62828;
   --ladder-diff-new-text-color: #2e7d32;
   --ladder-diff-rung-added-wash: rgba(46, 125, 50, 0.12);
@@ -73,8 +70,6 @@
   --table-cell-text: #1e1e1e;
   --table-cell-border: #e0e0e0;
   --table-cell-border-right: #e8e8e8;
-  --table-row-alt-bg: #f5f5f5;
-  --table-row-hover-bg: #cce8ff;
   
   /* Filter input */
   --table-filter-bg: #ffffff;
@@ -92,17 +87,17 @@
   /* Container */
   --st-bg: #ffffff;
   --st-text: #333333;
-  --st-line-number-color: #999999;
+  --st-line-number-color: #6a6a6a;
   --st-line-number-border: #e0e0e0;
   --st-empty-state-color: #666666;
   
   /* Syntax highlighting */
   --st-keyword-color: #0000ff;
-  --st-type-color: #267f99;
+  --st-type-color: #1f6f87;
   --st-function-color: #795e26;
   --st-string-color: #a31515;
-  --st-number-color: #098658;
-  --st-comment-color: #008000;
+  --st-number-color: #07744c;
+  --st-comment-color: #007a00;
   --st-operator-color: #333333;
   --st-identifier-color: #001080;
   
@@ -114,20 +109,16 @@
   --lv-bg-primary: #ffffff;
   --lv-bg-row-even: #ffffff;
   --lv-bg-row-odd: #fafafa;
-  --lv-bg-cell-even: #f0f0f0;
-  --lv-bg-cell-odd: #e8e8e8;
   
   /* Text */
-  --lv-text-primary: #1e1e1e;
-  --lv-text-muted: #999999;
-  
+  --lv-text-muted: #6a6a6a;
+
   /* Borders */
-  --lv-border-default: #e0e0e0;
+  --lv-border-default: #c0c0c0;
   
   /* Typography */
   --lv-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --lv-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --lv-font-size-base: 12px;
 }
 
 /* Dark theme preset (consumers can use or override) */
@@ -146,13 +137,10 @@
   --ladder-address-color: #aaaaaa;
   --ladder-rung-number-bg: #2a2a2a;
   --ladder-rung-number-color: #aaaaaa;
-  --ladder-energized-color: #44dd44;
-  --ladder-energized-fill: #2a5a2a;
   --ladder-diff-added-border-color: #7ad67f;
   --ladder-diff-added-fill-color: rgba(46, 125, 50, 0.24);
   --ladder-diff-removed-border-color: #ff8a80;
   --ladder-diff-removed-fill-color: rgba(198, 40, 40, 0.22);
-  --ladder-diff-text-modified-bg: #2f3237;
   --ladder-diff-old-text-color: #ff8a80;
   --ladder-diff-new-text-color: #7ad67f;
   --ladder-diff-rung-added-wash: rgba(46, 125, 50, 0.18);
@@ -167,8 +155,6 @@
   --table-cell-text: #e0e0e0;
   --table-cell-border: #3a3a3a;
   --table-cell-border-right: #2d2d2d;
-  --table-row-alt-bg: #252525;
-  --table-row-hover-bg: #3a3a3a;
   --table-filter-bg: #2d2d2d;
   --table-filter-border: #555555;
   --table-filter-text: #e0e0e0;
@@ -178,17 +164,17 @@
   /* Structured Text Viewer */
   --st-bg: #1e1e1e;
   --st-text: #e0e0e0;
-  --st-line-number-color: #6a6a6a;
+  --st-line-number-color: #a0a0a0;
   --st-line-number-border: #3a3a3a;
   --st-empty-state-color: #888888;
   
   /* Syntax highlighting (dark) */
-  --st-keyword-color: #569cd6;
+  --st-keyword-color: #61a5de;
   --st-type-color: #4ec9b0;
   --st-function-color: #dcdcaa;
   --st-string-color: #ce9178;
   --st-number-color: #b5cea8;
-  --st-comment-color: #6a9955;
+  --st-comment-color: #7cb064;
   --st-operator-color: #d4d4d4;
   --st-identifier-color: #9cdcfe;
   
@@ -196,9 +182,6 @@
   --lv-bg-primary: #1e1e1e;
   --lv-bg-row-even: #1e1e1e;
   --lv-bg-row-odd: #252525;
-  --lv-bg-cell-even: #2a2a2a;
-  --lv-bg-cell-odd: #252525;
-  --lv-text-primary: #e0e0e0;
-  --lv-text-muted: #777777;
-  --lv-border-default: #3a3a3a;
+  --lv-text-muted: #a0a0a0;
+  --lv-border-default: #555555;
 }

@@ -2,14 +2,14 @@ import {
   FBDDiagram, loadExplodedPreviewDeclaration, loadExplodedPreviewProperties, loadExplodedPreviewRoutine,
   RawRoutineViewer, SourceAttributeInspector, StructuredTextViewer, TagTable, VirtualizedLadderDiagram,
 } from '../src';
-import type { InstructionContext, NormalizedRoutine, NormalizedTag, PreviewDiagnostic } from '../src';
+import type { NormalizedRoutine, NormalizedTag, PreviewDiagnostic } from '../src';
 import type { Item } from './ItemView';
 import type { FileProject, FolderProject, Project } from './project';
 
 const fill = { width: '100%', height: '100%' };
 
-export function RoutineView({ routine, instructionContext }: { routine: NormalizedRoutine; instructionContext?: InstructionContext }) {
-  if (routine.type === 'RLL') return <VirtualizedLadderDiagram routine={routine} instructionContext={instructionContext} style={fill} />;
+export function RoutineView({ routine }: { routine: NormalizedRoutine }) {
+  if (routine.type === 'RLL') return <VirtualizedLadderDiagram routine={routine} style={fill} />;
   if (routine.type === 'ST') return <StructuredTextViewer routine={routine} style={fill} />;
   if (routine.type === 'FBD' && routine.fbd) return <FBDDiagram body={routine.fbd} width="100%" height="100%" showControls />;
   return <RawRoutineViewer routine={routine} style={fill} />;
@@ -19,7 +19,7 @@ export function projectItems(project: Project): Item[] {
   return project.kind === 'file' ? fileItems(project) : folderItems(project);
 }
 
-function fileItems({ document, instructionContext }: FileProject): Item[] {
+function fileItems({ document }: FileProject): Item[] {
   const owners = new Map(document.resources.map(resource => [resource.id, resource]));
   const controller = document.resources.find(resource => resource.kind === 'controller');
   const dataTypes = controller?.kind === 'controller' ? controller.data.dataTypeCatalog : undefined;
@@ -32,7 +32,7 @@ function fileItems({ document, instructionContext }: FileProject): Item[] {
       const owner = owners.get(resource.ownerId ?? '');
       const ownerName = owner?.kind === 'program' || owner?.kind === 'aoi' ? `${owner.data.name} / ` : '';
       return [{ id, group: 'Routines', name: `${ownerName}${resource.data.name}`,
-        load: async () => <RoutineView routine={resource.data} instructionContext={instructionContext} /> }];
+        load: async () => <RoutineView routine={resource.data} /> }];
     }
     return [
       { id, group: 'Properties', name: `${data.name} (${resource.kind})`,
@@ -51,7 +51,7 @@ function folderItems({ source, index }: FolderProject): Item[] {
       id: routine.id, group: 'Routines', name: `${owner.name} / ${routine.name}`, load: async signal => {
         const result = await loadExplodedPreviewRoutine(source, index, routine.id, { signal });
         if (!result.routine) throw unavailable(result.diagnostics);
-        return <RoutineView routine={result.routine} instructionContext={result.instructionContext} />;
+        return <RoutineView routine={result.routine} />;
       },
     }))),
     ...index.declarations.map((entry, position): Item => ({

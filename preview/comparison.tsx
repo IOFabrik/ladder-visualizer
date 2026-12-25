@@ -89,7 +89,7 @@ function Preview() {
   const sequences = selected?.rows.filter(row => ['scheduledProgramNames', 'childProgramNames'].includes(row.property)) ?? [];
   const properties = selected?.rows.filter(row => !sequences.includes(row)) ?? [];
 
-  return <main className={`comparison-preview ladder-visualizer ${dark ? 'ladder-visualizer-dark' : ''}`}>
+  return <main className={`comparison-preview ${dark ? 'ladder-visualizer-dark' : ''}`}>
     <style>{css}</style>
     <header>
       <div><h1>L5X comparison preview</h1><p>Synthetic task, program, and parameter revisions.</p></div>
@@ -140,7 +140,7 @@ function Preview() {
 
 const css = `
 body { margin: 0; }
-.comparison-preview { min-height: 100vh; box-sizing: border-box; padding: 20px; }
+.comparison-preview { min-height: 100vh; font-family: var(--lv-font-family); color: var(--ladder-label-color); background: var(--lv-bg-primary); box-sizing: border-box; padding: 20px; }
 .comparison-preview h1 { margin: 0; font-size: 22px; }
 .comparison-preview h2 { margin: 0 0 12px; font-size: 15px; }
 .comparison-preview h3 { font-size: 13px; }
@@ -158,7 +158,7 @@ body { margin: 0; }
 .comparison-workspace nav section + section { margin-top: 24px; }
 .comparison-workspace nav h2 { display: flex; gap: 10px; align-items: center; }
 .comparison-workspace nav button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 4px 0; overflow-wrap: anywhere; }
-.comparison-workspace nav button[aria-pressed=true] { background: var(--table-row-hover-bg); border-color: var(--table-header-border); }
+.comparison-workspace nav button[aria-pressed=true] { background: var(--ladder-rung-number-bg); border-color: var(--table-header-border); }
 .comparison-workspace small { margin-left: auto; color: var(--lv-text-muted); }
 .comparison-inspector { min-width: 0; padding: 16px; }
 .comparison-raw { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
