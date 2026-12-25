@@ -17,7 +17,8 @@ async function under(page: Page, x: number, y: number) {
 async function open(page: Page) {
   await page.goto('/tests/visual/fbd.html');
   const box = (await page.locator('.fbd-sheet').boundingBox())!;
-  return { x: box.x + box.width / 2 + 60, y: box.y + box.height / 2 - 40 };
+  // Wheel events carry whole pixels.
+  return { x: Math.round(box.x + box.width / 2) + 60, y: Math.round(box.y + box.height / 2) - 40 };
 }
 
 const dispatch = (page: Page, events: { type: string; init: PointerEventInit }[]) =>
