@@ -1,5 +1,6 @@
 import { parseXml, XmlError, type XmlElement } from '../../xml/parse-xml';
 import type { NormalizedModule, NormalizedRoutineType } from '../../types';
+import { browserTurns } from '../../browser-turn';
 import { isBusPort } from '../../module-hierarchy';
 import { normalizeModule } from '../l5x/modules';
 import type { L5XModule, L5XPort } from '../l5x/l5x-types';
@@ -356,10 +357,12 @@ export async function indexExplodedPreview(
   const scan = async <Entry, Value>(entries: readonly Entry[], inspect: (entry: Entry) => Promise<Value>): Promise<Value[]> => {
     const results: Value[] = new Array(entries.length);
     let next = 0;
+    const browserTurn = browserTurns();
     const workers = await Promise.allSettled(Array.from({ length: Math.min(operation.readConcurrency, entries.length) }, async () => {
-      while (next < entries.length) {
+      // Each worker takes its entry before it waits, so no two workers can take the last one.
+      for (let index = next++; index < entries.length; index = next++) {
+        await browserTurn();
         operation.check();
-        const index = next++;
         results[index] = await inspect(entries[index]);
       }
     }));

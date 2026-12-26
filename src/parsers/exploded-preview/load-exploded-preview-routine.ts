@@ -7,6 +7,7 @@ import { normalizeRoutine } from '../l5x/routines';
 import { routineBodies, routineNotices } from '../../routine-bodies';
 import { ensureArray, extractText, type L5XDataType, type L5XRoutine } from '../l5x/l5x-types';
 import { groupXml, type DecodedXml } from '../l5x/read-xml';
+import { declarationLookup } from './declaration-lookup';
 import { previewInventory, type PreviewDiagnostic, type PreviewFile } from './inventory';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, ExplodedPreviewOwner, ExplodedPreviewRoutineEntry, VerifiedExplodedPreviewSource } from './index-exploded-preview';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperation, type PreviewOperationOptions } from './operation';
@@ -250,24 +251,11 @@ async function resolveReferences(
   readModuleTypes: (declarations: readonly ExplodedPreviewDeclaration[]) => Promise<readonly NormalizedDataType[]>,
   references: ExplodedPreviewRoutineReference[],
 ): Promise<void> {
-  const declarations = new Map<string, ExplodedPreviewDeclaration[]>();
-  const moduleProviders = new Map<string, Map<string, ExplodedPreviewDeclaration>>();
-  for (const declaration of index.declarations) {
-    const key = nameKey(declaration.name);
-    const group = declarations.get(key);
-    if (group) group.push(declaration);
-    else declarations.set(key, [declaration]);
-    if (declaration.moduleTag && declaration.dataType) {
-      const type = nameKey(declaration.dataType);
-      const providers = moduleProviders.get(type) ?? new Map();
-      providers.set(declaration.sourcePath, declaration);
-      moduleProviders.set(type, providers);
-    }
-  }
+  const { named, moduleTagsOf } = declarationLookup(index);
   const dataTypes = new Map<string, L5XDataType | undefined>();
   const unique = (values: readonly ExplodedPreviewDeclaration[]) => values.length === 1 ? values[0] : undefined;
   const lookup = (name: string, ownerPath: string | undefined, qualified = false) => {
-    const matching = (declarations.get(nameKey(name)) ?? []).filter(item => item.kind !== 'dataType');
+    const matching = named(name).filter(item => item.kind !== 'dataType');
     const scoped = ownerPath === undefined ? [] : matching.filter(item => item.ownerPath === ownerPath);
     return qualified || scoped.length ? unique(scoped) : unique(matching.filter(item => item.scope === 'controller'));
   };
@@ -304,7 +292,7 @@ async function resolveReferences(
     for (const member of members) {
       if (dataType === undefined) break;
       if (/^\d+$/.test(member) && bitContainer.test(dataType)) { dataType = 'BOOL'; continue; }
-      const candidates = (declarations.get(nameKey(dataType)) ?? []).filter(item => item.kind === 'dataType');
+      const candidates = named(dataType).filter(item => item.kind === 'dataType');
       const type = unique(candidates);
       if (type) {
         if (!dataTypes.has(type.sourcePath)) dataTypes.set(type.sourcePath, await readDataType(type));
@@ -316,7 +304,7 @@ async function resolveReferences(
           let changed = moduleCatalog === undefined;
           // Ordinary tags can use a module-defined type without naming its physical owner.
           // Known module operands retain their specific schema owner throughout the chain.
-          if (!target?.moduleTag) for (const provider of moduleProviders.get(nameKey(typeName))?.values() ?? []) {
+          if (!target?.moduleTag) for (const provider of moduleTagsOf(typeName)) {
             if (!moduleSources.has(provider.sourcePath)) {
               moduleSources.set(provider.sourcePath, provider);
               changed = true;

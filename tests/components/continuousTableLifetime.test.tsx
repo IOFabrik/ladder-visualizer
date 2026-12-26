@@ -35,6 +35,24 @@ async function renderAndScroll() {
   expect(container.querySelector('tbody[data-index="300"]')).not.toBeNull();
 }
 
+it('does not sort the rows again for a letter typed into the filter', async () => {
+  const value = vi.fn((row: string) => row);
+  const rows = Array.from({ length: 500 }, (_, index) => `Tag${(index * 7) % 500}`);
+  const getKey = (row: string) => row, searchValues = (row: string) => [row];
+  const columns = [{ key: 'name', label: 'Name', value }];
+  await act(async () => root!.render(<MetadataTable rows={rows} getKey={getKey} searchValues={searchValues} columns={columns} label="Tags" />));
+  const names = () => [...container.querySelectorAll('tbody[data-index] td')].map(cell => cell.textContent);
+  expect(names().slice(0, 3)).toEqual(['Tag0', 'Tag1', 'Tag2']);
+  value.mockClear();
+  const input = container.querySelector('input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'tag49');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(names().slice(0, 3)).toEqual(['Tag49', 'Tag490', 'Tag491']);
+  expect(value.mock.calls.length).toBeLessThan(100); // Only the visible cells.
+});
+
 it('keeps scroll notifications active while the table is mounted', async () => {
   await renderAndScroll();
   expect(vi.getTimerCount()).toBeGreaterThan(0);

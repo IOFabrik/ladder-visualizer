@@ -9,6 +9,7 @@ export function extractNodeText(
 
 export function parseIntegerList(value: string | undefined): number[] {
   if (value === undefined) return [];
+  if (/^\[\d{1,15}\]$/.test(value)) return [Number(value.slice(1, -1))]; // The index of most array elements.
   const unwrapped = value.trim().replace(/^\[/, '').replace(/\]$/, '');
   if (!unwrapped) return [];
   const parsed = unwrapped.split(/[\s,]+/).map((part) => Number(part.trim()));

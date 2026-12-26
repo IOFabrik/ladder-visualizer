@@ -35,17 +35,21 @@ export function useMetadataRows<Row>({ rows, getKey, searchValues, columns, pinn
 }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<MetadataSort>({ key: 'name', ascending: true });
-  const filtered = useMemo(() => {
-    const text = query.trim().toLocaleLowerCase();
+  // Filtering keeps the order, so a typed letter does not sort the rows again.
+  const sorted = useMemo(() => {
     const column = columns.find(candidate => candidate.key === sort.key);
-    return rows.filter(row => !text || searchValues(row).some(value =>
-      value !== undefined && String(value).toLocaleLowerCase().includes(text))).sort((left, right) => {
+    return [...rows].sort((left, right) => {
       const pinned = pinnedKey === undefined ? 0 : Number(getKey(right) === pinnedKey) - Number(getKey(left) === pinnedKey);
       if (pinned) return pinned;
       const order = compareMetadata(column?.value?.(left), column?.value?.(right));
       return (sort.ascending ? order : -order) || compareMetadata(getKey(left), getKey(right));
     });
-  }, [columns, getKey, pinnedKey, query, rows, searchValues, sort]);
+  }, [columns, getKey, pinnedKey, rows, sort]);
+  const filtered = useMemo(() => {
+    const text = query.trim().toLocaleLowerCase();
+    return text ? sorted.filter(row => searchValues(row).some(value =>
+      value !== undefined && String(value).toLocaleLowerCase().includes(text))) : sorted;
+  }, [query, searchValues, sorted]);
   return { filtered, query, setQuery, sort, setSort };
 }
 
@@ -62,10 +66,10 @@ export function ContinuousTable<Row>({ count, rowAt, getKey, getIndexKey, column
   // The virtualizer measures every row again when this function changes.
   const rowKey = useCallback((index: number) => getKey(rowAt(index)), [getKey, rowAt]);
   const indexKey = getIndexKey ?? rowKey;
-  let focusedIndex = -1;
-  if (focusedKey !== undefined) for (let index = 0; index < count; index += 1) {
-    if (indexKey(index) === focusedKey) { focusedIndex = index; break; }
-  }
+  const focusedIndex = useMemo(() => {
+    if (focusedKey !== undefined) for (let index = 0; index < count; index += 1) if (indexKey(index) === focusedKey) return index;
+    return -1;
+  }, [count, focusedKey, indexKey]);
   const virtual = useVirtualizer({ count, getScrollElement: () => viewport.current,
     estimateSize: () => estimateSize, overscan: 6, getItemKey: indexKey,
     observeElementOffset: observeElementOffsetUntilCleanup,
