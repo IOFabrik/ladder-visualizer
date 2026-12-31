@@ -44,11 +44,11 @@ export function resolveResourceLimits(options?: ParseOptions): ParserResourceLim
 }
 
 /**
- * Check source size without allocating an encoded copy for a string that is
- * already too long. UTF-8 is never shorter than the original UTF-16 string,
- * so String.length is a safe first rejection test.
+ * Check source size without an encoded copy where the length of the string is
+ * enough: UTF-8 needs one to three bytes for each UTF-16 unit.
  */
 export function exceedsSourceByteLimit(input: string, maxBytes: number): boolean {
+  if (input.length * 3 <= maxBytes) return false;
   return input.length > maxBytes || new TextEncoder().encode(input).byteLength > maxBytes;
 }
 

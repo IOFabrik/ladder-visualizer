@@ -106,14 +106,20 @@ const hidden = (node: XmlNode, key: symbol, value: unknown) => Object.defineProp
 export function groupXml(root: XmlElement, content: string): Pick<DecodedXml, 'xml' | 'sourceElements' | 'encodedData'> {
   const sourceElements: PlcSourceElement[] = [];
   const encodedData: PlcEncodedData[] = [];
+  const attributeKeys = new Map<string, string>();
+  const attributeKey = (name: string) => {
+    let key = attributeKeys.get(name);
+    if (key === undefined) attributeKeys.set(name, key = `@_${name}`);
+    return key;
+  };
 
   const group = (element: XmlElement, sourcePath: string, parentPath?: string): XmlNode | string => {
     const { name, attributes } = element;
-    sourceElements.push({ sourcePath, ...(parentPath ? { parentPath } : {}), name, attributes });
+    sourceElements.push(parentPath ? { sourcePath, parentPath, name, attributes } : { sourcePath, name, attributes });
     if (name === 'EncodedData') encodedData.push({ sourcePath, containerPath: parentPath ?? '', attributes: { ...attributes },
       payload: encodedPayload(element, content), capabilities: { inspectPayload: true, decodedView: false, semanticQuery: false } });
     const node: XmlNode = {};
-    const counts = new Map<string, number>();
+    let counts: Map<string, number> | undefined; // Most elements have no child elements.
     const orderedKinds = name === 'Structure' || name === 'StructureMember' ? STRUCTURE_MEMBER_KINDS
       : name === 'Data' || name === 'DefaultData' ? TAG_DATA_VALUE_KINDS : undefined;
     const ordered: { kind: string; value: XmlNode }[] = [];
@@ -128,6 +134,7 @@ export function groupXml(root: XmlElement, content: string): Pick<DecodedXml, 'x
         else text += child.text;
         continue;
       }
+      counts ??= new Map();
       const count = (counts.get(child.name) ?? 0) + 1;
       counts.set(child.name, count);
       const value = group(child, childPath(sourcePath, child.name, count), sourcePath);
@@ -147,8 +154,8 @@ export function groupXml(root: XmlElement, content: string): Pick<DecodedXml, 'x
     }
     if (text) node['#text'] = text;
     const names = Object.keys(attributes);
-    if (!names.length && !isValue && cdata === undefined && !counts.size) return text;
-    for (const key of names) node[`@_${key}`] = trimSpaces(attributes[key]);
+    if (!names.length && !isValue && cdata === undefined && !counts) return text;
+    for (const key of names) node[attributeKey(key)] = trimSpaces(attributes[key]);
     // The source keeps attribute spaces and the order of mixed children, which the grouped node cannot show.
     hidden(node, L5X_SOURCE_ATTRIBUTES, attributes);
     if (ordered.length) hidden(node, orderedKinds === TAG_DATA_VALUE_KINDS ? L5X_TAG_DATA_VALUE_ORDER : L5X_STRUCTURE_MEMBER_ORDER, ordered);

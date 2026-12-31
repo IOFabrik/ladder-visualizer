@@ -8,6 +8,7 @@ import { ensureArray, type L5XDataType, type L5XLocalTag, type L5XParameter, typ
 import { readConfigurationData } from '../l5x/l5x-configuration';
 import type { XmlNode } from '../l5x/read-xml';
 import type { ExplodedPreviewDeclaration, ExplodedPreviewIndex, VerifiedExplodedPreviewSource } from './index-exploded-preview';
+import { declarationLookup } from './declaration-lookup';
 import { previewInventory, type PreviewDiagnostic } from './inventory';
 import { createPreviewOperation, PreviewOperationError, type PreviewOperationOptions } from './operation';
 import { completeAOIParameters, matchesHeader } from './selected-owner-scope';
@@ -130,7 +131,8 @@ export async function loadExplodedPreviewDeclaration(
     fail('UNAVAILABLE_PREVIEW_INDEX', '', 'A usable verified preview index is required to load a declaration.');
     return { diagnostics };
   }
-  const matches = index.declarations.filter(item => sameIdentity(item, selected));
+  const { named, moduleTagsOf } = declarationLookup(index);
+  const matches = named(selected.name).filter(item => sameIdentity(item, selected));
   if (matches.length !== 1) {
     fail('UNKNOWN_PREVIEW_DECLARATION', '', 'The selected declaration is absent or ambiguous in the preview index.');
     return { diagnostics };
@@ -239,7 +241,7 @@ export async function loadExplodedPreviewDeclaration(
       if (!name || visited.has(name.toUpperCase())) continue;
       visited.add(name.toUpperCase());
       let definition: NormalizedDataType | undefined;
-      const candidates = index.declarations.filter(item => item.kind === 'dataType' && item.name.toUpperCase() === name.toUpperCase());
+      const candidates = named(name).filter(item => item.kind === 'dataType');
       try {
         if (model.kind === 'dataType' && model.value.name.toUpperCase() === name.toUpperCase()) definition = model.value;
         else if (candidates.length === 1) {
@@ -272,7 +274,7 @@ export async function loadExplodedPreviewDeclaration(
               definition.provenance = [`${aoi.sourcePath}/Parameters`];
             }
           } else if (!aois.length) {
-            const providers = index.declarations.filter(item => item.moduleTag && item.dataType?.toUpperCase() === name.toUpperCase());
+            const providers = moduleTagsOf(name);
             if (providers.length || moduleCatalog.some(type => type.name.toUpperCase() === name.toUpperCase())) {
               if (!source.readXmlSchema) throw new Error('A bounded module schema projection is required');
               let changed = false;

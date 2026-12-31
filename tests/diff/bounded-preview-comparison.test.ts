@@ -83,6 +83,28 @@ describe('bounded immutable preview comparison', () => {
     expect(await work(200) / await work(50)).toBeLessThan(6);
   });
 
+  it('gives the browser turns while it prepares many files, and stops when the reader cancels', async () => {
+    const tags = Object.fromEntries(Array.from({ length: 40 }, (_, index) =>
+      [`${root}/Tags/Tag_${index}.xml`, `<Tag Name="Tag_${index}" DataType="DINT"/>`]));
+    const files = Object.keys(tags).map(path => file(path, 'added'));
+    // Every look at the clock is 5 ms later, so the work seems slow.
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now += 5);
+    let turns = 0, watching = true;
+    const watch = () => { turns += 1; if (watching) setImmediate(watch); };
+    try {
+      setImmediate(watch);
+      (await prepare(present(source().input), present(source(tags).input), files)).dispose();
+      watching = false;
+      expect(turns).toBeGreaterThan(5);
+
+      const reader = new AbortController();
+      setImmediate(() => reader.abort());
+      await expect(api.prepareBoundedPreviewComparison({ identity: 'cancelled', previous: present(source().input),
+        current: present(source(tags).input), files, signal: reader.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    } finally { watching = false; clock.mockRestore(); }
+  });
+
   it('compares renamed verified controller roots as one modification with the L5X name field', async () => {
     const path = `${root}/${root}.xml`;
     const original = source().files[path];

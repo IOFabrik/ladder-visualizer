@@ -8,6 +8,7 @@ import { completeAOIParameters } from '../parsers/exploded-preview/selected-owne
 import { DEFAULT_PARSER_RESOURCE_LIMITS, type ParserResourceLimits } from '../parsers/resource-guards';
 import { createPreviewOperation, PreviewOperationError, previewNodeLimitMessage, type PreviewResourceLimits, type PreviewUsage } from '../parsers/exploded-preview/operation';
 import { classifyPath } from '../parsers/exploded-preview/v2/layout';
+import { browserTurns } from '../browser-turn';
 import { nameKey, sameName } from '../names';
 import { documentIndex, groupBy } from '../source-elements';
 import { compareRoutineSources } from './compareRoutineSources';
@@ -437,7 +438,9 @@ export async function prepareBoundedPreviewComparison(input: PrepareBoundedPrevi
   }
 
   try {
+    const browserTurn = browserTurns();
     for (const [position, record] of files.entries()) {
+      await browserTurn();
       check(closed, signal);
       const file = Object.freeze({ ...record }), id = JSON.stringify(['subject', captureIdentity, position, file.path]), oldPath = file.oldPath ?? file.path;
       const valid = canonicalPreviewPath(file.path) === file.path && canonicalPreviewPath(oldPath) === oldPath

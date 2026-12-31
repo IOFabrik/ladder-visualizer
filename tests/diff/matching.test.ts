@@ -195,3 +195,30 @@ describe('diffProperties', () => {
     expect(changes[0].newValue).toBe('new desc');
   });
 });
+
+describe('valuesEqual', () => {
+  const date = (time: number) => new Date(time);
+  it.each<[string, unknown, unknown, boolean]>([
+    ['the same fields in another order', { a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 }, true],
+    ['a changed value deep inside', { a: [{ b: [1, 2] }] }, { a: [{ b: [1, 3] }] }, false],
+    ['an undefined field and no field', { a: 1, b: undefined }, { a: 1 }, true],
+    ['a null field and no field', { a: 1, b: null }, { a: 1 }, false],
+    ['two different fields that are both undefined', { a: undefined }, { b: undefined }, true],
+    ['a field that every object inherits', { constructor: 'a' }, { toString: 'a' }, false],
+    ['a list and an object without fields', [], {}, false],
+    ['the same items in another order', [1, 2], [2, 1], false],
+    ['a longer list', [1], [1, undefined], false],
+    ['two values that are not numbers', { a: NaN }, { a: NaN }, true],
+    ['infinity and its opposite', { a: Infinity }, { a: -Infinity }, false],
+    ['zero and negative zero', { a: 0 }, { a: -0 }, true],
+    ['the same time', { a: date(5) }, { a: date(5) }, true],
+    ['another time', { a: date(5) }, { a: date(6) }, false],
+    ['a time and an object without fields', { a: date(5) }, { a: {} }, false],
+    ['a number and its text', { a: 1 }, { a: '1' }, false],
+    ['nothing and an undefined value', null, undefined, true],
+    ['nothing and an object', null, {}, false],
+  ])('compares %s', (_name, left, right, equal) => {
+    expect(valuesEqual(left, right)).toBe(equal);
+    expect(valuesEqual(right, left)).toBe(equal);
+  });
+});

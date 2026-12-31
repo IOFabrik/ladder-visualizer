@@ -133,27 +133,26 @@ export function matchEntities<T extends CorrespondenceIssue['oldItems'][number]>
  * Compare normalized values, ignoring object key order while retaining array order.
  */
 export function valuesEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a == null && b == null) return true;
-  if (a == null || b == null) return false;
-
-  // Date comparison
-  if (a instanceof Date && b instanceof Date) {
-    return a.getTime() === b.getTime();
-  }
-
-  // Canonicalize object keys during JSON comparison; array order stays meaningful.
-  // This is sufficient for our normalized domain types (no circular refs, no functions).
-  if (typeof a === 'object' && typeof b === 'object') {
-    try {
-      return JSON.stringify(a, sortObjectKeys) === JSON.stringify(b, sortObjectKeys);
-    } catch {
-      return false;
-    }
-  }
-
-  return false;
+  if (a === b || a == null && b == null) return true;
+  return isObject(a) && isObject(b) && sameContent(a, b);
 }
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
+/** Normalized values are plain data without cycles. A field that is undefined counts as absent. */
+function sameContent(a: object, b: object): boolean {
+  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => sameNested(item, b[index]));
+  }
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left).filter(key => left[key] !== undefined);
+  return keys.length === Object.keys(right).filter(key => right[key] !== undefined).length
+    && keys.every(key => Object.prototype.hasOwnProperty.call(right, key) && sameNested(left[key], right[key]));
+}
+
+const sameNested = (a: unknown, b: unknown): boolean =>
+  a === b || Object.is(a, b) || isObject(a) && isObject(b) && sameContent(a, b);
 
 function sortObjectKeys(_key: string, value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;

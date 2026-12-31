@@ -29,6 +29,8 @@ function buildIndex(document: PlcDocument) {
 
   /** The one element at this path. Missing or repeated headers prove nothing. */
   const element = (path: string | undefined) => path === undefined || repeatedPaths.has(path) ? undefined : elementsByPath.get(path);
+  const hasNamespaces = lazy(() => elements.some(item => item.name.includes(':')
+    || Object.prototype.hasOwnProperty.call(item.attributes, 'xmlns')));
   const inForeignNamespace = new Map<string, boolean>();
   const inheritsForeignNamespace = (path: string): boolean => {
     const known = inForeignNamespace.get(path);
@@ -42,6 +44,7 @@ function buildIndex(document: PlcDocument) {
   };
   /** Whether the document itself shows that the element at this path is not a Rockwell element. */
   const foreign = (path: string | undefined) => {
+    if (!hasNamespaces()) return false;
     const own = element(path);
     return own !== undefined && (own.name.includes(':') || inheritsForeignNamespace(own.sourcePath));
   };
